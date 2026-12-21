@@ -2,6 +2,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Threading;
 using System.Threading.Tasks;
 using NUnit.Framework;
 using UnityEngine;
@@ -34,6 +35,43 @@ namespace UnityScreenNavigator.Tests.EditMode.Core.Shared
                     Throws.InvalidOperationException);
                 Assert.That(pipeline.Count, Is.EqualTo(1));
             }
+
+            [Test]
+            public void 削除済みのイベントを再追加する_新しい優先度で実行される()
+            {
+                var pipeline = new LifecycleEventPipeline<StubLifecycleEvent>();
+                var removedEvent = new StubLifecycleEvent("removed");
+                pipeline.Add(removedEvent, priority: 0);
+                pipeline.Add(new StubLifecycleEvent("registered"), priority: 1);
+                pipeline.Remove(removedEvent);
+
+                pipeline.Add(removedEvent, priority: 2);
+
+                var executedNames = new List<string>();
+                pipeline.Execute(lifecycleEvent => executedNames.Add(lifecycleEvent.Name));
+
+                Assert.That(pipeline.Count, Is.EqualTo(2));
+                Assert.That(executedNames, Is.EqualTo(new[] { "registered", "removed" }));
+            }
+
+            [Test]
+            public void 破棄済みのUnityオブジェクトを追加する_ArgumentExceptionを投げる()
+            {
+                var pipeline = new LifecycleEventPipeline<StubScriptableLifecycleEvent>();
+                var lifecycleEvent = ScriptableObject.CreateInstance<StubScriptableLifecycleEvent>();
+                try
+                {
+                    UnityEngine.Object.DestroyImmediate(lifecycleEvent);
+
+                    Assert.That(() => pipeline.Add(lifecycleEvent), Throws.ArgumentException);
+                    Assert.That(pipeline.Count, Is.Zero);
+                }
+                finally
+                {
+                    if (lifecycleEvent != null)
+                        UnityEngine.Object.DestroyImmediate(lifecycleEvent);
+                }
+            }
         }
 
         public sealed class Remove
@@ -60,7 +98,7 @@ namespace UnityScreenNavigator.Tests.EditMode.Core.Shared
             }
 
             [Test]
-            public void 登録済みのイベントを削除する_以降の実行対象から外れ再登録できる()
+            public void 登録済みのイベントを削除する_以降の実行対象から外れる()
             {
                 var pipeline = new LifecycleEventPipeline<StubLifecycleEvent>();
                 var firstEvent = new StubLifecycleEvent("first");
@@ -75,13 +113,67 @@ namespace UnityScreenNavigator.Tests.EditMode.Core.Shared
 
                 Assert.That(pipeline.Count, Is.EqualTo(1));
                 Assert.That(executedNames, Is.EqualTo(new[] { "second" }));
+            }
 
-                pipeline.Add(firstEvent, priority: 2);
-                executedNames.Clear();
-                pipeline.Execute(lifecycleEvent => executedNames.Add(lifecycleEvent.Name));
+            [Test]
+            public void Equalsで等しい別イベントを削除する_指定した参照だけが外れる()
+            {
+                var pipeline = new LifecycleEventPipeline<AlwaysEqualLifecycleEvent>();
+                var firstEvent = new AlwaysEqualLifecycleEvent();
+                var secondEvent = new AlwaysEqualLifecycleEvent();
+                pipeline.Add(firstEvent);
+                pipeline.Add(secondEvent);
 
-                Assert.That(pipeline.Count, Is.EqualTo(2));
-                Assert.That(executedNames, Is.EqualTo(new[] { "second", "first" }));
+                pipeline.Remove(secondEvent);
+
+                var executedEvents = new List<AlwaysEqualLifecycleEvent>();
+                pipeline.Execute(executedEvents.Add);
+
+                Assert.That(pipeline.Count, Is.EqualTo(1));
+                Assert.That(executedEvents, Has.Count.EqualTo(1));
+                Assert.That(executedEvents[0], Is.SameAs(firstEvent));
+            }
+
+            [Test]
+            public void 登録後にハッシュコードが変わる_参照が一致するイベントを削除できる()
+            {
+                var pipeline = new LifecycleEventPipeline<MutableHashLifecycleEvent>();
+                var lifecycleEvent = new MutableHashLifecycleEvent { HashCode = 1 };
+                pipeline.Add(lifecycleEvent);
+                lifecycleEvent.HashCode = 2;
+
+                pipeline.Remove(lifecycleEvent);
+
+                var executedEvents = new List<MutableHashLifecycleEvent>();
+                pipeline.Execute(executedEvents.Add);
+
+                Assert.That(pipeline.Count, Is.Zero);
+                Assert.That(executedEvents, Is.Empty);
+            }
+
+            [Test]
+            public void 登録後にUnityオブジェクトが破棄される_参照が一致するイベントを削除できる()
+            {
+                var pipeline = new LifecycleEventPipeline<StubScriptableLifecycleEvent>();
+                var lifecycleEvent = ScriptableObject.CreateInstance<StubScriptableLifecycleEvent>();
+                try
+                {
+                    pipeline.Add(lifecycleEvent);
+                    UnityEngine.Object.DestroyImmediate(lifecycleEvent);
+
+                    pipeline.Remove(lifecycleEvent);
+
+                    var executedEvents = new List<StubScriptableLifecycleEvent>();
+                    pipeline.Execute(executedEvents.Add);
+
+                    Assert.That(pipeline.Count, Is.Zero);
+                    Assert.That(executedEvents, Is.Empty);
+                }
+                finally
+                {
+                    if (lifecycleEvent != null)
+                        UnityEngine.Object.DestroyImmediate(lifecycleEvent);
+                }
             }
         }
 
@@ -124,18 +216,18 @@ namespace UnityScreenNavigator.Tests.EditMode.Core.Shared
                 pipeline.Add(defaultPriorityEvent);
 
                 var startedNames = new List<string>();
-                var lowCompletionSource = new AwaitableCompletionSource();
-                var defaultCompletionSource = new AwaitableCompletionSource();
-                var highCompletionSource = new AwaitableCompletionSource();
+                var lowPriorityEventCompletionSource = new AwaitableCompletionSource();
+                var defaultPriorityEventCompletionSource = new AwaitableCompletionSource();
+                var highPriorityEventCompletionSource = new AwaitableCompletionSource();
 
                 var executionTask = pipeline.ExecuteAsync(lifecycleEvent =>
                 {
                     startedNames.Add(lifecycleEvent.Name);
                     return lifecycleEvent.Name switch
                     {
-                        "p-10" => lowCompletionSource.Awaitable,
-                        "p0" => defaultCompletionSource.Awaitable,
-                        "p10" => highCompletionSource.Awaitable,
+                        "p-10" => lowPriorityEventCompletionSource.Awaitable,
+                        "p0" => defaultPriorityEventCompletionSource.Awaitable,
+                        "p10" => highPriorityEventCompletionSource.Awaitable,
                         _ => throw new InvalidOperationException(),
                     };
                 }).AsTask();
@@ -143,17 +235,17 @@ namespace UnityScreenNavigator.Tests.EditMode.Core.Shared
                 Assert.That(startedNames, Is.EqualTo(new[] { "p-10" }));
                 Assert.That(executionTask.IsCompleted, Is.False);
 
-                lowCompletionSource.SetResult();
+                lowPriorityEventCompletionSource.SetResult();
                 await Task.Yield();
                 Assert.That(startedNames, Is.EqualTo(new[] { "p-10", "p0" }));
                 Assert.That(executionTask.IsCompleted, Is.False);
 
-                defaultCompletionSource.SetResult();
+                defaultPriorityEventCompletionSource.SetResult();
                 await Task.Yield();
                 Assert.That(startedNames, Is.EqualTo(new[] { "p-10", "p0", "p10" }));
                 Assert.That(executionTask.IsCompleted, Is.False);
 
-                highCompletionSource.SetResult();
+                highPriorityEventCompletionSource.SetResult();
                 await executionTask;
                 Assert.That(executionTask.IsCompletedSuccessfully, Is.True);
             }
@@ -201,7 +293,7 @@ namespace UnityScreenNavigator.Tests.EditMode.Core.Shared
             }
 
             [Test]
-            public async Task ある優先度で例外が起きる_同優先度の完了を待ってから再スローし後続優先度を実行しない()
+            public async Task ある優先度で例外が起きる_同優先度の完了後に例外を伝播する()
             {
                 var pipeline = new LifecycleEventPipeline<StubLifecycleEvent>();
                 pipeline.Add(new StubLifecycleEvent("failing"), priority: 0);
@@ -247,16 +339,19 @@ namespace UnityScreenNavigator.Tests.EditMode.Core.Shared
             }
 
             [Test]
-            public async Task 同優先度で複数の例外が起きる_すべて完了してからAggregateExceptionを投げ後続優先度を実行しない()
+            public async Task 同優先度で複数の例外が起きる_全件の完了後に失敗を集約する()
             {
                 var pipeline = new LifecycleEventPipeline<StubLifecycleEvent>();
                 pipeline.Add(new StubLifecycleEvent("first-fault"), priority: 0);
+                pipeline.Add(new StubLifecycleEvent("sync-canceled"), priority: 0);
+                pipeline.Add(new StubLifecycleEvent("sync-fault"), priority: 0);
                 pipeline.Add(new StubLifecycleEvent("second-fault"), priority: 0);
                 pipeline.Add(new StubLifecycleEvent("next"), priority: 1);
 
                 var firstCompletionSource = new AwaitableCompletionSource();
                 var secondCompletionSource = new AwaitableCompletionSource();
                 var firstException = new InvalidOperationException("fault-1");
+                var synchronousException = new NotSupportedException("sync-fault");
                 var secondException = new ArgumentException("fault-2");
                 var nextExecuted = false;
 
@@ -268,6 +363,8 @@ namespace UnityScreenNavigator.Tests.EditMode.Core.Shared
                     return lifecycleEvent.Name switch
                     {
                         "first-fault" => firstCompletionSource.Awaitable,
+                        "sync-canceled" => throw new OperationCanceledException(),
+                        "sync-fault" => throw synchronousException,
                         "second-fault" => secondCompletionSource.Awaitable,
                         _ => CreateCompletedAwaitable(),
                     };
@@ -277,7 +374,7 @@ namespace UnityScreenNavigator.Tests.EditMode.Core.Shared
                 await Task.Yield();
                 Assert.That(executionTask.IsCompleted, Is.False);
 
-                secondCompletionSource.SetException(secondException);
+                secondCompletionSource.SetException(new AggregateException(secondException));
 
                 AggregateException? caughtException = null;
                 try
@@ -290,12 +387,13 @@ namespace UnityScreenNavigator.Tests.EditMode.Core.Shared
                 }
 
                 Assert.That(caughtException, Is.Not.Null);
-                Assert.That(caughtException!.InnerExceptions, Is.EquivalentTo(new Exception[] { firstException, secondException }));
+                Assert.That(caughtException!.InnerExceptions,
+                    Is.EquivalentTo(new Exception[] { firstException, synchronousException, secondException }));
                 Assert.That(nextExecuted, Is.False);
             }
 
             [Test]
-            public async Task ある優先度でキャンセルされる_同優先度の完了を待ってからOperationCanceledExceptionを再スローし後続優先度を実行しない()
+            public async Task ある優先度でキャンセルされる_同優先度の完了後にキャンセルを伝播する()
             {
                 var pipeline = new LifecycleEventPipeline<StubLifecycleEvent>();
                 pipeline.Add(new StubLifecycleEvent("canceled"), priority: 0);
@@ -339,33 +437,94 @@ namespace UnityScreenNavigator.Tests.EditMode.Core.Shared
                 Assert.That(nextExecuted, Is.False);
             }
 
-            [Test]
-            public async Task コールバックが同期例外を投げる_同優先度の実行中イベントの完了を待ってから再スローする()
+            [TestCase(true)]
+            [TestCase(false)]
+            public async Task 同期と非同期でキャンセルされる_最初のキャンセルを直接awaitに伝播する(
+                bool firstEventCancelsSynchronously)
             {
                 var pipeline = new LifecycleEventPipeline<StubLifecycleEvent>();
-                pipeline.Add(new StubLifecycleEvent("in-flight"), priority: 0);
-                pipeline.Add(new StubLifecycleEvent("sync-throw"), priority: 0);
+                pipeline.Add(new StubLifecycleEvent("first"), priority: 0);
+                pipeline.Add(new StubLifecycleEvent("second"), priority: 0);
                 pipeline.Add(new StubLifecycleEvent("next"), priority: 1);
 
-                var inFlightCompletionSource = new AwaitableCompletionSource();
+                using var firstCancellationSource = new CancellationTokenSource();
+                firstCancellationSource.Cancel();
+                var firstCancellation = new OperationCanceledException(firstCancellationSource.Token);
+                var secondCancellation = new OperationCanceledException(new CancellationToken(canceled: true));
+                var synchronousCancellation = firstEventCancelsSynchronously ? firstCancellation : secondCancellation;
+                var asynchronousCancellation = firstEventCancelsSynchronously ? secondCancellation : firstCancellation;
+                var synchronousEventName = firstEventCancelsSynchronously ? "first" : "second";
+                var asynchronousEventCompletionSource = new AwaitableCompletionSource();
+                var startedNames = new List<string>();
+
+                var cancellationTask = AwaitPipelineCancellationAsync();
+                Assert.That(cancellationTask.IsCompleted, Is.False);
+
+                asynchronousEventCompletionSource.SetException(asynchronousCancellation);
+                var propagatedCancellation = await cancellationTask;
+
+                Assert.That(propagatedCancellation, Is.SameAs(firstCancellation));
+                Assert.That(propagatedCancellation!.CancellationToken, Is.EqualTo(firstCancellationSource.Token));
+                Assert.That(startedNames, Is.EqualTo(new[] { "first", "second" }));
+
+                async Task<OperationCanceledException?> AwaitPipelineCancellationAsync()
+                {
+                    try
+                    {
+                        await pipeline.ExecuteAsync(lifecycleEvent =>
+                        {
+                            startedNames.Add(lifecycleEvent.Name);
+                            if (lifecycleEvent.Name == synchronousEventName)
+                                throw synchronousCancellation;
+
+                            return lifecycleEvent.Name == "next"
+                                ? CreateCompletedAwaitable()
+                                : asynchronousEventCompletionSource.Awaitable;
+                        });
+
+                        return null;
+                    }
+                    catch (OperationCanceledException exception)
+                    {
+                        return exception;
+                    }
+                }
+            }
+
+            [Test]
+            public async Task コールバックが同期例外を投げる_同優先度の完了後に例外を伝播する()
+            {
+                var pipeline = new LifecycleEventPipeline<StubLifecycleEvent>();
+                pipeline.Add(new StubLifecycleEvent("before"), priority: 0);
+                pipeline.Add(new StubLifecycleEvent("sync-throw"), priority: 0);
+                pipeline.Add(new StubLifecycleEvent("after"), priority: 0);
+                pipeline.Add(new StubLifecycleEvent("next"), priority: 1);
+
+                var beforeEventCompletionSource = new AwaitableCompletionSource();
+                var afterEventCompletionSource = new AwaitableCompletionSource();
                 var expectedException = new InvalidOperationException("sync-callback-fault");
-                var nextExecuted = false;
+                var startedNames = new List<string>();
 
                 var executionTask = pipeline.ExecuteAsync(lifecycleEvent =>
                 {
-                    if (lifecycleEvent.Name == "next")
-                        nextExecuted = true;
-
-                    if (lifecycleEvent.Name == "sync-throw")
-                        throw expectedException;
-
-                    return inFlightCompletionSource.Awaitable;
+                    startedNames.Add(lifecycleEvent.Name);
+                    return lifecycleEvent.Name switch
+                    {
+                        "before" => beforeEventCompletionSource.Awaitable,
+                        "sync-throw" => throw expectedException,
+                        "after" => afterEventCompletionSource.Awaitable,
+                        _ => CreateCompletedAwaitable(),
+                    };
                 }).AsTask();
 
+                Assert.That(startedNames, Is.EqualTo(new[] { "before", "sync-throw", "after" }));
+                Assert.That(executionTask.IsCompleted, Is.False);
+
+                beforeEventCompletionSource.SetResult();
                 await Task.Yield();
                 Assert.That(executionTask.IsCompleted, Is.False);
 
-                inFlightCompletionSource.SetResult();
+                afterEventCompletionSource.SetResult();
 
                 Exception? caughtException = null;
                 try
@@ -378,30 +537,42 @@ namespace UnityScreenNavigator.Tests.EditMode.Core.Shared
                 }
 
                 Assert.That(caughtException, Is.SameAs(expectedException));
-                Assert.That(nextExecuted, Is.False);
+                Assert.That(startedNames, Does.Not.Contain("next"));
             }
 
             [Test]
-            public async Task コールバックがnullのAwaitableを返す_同優先度の完了を待ってからInvalidOperationExceptionを投げる()
+            public async Task コールバックがnullを返す_同優先度の完了後に失敗する()
             {
                 var pipeline = new LifecycleEventPipeline<StubLifecycleEvent>();
-                pipeline.Add(new StubLifecycleEvent("in-flight"), priority: 0);
+                pipeline.Add(new StubLifecycleEvent("before"), priority: 0);
                 pipeline.Add(new StubLifecycleEvent("returns-null"), priority: 0);
+                pipeline.Add(new StubLifecycleEvent("after"), priority: 0);
+                pipeline.Add(new StubLifecycleEvent("next"), priority: 1);
 
-                var inFlightCompletionSource = new AwaitableCompletionSource();
+                var beforeEventCompletionSource = new AwaitableCompletionSource();
+                var afterEventCompletionSource = new AwaitableCompletionSource();
+                var startedNames = new List<string>();
 
                 var executionTask = pipeline.ExecuteAsync(lifecycleEvent =>
                 {
-                    if (lifecycleEvent.Name == "returns-null")
-                        return null!;
-
-                    return inFlightCompletionSource.Awaitable;
+                    startedNames.Add(lifecycleEvent.Name);
+                    return lifecycleEvent.Name switch
+                    {
+                        "before" => beforeEventCompletionSource.Awaitable,
+                        "returns-null" => null!,
+                        "after" => afterEventCompletionSource.Awaitable,
+                        _ => CreateCompletedAwaitable(),
+                    };
                 }).AsTask();
 
+                Assert.That(startedNames, Is.EqualTo(new[] { "before", "returns-null", "after" }));
+                Assert.That(executionTask.IsCompleted, Is.False);
+
+                beforeEventCompletionSource.SetResult();
                 await Task.Yield();
                 Assert.That(executionTask.IsCompleted, Is.False);
 
-                inFlightCompletionSource.SetResult();
+                afterEventCompletionSource.SetResult();
 
                 Exception? caughtException = null;
                 try
@@ -414,6 +585,48 @@ namespace UnityScreenNavigator.Tests.EditMode.Core.Shared
                 }
 
                 Assert.That(caughtException, Is.InstanceOf<InvalidOperationException>());
+                Assert.That(startedNames, Does.Not.Contain("next"));
+            }
+
+            [Test]
+            public async Task 同じ未完了Awaitableが返る_共有Awaitableの完了後に失敗する()
+            {
+                var pipeline = new LifecycleEventPipeline<StubLifecycleEvent>();
+                pipeline.Add(new StubLifecycleEvent("first"), priority: 0);
+                pipeline.Add(new StubLifecycleEvent("duplicate"), priority: 0);
+                pipeline.Add(new StubLifecycleEvent("next"), priority: 1);
+
+                var sharedEventCompletionSource = new AwaitableCompletionSource();
+                var sharedAwaitable = sharedEventCompletionSource.Awaitable;
+                var startedNames = new List<string>();
+                var executionTask = pipeline.ExecuteAsync(lifecycleEvent =>
+                {
+                    startedNames.Add(lifecycleEvent.Name);
+                    return lifecycleEvent.Name == "next"
+                        ? CreateCompletedAwaitable()
+                        : sharedAwaitable;
+                }).AsTask();
+
+                Assert.That(startedNames, Is.EqualTo(new[] { "first", "duplicate" }));
+                Assert.That(executionTask.IsCompleted, Is.False);
+
+                sharedEventCompletionSource.SetResult();
+
+                var completedTask = await Task.WhenAny(executionTask, Task.Delay(TimeSpan.FromSeconds(3)));
+                Assert.That(completedTask, Is.SameAs(executionTask), "The pipeline did not finish after the shared Awaitable completed.");
+
+                Exception? caughtException = null;
+                try
+                {
+                    await executionTask;
+                }
+                catch (Exception exception)
+                {
+                    caughtException = exception;
+                }
+
+                Assert.That(caughtException, Is.InstanceOf<InvalidOperationException>());
+                Assert.That(startedNames, Does.Not.Contain("next"));
             }
 
             [Test]
@@ -557,6 +770,26 @@ namespace UnityScreenNavigator.Tests.EditMode.Core.Shared
             }
 
             internal string Name { get; }
+        }
+
+        private sealed class AlwaysEqualLifecycleEvent
+        {
+            public override bool Equals(object? obj) => true;
+
+            public override int GetHashCode() => 0;
+        }
+
+        private sealed class MutableHashLifecycleEvent
+        {
+            internal int HashCode { get; set; }
+
+            public override bool Equals(object? obj) => ReferenceEquals(this, obj);
+
+            public override int GetHashCode() => HashCode;
+        }
+
+        private sealed class StubScriptableLifecycleEvent : ScriptableObject
+        {
         }
     }
 }

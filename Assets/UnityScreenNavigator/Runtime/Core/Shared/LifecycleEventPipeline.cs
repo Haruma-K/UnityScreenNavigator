@@ -2,6 +2,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Runtime.CompilerServices;
 using UnityEngine;
 
 namespace UnityScreenNavigator
@@ -10,14 +11,18 @@ namespace UnityScreenNavigator
         where TLifecycleEvent : class
     {
         private readonly SortedDictionary<int, List<TLifecycleEvent>> _lifecycleEventsByPriority = new();
-        private readonly Dictionary<TLifecycleEvent, int> _priorityByLifecycleEvent = new();
+        private readonly Dictionary<TLifecycleEvent, int> _priorityByLifecycleEvent =
+            new(ReferenceEqualityComparer<TLifecycleEvent>.Instance);
 
         internal int Count => _priorityByLifecycleEvent.Count;
 
         internal void Add(TLifecycleEvent lifecycleEvent, int priority = 0)
         {
-            if (lifecycleEvent == null)
+            if (lifecycleEvent is null)
                 throw new ArgumentNullException(nameof(lifecycleEvent));
+
+            if (lifecycleEvent is UnityEngine.Object unityObject && unityObject == null)
+                throw new ArgumentException("The lifecycle event has been destroyed.", nameof(lifecycleEvent));
 
             if (_priorityByLifecycleEvent.ContainsKey(lifecycleEvent))
                 throw new InvalidOperationException("The lifecycle event is already registered.");
@@ -34,16 +39,17 @@ namespace UnityScreenNavigator
 
         internal void Remove(TLifecycleEvent lifecycleEvent)
         {
-            if (lifecycleEvent == null)
+            if (lifecycleEvent is null)
                 throw new ArgumentNullException(nameof(lifecycleEvent));
 
             if (!_priorityByLifecycleEvent.TryGetValue(lifecycleEvent, out var priority))
                 throw new InvalidOperationException("The lifecycle event is not registered.");
 
-            _priorityByLifecycleEvent.Remove(lifecycleEvent);
-
             var lifecycleEvents = _lifecycleEventsByPriority[priority];
-            lifecycleEvents.Remove(lifecycleEvent);
+            var lifecycleEventIndex = lifecycleEvents.FindIndex(
+                registeredEvent => ReferenceEquals(registeredEvent, lifecycleEvent));
+            lifecycleEvents.RemoveAt(lifecycleEventIndex);
+            _priorityByLifecycleEvent.Remove(lifecycleEvent);
             if (lifecycleEvents.Count == 0)
                 _lifecycleEventsByPriority.Remove(priority);
         }
@@ -93,22 +99,54 @@ namespace UnityScreenNavigator
             foreach (var priorityGroup in priorityGroupsSnapshot)
             {
                 var groupAwaitables = new Awaitable[priorityGroup.Length];
-                for (var index = 0; index < priorityGroup.Length; index++)
-                    groupAwaitables[index] = InvokeLifecycleEventAsync(priorityGroup[index], executeLifecycleEvent);
+                var returnedAwaitables = new HashSet<Awaitable>(ReferenceEqualityComparer<Awaitable>.Instance);
+                for (var eventIndex = 0; eventIndex < priorityGroup.Length; eventIndex++)
+                {
+                    try
+                    {
+                        var lifecycleAwaitable = executeLifecycleEvent(priorityGroup[eventIndex]);
+                        if (lifecycleAwaitable is null)
+                            throw new InvalidOperationException("The lifecycle event callback returned null.");
 
-                await AwaitableExtensions.WhenAll(groupAwaitables);
+                        if (!returnedAwaitables.Add(lifecycleAwaitable))
+                            throw new InvalidOperationException("Multiple lifecycle event callbacks returned the same Awaitable.");
+
+                        groupAwaitables[eventIndex] = lifecycleAwaitable;
+                    }
+                    catch (Exception exception)
+                    {
+                        // WhenAll applies its fault and cancellation rules in registration order.
+                        // SetException preserves the original exception, including its cancellation token.
+                        var failedEventCompletionSource = new AwaitableCompletionSource();
+                        failedEventCompletionSource.SetException(exception);
+                        groupAwaitables[eventIndex] = failedEventCompletionSource.Awaitable;
+                    }
+                }
+
+                try
+                {
+                    await AwaitableExtensions.WhenAll(groupAwaitables);
+                }
+                catch (AggregateException aggregateException)
+                {
+                    foreach (var innerException in aggregateException.InnerExceptions)
+                    {
+                        if (innerException is AggregateException)
+                            throw aggregateException.Flatten();
+                    }
+
+                    throw;
+                }
             }
         }
 
-        private static async Awaitable InvokeLifecycleEventAsync(
-            TLifecycleEvent lifecycleEvent,
-            Func<TLifecycleEvent, Awaitable> executeLifecycleEvent)
+        private sealed class ReferenceEqualityComparer<T> : IEqualityComparer<T> where T : class
         {
-            var lifecycleAwaitable = executeLifecycleEvent(lifecycleEvent);
-            if (lifecycleAwaitable == null)
-                throw new InvalidOperationException("The lifecycle event callback returned null.");
+            internal static readonly ReferenceEqualityComparer<T> Instance = new();
 
-            await lifecycleAwaitable;
+            public bool Equals(T? x, T? y) => ReferenceEquals(x, y);
+
+            public int GetHashCode(T value) => RuntimeHelpers.GetHashCode(value);
         }
     }
 }
