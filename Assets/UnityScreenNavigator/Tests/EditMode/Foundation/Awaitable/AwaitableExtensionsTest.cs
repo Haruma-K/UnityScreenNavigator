@@ -47,11 +47,10 @@ namespace UnityScreenNavigator.Tests.EditMode.Foundation.Awaitable
             [Test]
             public async Task 空配列_即座に完了する()
             {
-                var combinedTask = AwaitableExtensions.WhenAll().AsTask();
+                var combinedAwaitable = AwaitableExtensions.WhenAll();
 
-                await combinedTask;
-
-                Assert.That(combinedTask.IsCompletedSuccessfully, Is.True);
+                Assert.That(combinedAwaitable.IsCompleted, Is.True);
+                await combinedAwaitable;
             }
 
             [Test]
@@ -68,7 +67,6 @@ namespace UnityScreenNavigator.Tests.EditMode.Foundation.Awaitable
                 };
 
                 var combinedTask = AwaitableExtensions.WhenAll(inputAwaitables).AsTask();
-                inputAwaitables[0] = null!;
 
                 firstCompletionSource.SetResult();
                 secondCompletionSource.SetResult();
@@ -77,7 +75,6 @@ namespace UnityScreenNavigator.Tests.EditMode.Foundation.Awaitable
 
                 thirdCompletionSource.SetResult();
                 await combinedTask;
-                Assert.That(combinedTask.IsCompletedSuccessfully, Is.True);
             }
 
             [Test]
@@ -176,33 +173,67 @@ namespace UnityScreenNavigator.Tests.EditMode.Foundation.Awaitable
             }
 
             [Test]
+            public async Task 複数の例外とキャンセルが混在する_通常例外だけを入力順に集約する()
+            {
+                var firstCompletionSource = new AwaitableCompletionSource();
+                var secondCompletionSource = new AwaitableCompletionSource();
+                var canceledCompletionSource = new AwaitableCompletionSource();
+                var firstException = new InvalidOperationException("mixed-first-fault");
+                var secondException = new ArgumentOutOfRangeException("mixed-second-fault");
+
+                var combinedAwaitable = AwaitableExtensions.WhenAll(
+                    firstCompletionSource.Awaitable,
+                    secondCompletionSource.Awaitable,
+                    canceledCompletionSource.Awaitable);
+
+                canceledCompletionSource.SetCanceled();
+                secondCompletionSource.SetException(secondException);
+                firstCompletionSource.SetException(firstException);
+
+                AggregateException? caughtException = null;
+                try
+                {
+                    await combinedAwaitable;
+                }
+                catch (AggregateException exception)
+                {
+                    caughtException = exception;
+                }
+
+                Assert.That(caughtException?.InnerExceptions, Is.EqualTo(new Exception[] { firstException, secondException }));
+            }
+
+            [Test]
             public async Task 複数件がキャンセルされる_すべて完了してからOperationCanceledExceptionを再スローする()
             {
                 var firstCompletionSource = new AwaitableCompletionSource();
                 var secondCompletionSource = new AwaitableCompletionSource();
+                using var firstCancellationSource = new CancellationTokenSource();
+                using var secondCancellationSource = new CancellationTokenSource();
+                var firstCancellation = new OperationCanceledException(firstCancellationSource.Token);
+                var secondCancellation = new OperationCanceledException(secondCancellationSource.Token);
 
-                var combinedTask = AwaitableExtensions.WhenAll(
+                var combinedAwaitable = AwaitableExtensions.WhenAll(
                     firstCompletionSource.Awaitable,
-                    secondCompletionSource.Awaitable).AsTask();
+                    secondCompletionSource.Awaitable);
 
-                firstCompletionSource.SetCanceled();
+                secondCompletionSource.SetException(secondCancellation);
                 await Task.Yield();
-                Assert.That(combinedTask.IsCompleted, Is.False);
+                Assert.That(combinedAwaitable.IsCompleted, Is.False);
 
-                secondCompletionSource.SetCanceled();
+                firstCompletionSource.SetException(firstCancellation);
 
                 Exception? caughtException = null;
                 try
                 {
-                    await combinedTask;
+                    await combinedAwaitable;
                 }
                 catch (Exception exception)
                 {
                     caughtException = exception;
                 }
 
-                Assert.That(caughtException, Is.InstanceOf<OperationCanceledException>());
-                Assert.That(caughtException, Is.Not.InstanceOf<AggregateException>());
+                Assert.That(caughtException, Is.SameAs(firstCancellation));
             }
         }
 
@@ -280,6 +311,11 @@ namespace UnityScreenNavigator.Tests.EditMode.Foundation.Awaitable
                 voidCompletionSource.SetException(voidException);
                 valueCompletionSource.SetException(valueException);
 
+                var callbacksTask = Task.WhenAll(voidObserved.Task, valueObserved.Task);
+                var completedTask = await Task.WhenAny(callbacksTask, Task.Delay(TimeSpan.FromSeconds(5)));
+                Assert.That(completedTask, Is.SameAs(callbacksTask),
+                    "Forget と Forget<T> の両方のコールバックが 5 秒以内に呼ばれませんでした。");
+
                 Assert.That(await voidObserved.Task, Is.SameAs(voidException));
                 Assert.That(await valueObserved.Task, Is.SameAs(valueException));
                 LogAssert.NoUnexpectedReceived();
@@ -305,12 +341,17 @@ namespace UnityScreenNavigator.Tests.EditMode.Foundation.Awaitable
             [Test]
             public async Task 例外コールバック自身が例外を投げる_その例外をDebugLogExceptionで出力する()
             {
-                var completionSource = new AwaitableCompletionSource();
+                var voidCompletionSource = new AwaitableCompletionSource();
+                var valueCompletionSource = new AwaitableCompletionSource<int>();
 
-                LogAssert.Expect(LogType.Exception, "ApplicationException: callback-failure");
+                LogAssert.Expect(LogType.Exception, "ApplicationException: forget-void-callback-failure");
+                LogAssert.Expect(LogType.Exception, "ApplicationException: forget-value-callback-failure");
 
-                completionSource.Awaitable.Forget(_ => throw new ApplicationException("callback-failure"));
-                completionSource.SetException(new InvalidOperationException("original-failure"));
+                voidCompletionSource.Awaitable.Forget(_ => throw new ApplicationException("forget-void-callback-failure"));
+                valueCompletionSource.Awaitable.Forget(_ => throw new ApplicationException("forget-value-callback-failure"));
+
+                voidCompletionSource.SetException(new InvalidOperationException("forget-void-original-failure"));
+                valueCompletionSource.SetException(new InvalidOperationException("forget-value-original-failure"));
                 await Task.Yield();
             }
         }
@@ -345,6 +386,9 @@ namespace UnityScreenNavigator.Tests.EditMode.Foundation.Awaitable
 
                 var bridgedVoidTask = WaitAsync(voidCompletionSource.Awaitable).AsTask();
                 var bridgedValueTask = WaitAsync(valueCompletionSource.Awaitable).AsTask();
+
+                Assert.That(bridgedVoidTask.IsCompleted, Is.False);
+                Assert.That(bridgedValueTask.IsCompleted, Is.False);
 
                 voidCompletionSource.SetResult();
                 valueCompletionSource.SetResult(123);
@@ -402,37 +446,41 @@ namespace UnityScreenNavigator.Tests.EditMode.Foundation.Awaitable
             {
                 var voidCompletionSource = new AwaitableCompletionSource();
                 var valueCompletionSource = new AwaitableCompletionSource<int>();
+                using var voidCancellationSource = new CancellationTokenSource();
+                using var valueCancellationSource = new CancellationTokenSource();
+                var voidCancellationToken = voidCancellationSource.Token;
+                var valueCancellationToken = valueCancellationSource.Token;
 
                 var bridgedVoidTask = voidCompletionSource.Awaitable.AsTask();
                 var bridgedValueTask = valueCompletionSource.Awaitable.AsTask();
 
-                voidCompletionSource.SetCanceled();
-                valueCompletionSource.SetCanceled();
+                voidCompletionSource.SetException(new OperationCanceledException(voidCancellationToken));
+                valueCompletionSource.SetException(new OperationCanceledException(valueCancellationToken));
 
-                Exception? caughtVoidException = null;
+                OperationCanceledException? caughtVoidException = null;
                 try
                 {
                     await bridgedVoidTask;
                 }
-                catch (Exception exception)
+                catch (OperationCanceledException exception)
                 {
                     caughtVoidException = exception;
                 }
 
-                Exception? caughtValueException = null;
+                OperationCanceledException? caughtValueException = null;
                 try
                 {
                     await bridgedValueTask;
                 }
-                catch (Exception exception)
+                catch (OperationCanceledException exception)
                 {
                     caughtValueException = exception;
                 }
 
                 Assert.That(bridgedVoidTask.IsCanceled, Is.True);
                 Assert.That(bridgedValueTask.IsCanceled, Is.True);
-                Assert.That(caughtVoidException, Is.InstanceOf<OperationCanceledException>());
-                Assert.That(caughtValueException, Is.InstanceOf<OperationCanceledException>());
+                Assert.That(caughtVoidException?.CancellationToken, Is.EqualTo(voidCancellationToken));
+                Assert.That(caughtValueException?.CancellationToken, Is.EqualTo(valueCancellationToken));
             }
         }
 
