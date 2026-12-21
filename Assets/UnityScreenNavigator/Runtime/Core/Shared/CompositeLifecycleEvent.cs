@@ -9,7 +9,7 @@ namespace UnityScreenNavigator.Runtime.Core.Shared
 {
     public sealed class CompositeLifecycleEvent<TLifecycleEvent>
     {
-        private readonly Dictionary<int, List<TLifecycleEvent>> _priorityToLifecycleEvent = new();
+        private readonly Dictionary<int, List<TLifecycleEvent>> _lifecycleEventsByPriority = new();
 
         /// <summary>
         ///     Returns the next priority value after the given priority. If the given priority is the highest, it returns null.
@@ -21,7 +21,7 @@ namespace UnityScreenNavigator.Runtime.Core.Shared
         /// <exception cref="InvalidOperationException">Thrown when the given priority does not exist.</exception>
         public int? FindNextPriority(int? priority)
         {
-            var orderedPriorities = _priorityToLifecycleEvent.Keys.OrderBy(x => x).ToList();
+            var orderedPriorities = _lifecycleEventsByPriority.Keys.OrderBy(x => x).ToList();
             if (!priority.HasValue)
                 return orderedPriorities[0];
             var index = orderedPriorities.IndexOf(priority.Value);
@@ -34,26 +34,37 @@ namespace UnityScreenNavigator.Runtime.Core.Shared
 
         public IEnumerable<TLifecycleEvent> GetItems(int priority)
         {
-            if (!_priorityToLifecycleEvent.ContainsKey(priority))
-                return Enumerable.Empty<TLifecycleEvent>();
-            return _priorityToLifecycleEvent[priority];
+            return _lifecycleEventsByPriority.TryGetValue(priority, out var lifecycleEvents)
+                ? lifecycleEvents
+                : Enumerable.Empty<TLifecycleEvent>();
         }
 
         public void AddItem(TLifecycleEvent item, int priority)
         {
-            if (!_priorityToLifecycleEvent.ContainsKey(priority))
-                _priorityToLifecycleEvent[priority] = new List<TLifecycleEvent>();
-            _priorityToLifecycleEvent[priority].Add(item);
+            if (!_lifecycleEventsByPriority.TryGetValue(priority, out var lifecycleEvents))
+            {
+                lifecycleEvents = new List<TLifecycleEvent>();
+                _lifecycleEventsByPriority[priority] = lifecycleEvents;
+            }
+
+            lifecycleEvents.Add(item);
         }
 
         public void RemoveItem(TLifecycleEvent item)
         {
-            foreach (var pair in _priorityToLifecycleEvent)
-                if (pair.Value.Remove(item) && pair.Value.Count == 0)
+            int? emptiedPriority = null;
+            foreach (var priorityGroup in _lifecycleEventsByPriority)
+            {
+                var lifecycleEvents = priorityGroup.Value;
+                if (lifecycleEvents.Remove(item) && lifecycleEvents.Count == 0)
                 {
-                    _priorityToLifecycleEvent.Remove(pair.Key);
+                    emptiedPriority = priorityGroup.Key;
                     break;
                 }
+            }
+
+            if (emptiedPriority.HasValue)
+                _lifecycleEventsByPriority.Remove(emptiedPriority.Value);
         }
 
         public async Task ExecuteLifecycleEventsSequentially(Func<TLifecycleEvent, Task> execute)
@@ -84,9 +95,11 @@ namespace UnityScreenNavigator.Runtime.Core.Shared
 
         public void ExecuteLifecycleEventsSequentially(Action<TLifecycleEvent> execute)
         {
-            foreach (var lifecycleEvent in _priorityToLifecycleEvent.Values)
-            foreach (var item in lifecycleEvent)
-                execute(item);
+            foreach (var lifecycleEvents in _lifecycleEventsByPriority.Values)
+            {
+                foreach (var item in lifecycleEvents)
+                    execute(item);
+            }
         }
     }
 }
