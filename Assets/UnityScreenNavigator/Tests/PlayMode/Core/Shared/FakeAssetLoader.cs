@@ -1,0 +1,90 @@
+using System;
+using System.Collections;
+using System.Collections.Generic;
+using System.Threading.Tasks;
+using UnityEngine;
+using UnityScreenNavigator.Runtime.Foundation.AssetLoader;
+using UnityScreenNavigator.Runtime.Foundation.Coroutine;
+using Object = UnityEngine.Object;
+
+namespace UnityScreenNavigator.Tests.PlayMode.Core.Shared
+{
+    internal sealed class FakeAssetLoader : IAssetLoader
+    {
+        private readonly Dictionary<string, GameObject> _prefabs = new();
+        private readonly Dictionary<string, int> _syncLoadCounts = new();
+        private readonly Dictionary<string, int> _asyncLoadCounts = new();
+        private readonly Dictionary<string, int> _releaseCounts = new();
+        private readonly Dictionary<AssetLoadHandle, string> _loadedKeys = new();
+        private int _nextControlId;
+
+        public int AsyncLoadDelayFrames { get; set; }
+
+        public void Register(string key, GameObject prefab)
+        {
+            if (prefab == null)
+                throw new ArgumentNullException(nameof(prefab));
+
+            prefab.SetActive(false);
+            _prefabs.Add(key, prefab);
+        }
+
+        public int SyncLoadCount(string key) => _syncLoadCounts.GetValueOrDefault(key);
+        public int AsyncLoadCount(string key) => _asyncLoadCounts.GetValueOrDefault(key);
+        public int ReleaseCount(string key) => _releaseCounts.GetValueOrDefault(key);
+
+        public AssetLoadHandle<T> Load<T>(string key) where T : Object
+        {
+            _syncLoadCounts[key] = SyncLoadCount(key) + 1;
+            return StartLoad<T>(key, 0);
+        }
+
+        public AssetLoadHandle<T> LoadAsync<T>(string key) where T : Object
+        {
+            _asyncLoadCounts[key] = AsyncLoadCount(key) + 1;
+            return StartLoad<T>(key, AsyncLoadDelayFrames);
+        }
+
+        public void Release(AssetLoadHandle handle)
+        {
+            var key = _loadedKeys[handle];
+            _loadedKeys.Remove(handle);
+            _releaseCounts[key] = ReleaseCount(key) + 1;
+        }
+
+        private AssetLoadHandle<T> StartLoad<T>(string key, int delayFrames) where T : Object
+        {
+            if (!_prefabs.TryGetValue(key, out var prefab) || !(prefab is T asset))
+                throw new InvalidOperationException($"No {typeof(T).Name} prefab registered for '{key}'.");
+
+            var handle = new AssetLoadHandle<T>(_nextControlId++);
+            var setter = (IAssetLoadHandleSetter<T>)handle;
+            var completionSource = new TaskCompletionSource<T>();
+            setter.SetTask(completionSource.Task);
+            setter.SetPercentCompleteFunc(() => handle.IsDone ? 1f : 0f);
+            _loadedKeys.Add(handle, key);
+
+            void CompleteLoad()
+            {
+                setter.SetResult(asset);
+                setter.SetStatus(AssetLoadStatus.Success);
+                completionSource.SetResult(asset);
+            }
+
+            if (delayFrames > 0)
+                CoroutineManager.Instance.Run(CompleteAfterFrames(delayFrames, CompleteLoad));
+            else
+                CompleteLoad();
+
+            return handle;
+        }
+
+        private static IEnumerator CompleteAfterFrames(int delayFrames, Action completeLoad)
+        {
+            for (var frame = 0; frame < delayFrames; frame++)
+                yield return null;
+
+            completeLoad();
+        }
+    }
+}
