@@ -1,0 +1,1015 @@
+using System;
+using System.Collections;
+using System.Collections.Generic;
+using System.Linq;
+using System.Reflection;
+using System.Text.RegularExpressions;
+using System.Threading.Tasks;
+using NUnit.Framework;
+using UnityEngine;
+using UnityEngine.TestTools;
+using UnityScreenNavigator.Runtime.Core.Modal;
+using UnityScreenNavigator.Runtime.Core.Shared;
+using UnityScreenNavigator.Tests.PlayMode.Core.Shared;
+using Object = UnityEngine.Object;
+using RuntimeModal = UnityScreenNavigator.Runtime.Core.Modal.Modal;
+#if UNITY_ASSERTIONS
+using TransitionGuardException = UnityEngine.Assertions.AssertionException;
+#else
+using TransitionGuardException = System.InvalidOperationException;
+#endif
+
+namespace UnityScreenNavigator.Tests.PlayMode.Core.Modal
+{
+    public abstract partial class ModalContainerTest
+    {
+        private ScreenContainerTestScene _scene;
+
+        [SetUp]
+        public void SetUp()
+        {
+            _scene = new ScreenContainerTestScene();
+        }
+
+        [UnityTearDown]
+        public IEnumerator TearDown()
+        {
+            yield return _scene.Destroy();
+        }
+
+        public sealed class Push : ModalContainerTest
+        {
+            private static readonly bool[] ControlAllContainers = { false, true };
+
+            [UnityTest]
+            public IEnumerator 空のコンテナにIDを指定してアニメーションなしで同期ロードする_指定IDのモーダルを初期化して表示する()
+            {
+                var container = CreateContainer();
+                var prefab = RegisterModal("home");
+                AddAnimation(prefab, prefab.AnimationContainer.EnterAnimations);
+                var eventLog = new List<string>();
+                var loadedModals = new List<(string modalId, RuntimeModal modal)>();
+
+                var transition = container.Push("home", playAnimation: false, modalId: "initial",
+                    loadAsync: false, onLoad: loadedModal =>
+                    {
+                        loadedModals.Add(loadedModal);
+                        eventLog.Add("OnLoad");
+                        loadedModal.modal.AddLifecycleEvent(new RecordingModalLifecycleEvent(eventLog, "home"));
+                    });
+                Assert.That(loadedModals, Has.Count.EqualTo(1));
+                yield return TransitionWaiter.Wait(transition);
+
+                Assert.That(container.OrderedModalIds, Is.EqualTo(new[] { "initial" }));
+                Assert.That(container.Modals.Keys, Is.EquivalentTo(new[] { "initial" }));
+                var modal = container.Modals["initial"];
+                Assert.That(modal, Is.Not.SameAs(prefab));
+                Assert.That(modal.Identifier, Is.EqualTo("home"));
+                Assert.That(modal.transform.parent, Is.SameAs(container.transform));
+                Assert.That(modal.gameObject.activeInHierarchy, Is.True);
+                Assert.That(modal.GetComponent<CanvasGroup>().alpha, Is.EqualTo(1f));
+                var rect = (RectTransform)modal.transform;
+                Assert.That(rect.anchorMin, Is.EqualTo(Vector2.zero));
+                Assert.That(rect.anchorMax, Is.EqualTo(Vector2.one));
+                Assert.That(rect.offsetMin, Is.EqualTo(Vector2.zero));
+                Assert.That(rect.offsetMax, Is.EqualTo(Vector2.zero));
+                Assert.That(container.IsInTransition, Is.False);
+                Assert.That(modal.GetComponent<RecordingTransitionAnimation>().SetupCalled, Is.False);
+                Assert.That(_scene.AssetLoader.SyncLoadCount("home"), Is.EqualTo(1));
+                Assert.That(_scene.AssetLoader.AsyncLoadCount("home"), Is.Zero);
+                Assert.That(loadedModals, Is.EqualTo(new[] { ("initial", modal) }));
+                Assert.That(eventLog, Is.EqualTo(new[]
+                {
+                    "OnLoad", "home.Initialize", "home.WillPushEnter", "home.WillPushEnterCompleted", "home.DidPushEnter"
+                }));
+            }
+
+            [UnityTest]
+            public IEnumerator IDを省略して非同期ロードする_下のモーダルを表示したまま新しいモーダルを重ねる()
+            {
+                var container = CreateContainer();
+                var homePrefab = RegisterModal("home");
+                AddAnimation(homePrefab, homePrefab.AnimationContainer.ExitAnimations);
+                yield return TransitionWaiter.Wait(container.Push("home", playAnimation: false, loadAsync: false));
+                var homeId = container.OrderedModalIds[0];
+                var home = container.Modals[homeId];
+
+                var detailsPrefab = RegisterModal("details");
+                AddAnimation(detailsPrefab, detailsPrefab.AnimationContainer.EnterAnimations);
+                detailsPrefab.AnimationContainer.EnterAnimations[0].PartnerModalIdentifierRegex = "^home$";
+                var loadedModals = new List<(string modalId, RuntimeModal modal)>();
+
+                var transition = container.Push("details", playAnimation: true, loadAsync: true, onLoad: loadedModals.Add);
+                (string[] history, bool isInTransition, bool taskCompleted) stateOnTerminate = default;
+                transition.OnTerminate += () => stateOnTerminate =
+                    (container.OrderedModalIds.ToArray(), container.IsInTransition, transition.Task.IsCompleted);
+
+                Assert.That(container.IsInTransition, Is.True);
+                Assert.That(loadedModals, Is.Empty);
+                Assert.That(container.OrderedModalIds, Is.EqualTo(new[] { homeId }));
+                Assert.That(home.gameObject.activeInHierarchy, Is.True);
+
+                _scene.AssetLoader.CompleteAsyncLoad("details");
+                yield return TransitionWaiter.Wait(transition);
+
+                Assert.That(_scene.AssetLoader.AsyncLoadCount("details"), Is.EqualTo(1));
+                Assert.That(_scene.AssetLoader.SyncLoadCount("details"), Is.Zero);
+                Assert.That(loadedModals, Has.Count.EqualTo(1));
+                var (detailsId, details) = loadedModals[0];
+                Assert.That(detailsId, Is.Not.Null.And.Not.Empty);
+                Assert.That(detailsId, Is.Not.EqualTo(homeId));
+                Assert.That(stateOnTerminate.history, Is.EqualTo(new[] { homeId, detailsId }));
+                Assert.That(stateOnTerminate.isInTransition, Is.False);
+                Assert.That(stateOnTerminate.taskCompleted, Is.False);
+                Assert.That(container.OrderedModalIds, Is.EqualTo(new[] { homeId, detailsId }));
+                Assert.That(container.Modals.Keys, Is.EquivalentTo(new[] { homeId, detailsId }));
+                Assert.That(container.Modals[homeId], Is.SameAs(home));
+                Assert.That(container.Modals[detailsId], Is.SameAs(details));
+                Assert.That(home.gameObject.activeInHierarchy, Is.True);
+                Assert.That(home.GetComponent<CanvasGroup>().alpha, Is.EqualTo(1f));
+                Assert.That(details.gameObject.activeInHierarchy, Is.True);
+                Assert.That(details.GetComponent<CanvasGroup>().alpha, Is.EqualTo(1f));
+                Assert.That(container.IsInTransition, Is.False);
+                var enterAnimation = details.GetComponent<RecordingTransitionAnimation>();
+                var exitAnimation = home.GetComponent<RecordingTransitionAnimation>();
+                Assert.That(enterAnimation.LastTime, Is.EqualTo(enterAnimation.Duration));
+                Assert.That(exitAnimation.SetupCalled, Is.False);
+                Assert.That(enterAnimation.PartnerRectTransform, Is.SameAs(home.transform));
+                Assert.That(details.TransitionAnimationProgress, Is.EqualTo(1f));
+            }
+
+            [UnityTest]
+            public IEnumerator 非同期ロードに失敗する_モーダルを追加せず遷移が未完了のまま残る()
+            {
+                var container = CreateContainer();
+                RegisterModal("home");
+                var loadedModals = new List<(string modalId, RuntimeModal modal)>();
+                var transition = container.Push("home", playAnimation: false, loadAsync: true, onLoad: loadedModals.Add);
+
+                // In v1 Unity logs the nested LoadModal exception without completing the outer Push.
+                LogAssert.Expect(LogType.Exception, new Regex("InvalidOperationException: Load failed[.]"));
+                _scene.AssetLoader.FailAsyncLoad("home", new InvalidOperationException("Load failed."));
+                yield return null;
+                yield return null;
+
+                Assert.That(transition.Task.IsCompleted, Is.False);
+                Assert.That(transition.IsTerminated, Is.False);
+                Assert.That(container.IsInTransition, Is.True);
+                Assert.That(loadedModals, Is.Empty);
+                Assert.That(container.Modals, Is.Empty);
+                Assert.That(container.OrderedModalIds, Is.Empty);
+            }
+
+            [UnityTest]
+            public IEnumerator 遷移中_設定で指定した範囲の操作を完了まで禁止する(
+                [ValueSource(nameof(ControlAllContainers))] bool controlAllContainers)
+            {
+                var container = CreateContainer();
+                var other = CreateContainer();
+                RegisterModal("home");
+                var settings = UnityScreenNavigatorSettings.Instance;
+                var previousEnableInteraction = settings.EnableInteractionInTransition;
+                var previousControlAll = settings.ControlInteractionsOfAllContainers;
+                try
+                {
+                    settings.EnableInteractionInTransition = false;
+                    settings.ControlInteractionsOfAllContainers = controlAllContainers;
+
+                    var transition = container.Push("home", playAnimation: false, loadAsync: true);
+                    Assert.That(container.Interactable, Is.False);
+                    Assert.That(other.Interactable, Is.EqualTo(!controlAllContainers));
+
+                    _scene.AssetLoader.CompleteAsyncLoad("home");
+                    yield return TransitionWaiter.Wait(transition);
+                    Assert.That(container.Interactable, Is.True);
+                    Assert.That(other.Interactable, Is.True);
+                }
+                finally
+                {
+                    settings.EnableInteractionInTransition = previousEnableInteraction;
+                    settings.ControlInteractionsOfAllContainers = previousControlAll;
+                }
+            }
+
+            [UnityTest]
+            public IEnumerator 遷移中にPushとPopを要求する_どちらも拒否し元の遷移完了後に再び遷移できる()
+            {
+                var container = CreateContainer();
+                yield return PushModals(container, "home");
+                RegisterModal("details");
+                RegisterModal("extra");
+                var transition = container.Push("details", playAnimation: false, modalId: "details", loadAsync: true);
+
+                yield return TransitionWaiter.WaitForFailure<TransitionGuardException>(
+                    () => container.Push("extra", playAnimation: false, loadAsync: false));
+                yield return TransitionWaiter.WaitForFailure<TransitionGuardException>(
+                    () => container.Pop(playAnimation: false));
+
+                Assert.That(_scene.AssetLoader.SyncLoadCount("extra"), Is.Zero);
+                Assert.That(container.IsInTransition, Is.True);
+                Assert.That(container.OrderedModalIds, Is.EqualTo(new[] { "home" }));
+                Assert.That(container.Modals.Keys, Is.EquivalentTo(new[] { "home" }));
+
+                _scene.AssetLoader.CompleteAsyncLoad("details");
+                yield return TransitionWaiter.Wait(transition);
+                Assert.That(container.OrderedModalIds, Is.EqualTo(new[] { "home", "details" }));
+                Assert.That(container.IsInTransition, Is.False);
+
+                yield return TransitionWaiter.Wait(container.Pop(playAnimation: false));
+                Assert.That(container.OrderedModalIds, Is.EqualTo(new[] { "home" }));
+            }
+
+            [UnityTest]
+            public IEnumerator ジェネリック版で型を指定したプレハブにModalがない_指定した型のモーダルを表示する()
+            {
+                var container = CreateContainer();
+                _scene.CreatePrefab("home");
+                TestModal loadedModal = null;
+
+                yield return TransitionWaiter.Wait(container.Push<TestModal>("home", playAnimation: false,
+                    modalId: "home", loadAsync: false, onLoad: loaded => loadedModal = loaded.modal));
+
+                Assert.That(loadedModal, Is.Not.Null);
+                Assert.That(container.Modals["home"], Is.SameAs(loadedModal));
+                Assert.That(loadedModal.gameObject.activeInHierarchy, Is.True);
+            }
+
+            [UnityTest]
+            public IEnumerator Type版で型を指定したプレハブにModalがない_指定した型のモーダルを表示する()
+            {
+                var container = CreateContainer();
+                _scene.CreatePrefab("home");
+
+                yield return TransitionWaiter.Wait(container.Push(typeof(TestModal), "home", playAnimation: false,
+                    modalId: "home", loadAsync: false));
+
+                Assert.That(container.Modals["home"], Is.TypeOf<TestModal>());
+                Assert.That(container.Modals["home"].gameObject.activeInHierarchy, Is.True);
+            }
+        }
+
+        public sealed class Pop : ModalContainerTest
+        {
+            private static readonly int[] InvalidPopCounts = { 0, 2 };
+
+            [UnityTest]
+            public IEnumerator アニメーションありで複数枚戻る_中間モーダルの後始末が済んでからまとめて解放する()
+            {
+                var container = CreateContainer();
+                yield return PushModals(container, "home", "middle", "top");
+                var home = container.Modals["home"];
+                var middle = container.Modals["middle"];
+                var top = container.Modals["top"];
+                var backdrops = container.GetComponentsInChildren<ModalBackdrop>(true);
+                var homeAnimation = AddAnimation(home, home.AnimationContainer.EnterAnimations);
+                var middleAnimation = AddAnimation(middle, middle.AnimationContainer.ExitAnimations);
+                var topAnimation = AddAnimation(top, top.AnimationContainer.ExitAnimations);
+                var animationLog = new List<string>();
+                RecordPlayback(topAnimation, "top", animationLog);
+                RecordPlayback(middleAnimation, "middle", animationLog);
+                var eventLog = new List<string>();
+                var topCleanup = new TaskCompletionSource<bool>();
+                var middleCleanup = new TaskCompletionSource<bool>();
+                top.AddLifecycleEvent(new RecordingModalLifecycleEvent(eventLog, "top")
+                {
+                    CleanupCompletion = topCleanup.Task
+                });
+                middle.AddLifecycleEvent(new RecordingModalLifecycleEvent(eventLog, "middle")
+                {
+                    CleanupCompletion = middleCleanup.Task
+                });
+
+                var transition = container.Pop(playAnimation: true, popCount: 2);
+                Assert.That(container.IsInTransition, Is.True);
+                yield return TransitionWaiter.Wait(transition);
+
+                Assert.That(animationLog.Take(2), Is.EquivalentTo(new[] { "top.Setup", "middle.Setup" }));
+                Assert.That(animationLog.Skip(2), Is.EquivalentTo(new[] { "top.Completed", "middle.Completed" }));
+                Assert.That(container.IsInTransition, Is.False);
+                Assert.That(container.OrderedModalIds, Is.EqualTo(new[] { "home" }));
+                Assert.That(container.Modals.Keys, Is.EquivalentTo(new[] { "home" }));
+                Assert.That(container.Modals["home"], Is.SameAs(home));
+                Assert.That(home.gameObject.activeInHierarchy, Is.True);
+                Assert.That(home.GetComponent<CanvasGroup>().alpha, Is.EqualTo(1f));
+                Assert.That(homeAnimation.SetupCalled, Is.False);
+                Assert.That(topAnimation.PartnerRectTransform, Is.SameAs(middle.transform));
+                Assert.That(middleAnimation.PartnerRectTransform, Is.SameAs(home.transform));
+
+                yield return TransitionWaiter.WaitUntil(() => eventLog.Contains("top.Cleanup"),
+                    "the top modal to start cleanup");
+                yield return null;
+                Assert.That(eventLog, Does.Not.Contain("middle.Cleanup"));
+                Assert.That(backdrops[2] == null, Is.True);
+                Assert.That(backdrops[1] == null, Is.True);
+                Assert.That(container.GetComponentsInChildren<ModalBackdrop>(true), Is.EqualTo(new[] { backdrops[0] }));
+                Assert.That(backdrops[0].transform.GetSiblingIndex(), Is.Zero);
+                Assert.That(home.transform.GetSiblingIndex(), Is.EqualTo(1));
+
+                topCleanup.SetResult(true);
+                yield return TransitionWaiter.WaitUntil(() => eventLog.Contains("middle.Cleanup"),
+                    "the middle modal to start cleanup");
+                yield return null;
+                Assert.That(eventLog, Is.EqualTo(new[]
+                {
+                    "top.WillPopExit", "middle.WillPopExit", "top.DidPopExit", "middle.DidPopExit",
+                    "top.Cleanup", "middle.Cleanup"
+                }));
+                Assert.That(top != null, Is.True);
+                Assert.That(_scene.AssetLoader.ReleasedKeys, Is.Empty);
+
+                middleCleanup.SetResult(true);
+                yield return TransitionWaiter.WaitUntil(() => middle == null && top == null,
+                    "both popped modals to be destroyed");
+                Assert.That(_scene.AssetLoader.ReleasedKeys, Is.EqualTo(new[] { "top", "middle" }));
+            }
+
+            [UnityTest]
+            public IEnumerator 履歴内の戻り先IDを指定する_指定モーダルまで戻る()
+            {
+                var container = CreateContainer();
+                yield return PushModals(container, "home", "destination", "middle", "top");
+                var destination = container.Modals["destination"];
+                var middleObject = container.Modals["middle"].gameObject;
+                var topObject = container.Modals["top"].gameObject;
+
+                yield return TransitionWaiter.Wait(container.Pop(playAnimation: false, destinationModalId: "destination"));
+                yield return TransitionWaiter.WaitUntil(() => middleObject == null && topObject == null,
+                    "the modals above the destination to be destroyed");
+
+                Assert.That(container.OrderedModalIds, Is.EqualTo(new[] { "home", "destination" }));
+                Assert.That(container.Modals.Keys, Is.EquivalentTo(new[] { "home", "destination" }));
+                Assert.That(container.Modals["destination"], Is.SameAs(destination));
+                Assert.That(destination.gameObject.activeInHierarchy, Is.True);
+                Assert.That(container.Modals["home"].gameObject.activeInHierarchy, Is.True);
+            }
+
+            [UnityTest]
+            public IEnumerator 最後のモーダルのCleanupが未完了_先に履歴が空になりCleanup完了後にモーダルを破棄する()
+            {
+                var container = CreateContainer();
+                yield return PushModals(container, "home");
+                var home = container.Modals["home"];
+                var exitAnimation = AddAnimation(home, home.AnimationContainer.ExitAnimations);
+                var exitModalObject = home.gameObject;
+                var backdrop = container.GetComponentInChildren<ModalBackdrop>();
+                var eventLog = new List<string>();
+                var cleanup = new TaskCompletionSource<bool>();
+                home.AddLifecycleEvent(new RecordingModalLifecycleEvent(eventLog, "home")
+                {
+                    CleanupCompletion = cleanup.Task
+                });
+
+                yield return TransitionWaiter.Wait(container.Pop(playAnimation: false));
+                yield return TransitionWaiter.WaitUntil(() => eventLog.Contains("home.Cleanup"), "Cleanup to start");
+                yield return null;
+
+                Assert.That(container.OrderedModalIds, Is.Empty);
+                Assert.That(container.Modals, Is.Empty);
+                Assert.That(container.IsInTransition, Is.False);
+                Assert.That(exitModalObject != null, Is.True);
+                Assert.That(exitModalObject.activeSelf, Is.False);
+                Assert.That(home.GetComponent<CanvasGroup>().alpha, Is.Zero);
+                Assert.That(exitAnimation.SetupCalled, Is.False);
+                Assert.That(backdrop == null, Is.True);
+                Assert.That(_scene.AssetLoader.ReleaseCount("home"), Is.Zero);
+
+                cleanup.SetResult(true);
+                yield return TransitionWaiter.WaitUntil(() => exitModalObject == null, "the last modal to be destroyed");
+                Assert.That(_scene.AssetLoader.ReleaseCount("home"), Is.EqualTo(1));
+            }
+
+            [UnityTest]
+#if !UNITY_ASSERTIONS
+            [Ignore("ModalContainer validates popCount only when Unity assertions are enabled.")]
+#endif
+            public IEnumerator 履歴が1枚で0枚または2枚戻ろうとする_履歴を変えず次の遷移を受け付ける(
+                [ValueSource(nameof(InvalidPopCounts))] int popCount)
+            {
+                var container = CreateContainer();
+                yield return PushModals(container, "home");
+
+                yield return TransitionWaiter.WaitForFailure<UnityEngine.Assertions.AssertionException>(
+                    () => container.Pop(playAnimation: false, popCount: popCount));
+
+                Assert.That(container.IsInTransition, Is.False);
+                Assert.That(container.OrderedModalIds, Is.EqualTo(new[] { "home" }));
+                Assert.That(container.Modals.Keys, Is.EquivalentTo(new[] { "home" }));
+
+                yield return TransitionWaiter.Wait(container.Pop(playAnimation: false));
+                Assert.That(container.OrderedModalIds, Is.Empty);
+            }
+
+            [UnityTest]
+            public IEnumerator 存在しない戻り先IDを指定する_遷移を始めず例外を返す()
+            {
+                var container = CreateContainer();
+                yield return PushModals(container, "home");
+                var home = container.Modals["home"];
+
+                Assert.That(() => container.Pop(playAnimation: false, destinationModalId: "missing"),
+                    Throws.Exception.With.Message.Contains("missing"));
+                Assert.That(container.IsInTransition, Is.False);
+                Assert.That(container.OrderedModalIds, Is.EqualTo(new[] { "home" }));
+                Assert.That(container.Modals.Keys, Is.EquivalentTo(new[] { "home" }));
+                Assert.That(home.gameObject.activeInHierarchy, Is.True);
+            }
+        }
+
+        public sealed class LifecycleEvents : ModalContainerTest
+        {
+            [UnityTest]
+            public IEnumerator Initializeが未完了_完了を待ってから入場を始める()
+            {
+                var container = CreateContainer();
+                RegisterModal("home");
+                var eventLog = new List<string>();
+                var initialize = new TaskCompletionSource<bool>();
+                var listener = new RecordingModalLifecycleEvent(eventLog, "home")
+                {
+                    InitializeCompletion = initialize.Task
+                };
+                container.AddCallbackReceiver(onBeforePush: _ => eventLog.Add("BeforePush"));
+
+                var transition = container.Push("home", playAnimation: false, loadAsync: false,
+                    onLoad: loaded => loaded.modal.AddLifecycleEvent(listener));
+                yield return TransitionWaiter.WaitUntil(() => eventLog.Contains("home.Initialize"), "Initialize to start");
+                yield return null;
+                Assert.That(eventLog, Is.EqualTo(new[] { "home.Initialize" }));
+                Assert.That(container.Modals, Is.Empty);
+                Assert.That(transition.IsTerminated, Is.False);
+
+                initialize.SetResult(true);
+                yield return TransitionWaiter.Wait(transition);
+                Assert.That(eventLog, Does.Contain("BeforePush"));
+            }
+
+            [UnityTest]
+            public IEnumerator WillPushExitが未完了_WillPushEnterを並行して始めて退場準備の完了を待つ()
+            {
+                var container = CreateContainer();
+                yield return PushModals(container, "home");
+                var home = container.Modals["home"];
+                var homeBackdrop = container.GetComponentInChildren<ModalBackdrop>();
+                var homePosition = new Vector2(12f, -8f);
+                var homeCanvasGroup = home.GetComponent<CanvasGroup>();
+                var homeRect = (RectTransform)home.transform;
+                homeCanvasGroup.alpha = 0.5f;
+                homeRect.anchoredPosition = homePosition;
+
+                RegisterModal("details");
+                var eventLog = new List<string>();
+                var willPushExit = new TaskCompletionSource<bool>();
+                home.AddLifecycleEvent(new RecordingModalLifecycleEvent(eventLog, "home")
+                {
+                    WillPushExitCompletion = willPushExit.Task
+                });
+
+                RuntimeModal details = null;
+                var detailsProgress = new List<float>();
+                var transition = container.Push("details", playAnimation: false, loadAsync: false,
+                    onLoad: loaded =>
+                    {
+                        details = loaded.modal;
+                        details.TransitionAnimationProgressChanged += detailsProgress.Add;
+                        details.AddLifecycleEvent(new RecordingModalLifecycleEvent(eventLog, "details"));
+                    });
+                yield return TransitionWaiter.WaitUntil(() => eventLog.Contains("details.WillPushEnterCompleted"),
+                    "WillPushEnter to finish while WillPushExit is pending");
+                yield return null;
+                Assert.That(eventLog, Is.EqualTo(new[]
+                {
+                    "details.Initialize", "home.WillPushExit", "details.WillPushEnter", "details.WillPushEnterCompleted"
+                }));
+                Assert.That(transition.IsTerminated, Is.False);
+                Assert.That(container.GetComponentsInChildren<ModalBackdrop>(true), Is.EqualTo(new[] { homeBackdrop }));
+                Assert.That(details.GetComponent<CanvasGroup>().alpha, Is.Zero);
+                Assert.That(homeCanvasGroup.alpha, Is.EqualTo(0.5f));
+                Assert.That(homeRect.anchoredPosition, Is.EqualTo(homePosition));
+
+                Assert.That(home.IsTransitioning, Is.True);
+                Assert.That(home.TransitionAnimationType, Is.Null);
+                Assert.That(home.TransitionAnimationProgress, Is.Zero);
+                Assert.That(details.IsTransitioning, Is.True);
+                Assert.That(details.TransitionAnimationType, Is.EqualTo(ModalTransitionAnimationType.Enter));
+                Assert.That(details.TransitionAnimationProgress, Is.Zero);
+                Assert.That(detailsProgress.First(), Is.Zero);
+
+                willPushExit.SetResult(true);
+                yield return TransitionWaiter.Wait(transition);
+                Assert.That(eventLog, Does.Contain("home.DidPushExit"));
+                Assert.That(homeCanvasGroup.alpha, Is.EqualTo(0.5f));
+                Assert.That(homeRect.anchoredPosition, Is.EqualTo(homePosition));
+
+                Assert.That(home.IsTransitioning, Is.False);
+                Assert.That(home.TransitionAnimationType, Is.Null);
+                Assert.That(home.TransitionAnimationProgress, Is.EqualTo(1f));
+                Assert.That(details.IsTransitioning, Is.False);
+                Assert.That(details.TransitionAnimationType, Is.Null);
+                Assert.That(details.TransitionAnimationProgress, Is.EqualTo(1f));
+                Assert.That(detailsProgress.Last(), Is.EqualTo(1f));
+            }
+
+            [UnityTest]
+            public IEnumerator WillPushEnterだけが未完了_入場準備の完了を待ってモーダルを重ねる()
+            {
+                var container = CreateContainer();
+                yield return PushModals(container, "home");
+                RegisterModal("details");
+                var eventLog = new List<string>();
+                var willPushEnter = new TaskCompletionSource<bool>();
+                container.Modals["home"].AddLifecycleEvent(new RecordingModalLifecycleEvent(eventLog, "home"));
+                var listener = new RecordingModalLifecycleEvent(eventLog, "details")
+                {
+                    WillPushEnterCompletion = willPushEnter.Task
+                };
+
+                var transition = container.Push("details", playAnimation: false, modalId: "details", loadAsync: false,
+                    onLoad: loaded => loaded.modal.AddLifecycleEvent(listener));
+                yield return TransitionWaiter.WaitUntil(() => eventLog.Contains("details.WillPushEnter"),
+                    "WillPushEnter to start");
+                yield return null;
+                Assert.That(eventLog, Is.EqualTo(new[]
+                {
+                    "details.Initialize", "home.WillPushExit", "details.WillPushEnter"
+                }));
+                Assert.That(container.OrderedModalIds, Is.EqualTo(new[] { "home" }));
+                Assert.That(container.Modals.Keys, Is.EquivalentTo(new[] { "home" }));
+                Assert.That(container.IsInTransition, Is.True);
+                Assert.That(transition.IsTerminated, Is.False);
+
+                willPushEnter.SetResult(true);
+                yield return TransitionWaiter.Wait(transition);
+                Assert.That(eventLog, Does.Contain("home.DidPushExit"));
+                Assert.That(eventLog, Does.Contain("details.DidPushEnter"));
+                Assert.That(container.OrderedModalIds, Is.EqualTo(new[] { "home", "details" }));
+                Assert.That(container.IsInTransition, Is.False);
+            }
+
+            [UnityTest]
+            public IEnumerator WillPopExitが未完了_WillPopEnterを並行して始めて退場準備の完了を待つ()
+            {
+                var container = CreateContainer();
+                yield return PushModals(container, "home", "details");
+                var home = container.Modals["home"];
+                var homePosition = new Vector2(12f, -8f);
+                var homeCanvasGroup = home.GetComponent<CanvasGroup>();
+                var homeRect = (RectTransform)home.transform;
+                homeCanvasGroup.alpha = 0.5f;
+                homeRect.anchoredPosition = homePosition;
+
+                var details = container.Modals["details"];
+                var detailsProgress = new List<float>();
+                details.TransitionAnimationProgressChanged += detailsProgress.Add;
+                var eventLog = new List<string>();
+                var willPopExit = new TaskCompletionSource<bool>();
+                details.AddLifecycleEvent(new RecordingModalLifecycleEvent(eventLog, "details")
+                {
+                    WillPopExitCompletion = willPopExit.Task
+                });
+                home.AddLifecycleEvent(new RecordingModalLifecycleEvent(eventLog, "home"));
+
+                var transition = container.Pop(playAnimation: false);
+                yield return TransitionWaiter.WaitUntil(() => eventLog.Contains("home.WillPopEnter"),
+                    "WillPopEnter to start while WillPopExit is pending");
+                yield return null;
+                Assert.That(eventLog, Is.EqualTo(new[] { "details.WillPopExit", "home.WillPopEnter" }));
+                Assert.That(transition.IsTerminated, Is.False);
+                Assert.That(homeCanvasGroup.alpha, Is.EqualTo(0.5f));
+                Assert.That(homeRect.anchoredPosition, Is.EqualTo(homePosition));
+
+                Assert.That(home.IsTransitioning, Is.True);
+                Assert.That(home.TransitionAnimationType, Is.Null);
+                Assert.That(home.TransitionAnimationProgress, Is.Zero);
+                Assert.That(details.IsTransitioning, Is.True);
+                Assert.That(details.TransitionAnimationType, Is.EqualTo(ModalTransitionAnimationType.Exit));
+                Assert.That(details.TransitionAnimationProgress, Is.Zero);
+                Assert.That(detailsProgress.First(), Is.Zero);
+
+                willPopExit.SetResult(true);
+                yield return TransitionWaiter.Wait(transition);
+                Assert.That(eventLog, Does.Contain("details.DidPopExit"));
+                Assert.That(eventLog, Does.Contain("home.DidPopEnter"));
+                Assert.That(homeCanvasGroup.alpha, Is.EqualTo(0.5f));
+                Assert.That(homeRect.anchoredPosition, Is.EqualTo(homePosition));
+
+                Assert.That(home.IsTransitioning, Is.False);
+                Assert.That(home.TransitionAnimationType, Is.Null);
+                Assert.That(home.TransitionAnimationProgress, Is.EqualTo(1f));
+                Assert.That(details.IsTransitioning, Is.False);
+                Assert.That(details.TransitionAnimationType, Is.Null);
+                Assert.That(details.TransitionAnimationProgress, Is.EqualTo(1f));
+                Assert.That(detailsProgress.Last(), Is.EqualTo(1f));
+            }
+
+            [UnityTest]
+            public IEnumerator WillPopEnterだけが未完了_入場準備の完了を待って下のモーダルに戻る()
+            {
+                var container = CreateContainer();
+                yield return PushModals(container, "home", "details");
+                var eventLog = new List<string>();
+                var willPopEnter = new TaskCompletionSource<bool>();
+                container.Modals["details"].AddLifecycleEvent(new RecordingModalLifecycleEvent(eventLog, "details"));
+                container.Modals["home"].AddLifecycleEvent(new RecordingModalLifecycleEvent(eventLog, "home")
+                {
+                    WillPopEnterCompletion = willPopEnter.Task
+                });
+
+                var transition = container.Pop(playAnimation: false);
+                yield return TransitionWaiter.WaitUntil(() => eventLog.Contains("home.WillPopEnter"),
+                    "WillPopEnter to start");
+                yield return null;
+                Assert.That(eventLog, Is.EqualTo(new[] { "details.WillPopExit", "home.WillPopEnter" }));
+                Assert.That(container.OrderedModalIds, Is.EqualTo(new[] { "home", "details" }));
+                Assert.That(container.Modals.Keys, Is.EquivalentTo(new[] { "home", "details" }));
+                Assert.That(container.IsInTransition, Is.True);
+                Assert.That(transition.IsTerminated, Is.False);
+
+                willPopEnter.SetResult(true);
+                yield return TransitionWaiter.Wait(transition);
+                Assert.That(eventLog, Does.Contain("details.DidPopExit"));
+                Assert.That(eventLog, Does.Contain("home.DidPopEnter"));
+                Assert.That(container.OrderedModalIds, Is.EqualTo(new[] { "home" }));
+                Assert.That(container.IsInTransition, Is.False);
+            }
+
+            [UnityTest]
+            public IEnumerator 同じpriorityのWillPushEnterが登録と逆順に完了する_全員の完了後に次のpriorityと遷移を進める()
+            {
+                var container = CreateContainer();
+                _scene.CreatePrefab("home");
+                var eventLog = new List<string>();
+                var firstCompletion = new TaskCompletionSource<bool>();
+                var secondCompletion = new TaskCompletionSource<bool>();
+
+                var transition = container.Push<TestModal>("home", playAnimation: false, loadAsync: false, onLoad: loaded =>
+                {
+                    loaded.modal.EventLog = eventLog;
+                    loaded.modal.AddLifecycleEvent(new RecordingModalLifecycleEvent(eventLog, "later"), priority: 1);
+                    loaded.modal.AddLifecycleEvent(new RecordingModalLifecycleEvent(eventLog, "first")
+                    {
+                        WillPushEnterCompletion = firstCompletion.Task
+                    }, priority: -1);
+                    loaded.modal.AddLifecycleEvent(new RecordingModalLifecycleEvent(eventLog, "second")
+                    {
+                        WillPushEnterCompletion = secondCompletion.Task
+                    }, priority: -1);
+                });
+
+                yield return TransitionWaiter.WaitUntil(
+                    () => eventLog.Contains("first.WillPushEnter") && eventLog.Contains("second.WillPushEnter"),
+                    "both listeners with the lower priority to start");
+                yield return null;
+
+                Assert.That(container.IsInTransition, Is.True);
+                Assert.That(container.Modals, Is.Empty);
+                Assert.That(eventLog, Does.Not.Contain("later.WillPushEnter"));
+                Assert.That(eventLog, Does.Not.Contain("first.DidPushEnter"));
+
+                secondCompletion.SetResult(true);
+                yield return TransitionWaiter.WaitUntil(() => eventLog.Contains("second.WillPushEnterCompleted"),
+                    "the second lifecycle listener to finish");
+                yield return null;
+
+                Assert.That(container.IsInTransition, Is.True);
+                Assert.That(eventLog, Does.Not.Contain("modal.WillPushEnter"));
+
+                firstCompletion.SetResult(true);
+                yield return TransitionWaiter.Wait(transition);
+
+                Assert.That(eventLog, Does.Contain("modal.Initialize"));
+                Assert.That(eventLog, Does.Contain("first.WillPushEnterCompleted"));
+                Assert.That(eventLog.IndexOf("modal.WillPushEnter"),
+                    Is.GreaterThan(eventLog.IndexOf("first.WillPushEnterCompleted")));
+                Assert.That(eventLog.IndexOf("later.WillPushEnter"),
+                    Is.GreaterThan(eventLog.IndexOf("modal.WillPushEnter")));
+                Assert.That(eventLog.IndexOf("later.WillPushEnterCompleted"),
+                    Is.GreaterThan(eventLog.IndexOf("later.WillPushEnter")));
+                Assert.That(eventLog.IndexOf("later.DidPushEnter"),
+                    Is.GreaterThan(eventLog.IndexOf("later.WillPushEnterCompleted")));
+                Assert.That(eventLog.IndexOf("modal.DidPushEnter"),
+                    Is.GreaterThan(eventLog.IndexOf("later.WillPushEnterCompleted")));
+                Assert.That(container.IsInTransition, Is.False);
+                Assert.That(container.Modals[container.OrderedModalIds[0]].gameObject.activeInHierarchy, Is.True);
+            }
+        }
+
+        public sealed class CallbackReceiver : ModalContainerTest
+        {
+            [UnityTest]
+            public IEnumerator 登録済みレシーバーがある_ライフサイクルの前後で入退場モーダルを通知する()
+            {
+                var container = CreateContainer();
+                RegisterModal("home");
+                RegisterModal("details");
+                var eventLog = new List<string>();
+                var receiver = _scene.Canvas.gameObject.AddComponent<RecordingModalCallbackReceiver>();
+                receiver.EventLog = eventLog;
+                receiver.ObservedContainer = container;
+                container.AddCallbackReceiver(receiver);
+                yield return TransitionWaiter.Wait(container.Push("home", playAnimation: false,
+                    modalId: "home", loadAsync: false,
+                    onLoad: loaded => loaded.modal.AddLifecycleEvent(new RecordingModalLifecycleEvent(eventLog, "home"))));
+                var home = container.Modals["home"];
+
+                Assert.That(eventLog, Is.EqualTo(new[]
+                {
+                    "home.Initialize", "BeforePush", "home.WillPushEnter", "home.WillPushEnterCompleted",
+                    "home.DidPushEnter", "AfterPush"
+                }));
+                eventLog.Clear();
+
+                yield return TransitionWaiter.Wait(container.Push("details", playAnimation: false,
+                    modalId: "details", loadAsync: false,
+                    onLoad: loaded => loaded.modal.AddLifecycleEvent(new RecordingModalLifecycleEvent(eventLog, "details"))));
+                Assert.That(receiver.ModalIdsAtCallback, Is.EquivalentTo(new[] { "home" }));
+                Assert.That(receiver.OrderedModalIdsAtCallback, Is.EqualTo(new[] { "home" }));
+                Assert.That(receiver.IsInTransitionAtCallback, Is.True);
+                var details = container.Modals["details"];
+                var detailsObject = details.gameObject;
+
+                yield return TransitionWaiter.Wait(container.Pop(playAnimation: false));
+                Assert.That(receiver.ModalIdsAtCallback, Is.EquivalentTo(new[] { "home", "details" }));
+                Assert.That(receiver.OrderedModalIdsAtCallback, Is.EqualTo(new[] { "home", "details" }));
+                Assert.That(receiver.IsInTransitionAtCallback, Is.True);
+                yield return TransitionWaiter.WaitUntil(() => detailsObject == null, "the details modal to be destroyed");
+
+                Assert.That(eventLog, Is.EqualTo(new[]
+                {
+                    "details.Initialize", "BeforePush",
+                    "home.WillPushExit", "details.WillPushEnter", "details.WillPushEnterCompleted",
+                    "home.DidPushExit", "details.DidPushEnter", "AfterPush",
+                    "BeforePop", "details.WillPopExit", "home.WillPopEnter",
+                    "details.DidPopExit", "home.DidPopEnter", "AfterPop", "details.Cleanup"
+                }));
+                Assert.That(receiver.Calls, Is.EqualTo(new[]
+                {
+                    ("BeforePush", home, (RuntimeModal)null),
+                    ("AfterPush", home, (RuntimeModal)null),
+                    ("BeforePush", details, home),
+                    ("AfterPush", details, home),
+                    ("BeforePop", home, details),
+                    ("AfterPop", home, details)
+                }));
+            }
+
+            [UnityTest]
+            public IEnumerator レシーバーの登録を解除した_後続の遷移を通知しない()
+            {
+                var container = CreateContainer();
+                var receiver = _scene.Canvas.gameObject.AddComponent<RecordingModalCallbackReceiver>();
+                container.AddCallbackReceiver(receiver);
+                yield return PushModals(container, "home");
+                Assert.That(receiver.Calls, Has.Count.EqualTo(2));
+                receiver.Calls.Clear();
+
+                container.RemoveCallbackReceiver(receiver);
+                yield return TransitionWaiter.Wait(container.Pop(playAnimation: false));
+
+                Assert.That(receiver.Calls, Is.Empty);
+            }
+
+            [UnityTest]
+            public IEnumerator Awake前からレシーバーコンポーネントがある_明示登録なしで遷移を通知する()
+            {
+                var container = CreateContainer(configureBeforeAwake: modalContainer =>
+                    modalContainer.gameObject.AddComponent<RecordingModalCallbackReceiver>());
+                var receiver = container.GetComponent<RecordingModalCallbackReceiver>();
+
+                yield return PushModals(container, "home");
+
+                var home = container.Modals["home"];
+                Assert.That(receiver.Calls, Is.EqualTo(new[]
+                {
+                    ("BeforePush", home, (RuntimeModal)null), ("AfterPush", home, (RuntimeModal)null)
+                }));
+            }
+        }
+
+        public sealed class Preload : ModalContainerTest
+        {
+            [UnityTest]
+            public IEnumerator 非同期ロードを要求する_要求とロード完了を区別して取得できる()
+            {
+                var container = CreateContainer();
+                RegisterModal("home");
+                Assert.That(container.IsPreloadRequested("home"), Is.False);
+                Assert.That(container.IsPreloaded("home"), Is.False);
+
+                var preload = container.Preload("home", loadAsync: true);
+
+                Assert.That(container.IsPreloadRequested("home"), Is.True);
+                Assert.That(container.IsPreloaded("home"), Is.False);
+                Assert.That(preload.IsTerminated, Is.False);
+
+                _scene.AssetLoader.CompleteAsyncLoad("home");
+                yield return TransitionWaiter.Wait(preload);
+
+                Assert.That(container.IsPreloadRequested("home"), Is.True);
+                Assert.That(container.IsPreloaded("home"), Is.True);
+                Assert.That(container.Modals, Is.Empty);
+                Assert.That(_scene.AssetLoader.AsyncLoadCount("home"), Is.EqualTo(1));
+                Assert.That(_scene.AssetLoader.SyncLoadCount("home"), Is.Zero);
+                container.ReleasePreloaded("home");
+            }
+
+            [UnityTest]
+            public IEnumerator 非同期ロードに失敗する_要求済みで未ロードのまま失敗を返す()
+            {
+                var container = CreateContainer();
+                RegisterModal("home");
+
+                yield return TransitionWaiter.WaitForFailure<TimeoutException>(() =>
+                {
+                    var preload = container.Preload("home", loadAsync: true);
+                    _scene.AssetLoader.FailAsyncLoad("home", new TimeoutException());
+                    return preload;
+                });
+
+                Assert.That(container.IsPreloadRequested("home"), Is.True);
+                Assert.That(container.IsPreloaded("home"), Is.False);
+                container.ReleasePreloaded("home");
+            }
+
+            [UnityTest]
+            public IEnumerator 同期ロードを指定する_ロード済みとして取得できる()
+            {
+                var container = CreateContainer();
+                RegisterModal("home");
+
+                yield return TransitionWaiter.Wait(container.Preload("home", loadAsync: false));
+
+                Assert.That(container.IsPreloadRequested("home"), Is.True);
+                Assert.That(container.IsPreloaded("home"), Is.True);
+                Assert.That(container.Modals, Is.Empty);
+                Assert.That(_scene.AssetLoader.SyncLoadCount("home"), Is.EqualTo(1));
+                Assert.That(_scene.AssetLoader.AsyncLoadCount("home"), Is.Zero);
+                container.ReleasePreloaded("home");
+            }
+
+            [UnityTest]
+            public IEnumerator ロード済みのキーを再度要求する_既存のリソースを保持して失敗を返す()
+            {
+                var container = CreateContainer();
+                RegisterModal("home");
+                yield return TransitionWaiter.Wait(container.Preload("home", loadAsync: false));
+
+                yield return TransitionWaiter.WaitForFailure<InvalidOperationException>(
+                    () => container.Preload("home", loadAsync: false));
+
+                Assert.That(container.IsPreloadRequested("home"), Is.True);
+                Assert.That(container.IsPreloaded("home"), Is.True);
+                Assert.That(_scene.AssetLoader.SyncLoadCount("home"), Is.EqualTo(1));
+                Assert.That(_scene.AssetLoader.ReleaseCount("home"), Is.Zero);
+                container.ReleasePreloaded("home");
+            }
+        }
+
+        public sealed class ReleasePreloaded : ModalContainerTest
+        {
+            [UnityTest]
+            public IEnumerator ロード済みのキーを指定する_リソースを解放しても先読み状態が残る()
+            {
+                var container = CreateContainer();
+                RegisterModal("home");
+                yield return TransitionWaiter.Wait(container.Preload("home", loadAsync: false));
+
+                container.ReleasePreloaded("home");
+
+                Assert.That(container.IsPreloadRequested("home"), Is.True);
+                Assert.That(container.IsPreloaded("home"), Is.True);
+                Assert.That(_scene.AssetLoader.ReleaseCount("home"), Is.EqualTo(1));
+            }
+
+            [Test]
+            public void 未要求のキーを指定する_例外を投げる()
+            {
+                var container = CreateContainer();
+
+                Assert.That(() => container.ReleasePreloaded("missing"), Throws.InvalidOperationException);
+                Assert.That(_scene.AssetLoader.ReleaseCount("missing"), Is.Zero);
+            }
+        }
+
+        public sealed class OnDestroy : ModalContainerTest
+        {
+            private static readonly bool[] CleanupSettings = { false, true };
+
+            [UnityTest]
+            public IEnumerator モーダルを保持している_設定に従って後始末しアセットと背景を解放する(
+                [ValueSource(nameof(CleanupSettings))] bool callCleanup)
+            {
+                var container = CreateContainer();
+                yield return PushModals(container, "home", "details");
+                var eventLog = new List<string>();
+                container.Modals["home"].AddLifecycleEvent(new RecordingModalLifecycleEvent(eventLog, "home"));
+                container.Modals["details"].AddLifecycleEvent(new RecordingModalLifecycleEvent(eventLog, "details"));
+                var backdrops = container.GetComponentsInChildren<ModalBackdrop>();
+                Assert.That(backdrops, Has.Length.EqualTo(2));
+                var settings = UnityScreenNavigatorSettings.Instance;
+                var previousCallCleanup = settings.CallCleanupWhenDestroy;
+                try
+                {
+                    settings.CallCleanupWhenDestroy = callCleanup;
+                    Object.Destroy(container.gameObject);
+                    yield return TransitionWaiter.WaitUntil(() => container == null, "the container to be destroyed");
+                }
+                finally
+                {
+                    settings.CallCleanupWhenDestroy = previousCallCleanup;
+                }
+
+#if USN_USE_ASYNC_METHODS
+                var expectedEvents = callCleanup ? new[] { "home.Cleanup", "details.Cleanup" } : Array.Empty<string>();
+                Assert.That(eventLog, Is.EquivalentTo(expectedEvents));
+#else
+                // In v1 the cleanup iterator returned during destruction is never advanced.
+                Assert.That(eventLog, Is.Empty);
+#endif
+                Assert.That(backdrops.All(backdrop => backdrop == null), Is.True);
+                Assert.That(_scene.AssetLoader.ReleaseCount("home"), Is.EqualTo(1));
+                Assert.That(_scene.AssetLoader.ReleaseCount("details"), Is.EqualTo(1));
+            }
+        }
+
+        public sealed class Find : ModalContainerTest
+        {
+            [UnityTest]
+            public IEnumerator 名前付きコンテナが生存している_破棄されるまで名前で取得できる()
+            {
+                var containerName = Guid.NewGuid().ToString();
+                var container = CreateContainer(containerName);
+                var containerObject = container.gameObject;
+                Assert.That(ModalContainer.Find(containerName), Is.SameAs(container));
+                Assert.That(ModalContainer.Instances, Does.Contain(container));
+
+                Object.Destroy(containerObject);
+                yield return TransitionWaiter.WaitUntil(() => containerObject == null, "the container to be destroyed");
+
+                Assert.That(ModalContainer.Find(containerName), Is.Null);
+                Assert.That(ModalContainer.Instances.Exists(instance => ReferenceEquals(instance, container)), Is.False);
+            }
+        }
+
+        public sealed class Of : ModalContainerTest
+        {
+            [UnityTest]
+            public IEnumerator 表示中のモーダルのTransformを指定する_所属するコンテナを返す()
+            {
+                var container = CreateContainer();
+                yield return PushModals(container, "home");
+                var modalTransform = container.Modals["home"].transform;
+
+                Assert.That(ModalContainer.Of(modalTransform), Is.SameAs(container));
+            }
+        }
+
+        private static FieldInfo SerializedField<T>(string name)
+        {
+            return typeof(T).GetField(name, BindingFlags.Instance | BindingFlags.NonPublic)
+                ?? throw new MissingFieldException(typeof(T).FullName, name);
+        }
+
+        private ModalContainer CreateContainer(string containerName = null, Action<ModalContainer> configureBeforeAwake = null)
+        {
+            return _scene.CreateContainer<ModalContainer>(container =>
+            {
+                SerializedField<ModalContainer>("_name").SetValue(container, containerName ?? Guid.NewGuid().ToString());
+                container.AssetLoader = _scene.AssetLoader;
+                configureBeforeAwake?.Invoke(container);
+            });
+        }
+
+        private RuntimeModal RegisterModal(string resourceKey)
+        {
+            return _scene.CreatePrefab(resourceKey).AddComponent<RuntimeModal>();
+        }
+
+        private IEnumerator PushModals(ModalContainer container, params string[] resourceKeys)
+        {
+            foreach (var resourceKey in resourceKeys)
+            {
+                RegisterModal(resourceKey);
+                yield return TransitionWaiter.Wait(container.Push(resourceKey, playAnimation: false,
+                    modalId: resourceKey, loadAsync: false));
+            }
+        }
+
+        private static void RecordPlayback(RecordingTransitionAnimation animation, string name, List<string> animationLog)
+        {
+            animation.SetupPerformed += () => animationLog.Add($"{name}.Setup");
+            animation.Completed += () => animationLog.Add($"{name}.Completed");
+        }
+
+        private static RecordingTransitionAnimation AddAnimation(RuntimeModal modal,
+            List<ModalTransitionAnimationContainer.TransitionAnimation> animations)
+        {
+            var animation = modal.gameObject.AddComponent<RecordingTransitionAnimation>();
+            animations.Add(new ModalTransitionAnimationContainer.TransitionAnimation
+            {
+                AssetType = AnimationAssetType.MonoBehaviour,
+                AnimationBehaviour = animation
+            });
+            return animation;
+        }
+    }
+}
