@@ -1,10 +1,8 @@
 using System;
-using System.Collections;
 using System.Collections.Generic;
 using System.Threading.Tasks;
 using UnityEngine;
 using UnityScreenNavigator.Runtime.Foundation.AssetLoader;
-using UnityScreenNavigator.Runtime.Foundation.Coroutine;
 using Object = UnityEngine.Object;
 
 namespace UnityScreenNavigator.Tests.PlayMode.Core.Shared
@@ -16,9 +14,8 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Shared
         private readonly Dictionary<string, int> _asyncLoadCounts = new();
         private readonly Dictionary<string, int> _releaseCounts = new();
         private readonly Dictionary<AssetLoadHandle, string> _loadedKeys = new();
+        private readonly Dictionary<string, Action<Exception>> _pendingLoads = new();
         private int _nextControlId;
-
-        public int AsyncLoadDelayFrames { get; set; }
 
         public void Register(string key, GameObject prefab)
         {
@@ -36,13 +33,25 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Shared
         public AssetLoadHandle<T> Load<T>(string key) where T : Object
         {
             _syncLoadCounts[key] = SyncLoadCount(key) + 1;
-            return StartLoad<T>(key, 0);
+            return StartLoad<T>(key, loadAsync: false);
         }
 
         public AssetLoadHandle<T> LoadAsync<T>(string key) where T : Object
         {
             _asyncLoadCounts[key] = AsyncLoadCount(key) + 1;
-            return StartLoad<T>(key, AsyncLoadDelayFrames);
+            return StartLoad<T>(key, loadAsync: true);
+        }
+
+        public void CompleteAsyncLoad(string key) => FinishAsyncLoad(key, null);
+
+        public void FailAsyncLoad(string key, Exception exception) =>
+            FinishAsyncLoad(key, exception ?? throw new ArgumentNullException(nameof(exception)));
+
+        private void FinishAsyncLoad(string key, Exception exception)
+        {
+            var finish = _pendingLoads[key];
+            _pendingLoads.Remove(key);
+            finish(exception);
         }
 
         public void Release(AssetLoadHandle handle)
@@ -52,11 +61,8 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Shared
             _releaseCounts[key] = ReleaseCount(key) + 1;
         }
 
-        private AssetLoadHandle<T> StartLoad<T>(string key, int delayFrames) where T : Object
+        private AssetLoadHandle<T> StartLoad<T>(string key, bool loadAsync) where T : Object
         {
-            if (!_prefabs.TryGetValue(key, out var prefab) || !(prefab is T asset))
-                throw new InvalidOperationException($"No {typeof(T).Name} prefab registered for '{key}'.");
-
             var handle = new AssetLoadHandle<T>(_nextControlId++);
             var setter = (IAssetLoadHandleSetter<T>)handle;
             var completionSource = new TaskCompletionSource<T>();
@@ -64,27 +70,24 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Shared
             setter.SetPercentCompleteFunc(() => handle.IsDone ? 1f : 0f);
             _loadedKeys.Add(handle, key);
 
-            void CompleteLoad()
+            void FinishLoad(Exception exception)
             {
+                var asset = exception == null ? _prefabs.GetValueOrDefault(key) as T : null;
+                if (asset == null && exception == null)
+                    exception = new InvalidOperationException($"No {typeof(T).Name} prefab registered for '{key}'.");
+
                 setter.SetResult(asset);
-                setter.SetStatus(AssetLoadStatus.Success);
+                setter.SetOperationException(exception);
+                setter.SetStatus(exception == null ? AssetLoadStatus.Success : AssetLoadStatus.Failed);
                 completionSource.SetResult(asset);
             }
 
-            if (delayFrames > 0)
-                CoroutineManager.Instance.Run(CompleteAfterFrames(delayFrames, CompleteLoad));
+            if (loadAsync)
+                _pendingLoads.Add(key, FinishLoad);
             else
-                CompleteLoad();
+                FinishLoad(null);
 
             return handle;
-        }
-
-        private static IEnumerator CompleteAfterFrames(int delayFrames, Action completeLoad)
-        {
-            for (var frame = 0; frame < delayFrames; frame++)
-                yield return null;
-
-            completeLoad();
         }
     }
 }

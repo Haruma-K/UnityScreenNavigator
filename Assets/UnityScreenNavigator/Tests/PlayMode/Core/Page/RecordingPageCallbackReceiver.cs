@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using System.Linq;
 using UnityEngine;
 using UnityScreenNavigator.Runtime.Core.Page;
 using RuntimePage = UnityScreenNavigator.Runtime.Core.Page.Page;
@@ -9,6 +10,10 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Page
     {
         internal List<(string eventName, RuntimePage enterPage, RuntimePage exitPage)> Calls { get; } = new();
         internal List<string> EventLog { get; set; }
+        internal PageContainer ObservedContainer { get; set; }
+        internal string[] PageIdsAtCallback { get; private set; }
+        internal string[] OrderedPageIdsAtCallback { get; private set; }
+        internal bool IsInTransitionAtCallback { get; private set; }
 
         public void BeforePush(RuntimePage enterPage, RuntimePage exitPage) =>
             Record(nameof(BeforePush), enterPage, exitPage);
@@ -26,6 +31,12 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Page
         {
             Calls.Add((eventName, enterPage, exitPage));
             EventLog?.Add(eventName);
+            if (ObservedContainer != null)
+            {
+                PageIdsAtCallback = ObservedContainer.Pages.Keys.ToArray();
+                OrderedPageIdsAtCallback = ObservedContainer.OrderedPagesIds.ToArray();
+                IsInTransitionAtCallback = ObservedContainer.IsInTransition;
+            }
         }
     }
 }

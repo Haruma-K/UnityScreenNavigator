@@ -1,5 +1,6 @@
 using System;
 using System.Collections;
+using System.Threading.Tasks;
 using NUnit.Framework;
 using UnityEngine;
 using UnityScreenNavigator.Runtime.Foundation.Coroutine;
@@ -14,6 +15,7 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Shared
         {
             yield return WaitUntil(() => handle.IsTerminated, "the navigation operation to finish");
             Assert.That(handle.Exception, Is.Null);
+            Assert.That(handle.Task.Status, Is.EqualTo(TaskStatus.RanToCompletion));
         }
 
         public static IEnumerator WaitForFailure<TException>(Func<AsyncProcessHandle> startOperation)

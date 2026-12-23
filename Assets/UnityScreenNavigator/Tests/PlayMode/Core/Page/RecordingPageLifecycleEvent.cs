@@ -14,53 +14,47 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Page
     {
         private readonly List<string> _eventLog;
         private readonly string _listenerName;
-        private readonly Task _willPushEnterCompletion;
 
-        public RecordingPageLifecycleEvent(List<string> eventLog, string listenerName, Task willPushEnterCompletion = null)
+        public RecordingPageLifecycleEvent(List<string> eventLog, string listenerName)
         {
             _eventLog = eventLog;
             _listenerName = listenerName;
-            _willPushEnterCompletion = willPushEnterCompletion ?? Task.CompletedTask;
         }
 
-        public LifecycleOperation Initialize() => RecordCompleted(nameof(Initialize));
-        public LifecycleOperation WillPushExit() => RecordCompleted(nameof(WillPushExit));
-        public LifecycleOperation WillPopEnter() => RecordCompleted(nameof(WillPopEnter));
-        public LifecycleOperation WillPopExit() => RecordCompleted(nameof(WillPopExit));
-        public LifecycleOperation Cleanup() => RecordCompleted(nameof(Cleanup));
+        public Task InitializeCompletion { get; set; } = Task.CompletedTask;
+        public Task WillPushEnterCompletion { get; set; } = Task.CompletedTask;
+        public Task WillPushExitCompletion { get; set; } = Task.CompletedTask;
+        public Task WillPopEnterCompletion { get; set; } = Task.CompletedTask;
+        public Task WillPopExitCompletion { get; set; } = Task.CompletedTask;
+        public Task CleanupCompletion { get; set; } = Task.CompletedTask;
+
+        public LifecycleOperation Initialize() => RecordAsync(nameof(Initialize), InitializeCompletion);
+        public LifecycleOperation WillPushEnter() => RecordAsync(nameof(WillPushEnter), WillPushEnterCompletion);
+        public LifecycleOperation WillPushExit() => RecordAsync(nameof(WillPushExit), WillPushExitCompletion);
+        public LifecycleOperation WillPopEnter() => RecordAsync(nameof(WillPopEnter), WillPopEnterCompletion);
+        public LifecycleOperation WillPopExit() => RecordAsync(nameof(WillPopExit), WillPopExitCompletion);
+        public LifecycleOperation Cleanup() => RecordAsync(nameof(Cleanup), CleanupCompletion);
         public void DidPushEnter() => Record(nameof(DidPushEnter));
         public void DidPushExit() => Record(nameof(DidPushExit));
         public void DidPopEnter() => Record(nameof(DidPopEnter));
         public void DidPopExit() => Record(nameof(DidPopExit));
 
 #if USN_USE_ASYNC_METHODS
-        public async LifecycleOperation WillPushEnter()
-        {
-            Record(nameof(WillPushEnter));
-            await _willPushEnterCompletion;
-            Record("WillPushEnterCompleted");
-        }
-
-        private LifecycleOperation RecordCompleted(string eventName)
-        {
-            Record(eventName);
-            return Task.CompletedTask;
-        }
+        private async LifecycleOperation RecordAsync(string eventName, Task completion)
 #else
-        public LifecycleOperation WillPushEnter()
-        {
-            Record(nameof(WillPushEnter));
-            if (!_willPushEnterCompletion.IsCompleted)
-                yield return new WaitUntil(() => _willPushEnterCompletion.IsCompleted);
-            Record("WillPushEnterCompleted");
-        }
-
-        private LifecycleOperation RecordCompleted(string eventName)
+        private LifecycleOperation RecordAsync(string eventName, Task completion)
+#endif
         {
             Record(eventName);
-            yield break;
-        }
+#if USN_USE_ASYNC_METHODS
+            await completion;
+#else
+            if (!completion.IsCompleted)
+                yield return new WaitUntil(() => completion.IsCompleted);
 #endif
+            if (eventName == nameof(WillPushEnter))
+                Record("WillPushEnterCompleted");
+        }
 
         private void Record(string eventName)
         {
