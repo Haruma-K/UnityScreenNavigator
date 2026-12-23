@@ -66,12 +66,7 @@ namespace UnityScreenNavigator.Runtime.Core.Modal
 
             if (playAnimation)
             {
-                var anim = _animationContainer.GetAnimation(true);
-                if (anim == null)
-                {
-                    anim = UnityScreenNavigatorSettings.Instance.ModalBackdropEnterAnimation;
-                }
-
+                var anim = GetTransitionAnimation(true);
                 if (anim.Duration > 0)
                 {
                     anim.Setup(_rectTransform);
@@ -90,12 +85,7 @@ namespace UnityScreenNavigator.Runtime.Core.Modal
 
             if (playAnimation)
             {
-                var anim = _animationContainer.GetAnimation(false);
-                if (anim == null)
-                {
-                    anim = UnityScreenNavigatorSettings.Instance.ModalBackdropExitAnimation;
-                }
-
+                var anim = GetTransitionAnimation(false);
                 if (anim.Duration > 0)
                 {
                     anim.Setup(_rectTransform);
@@ -105,6 +95,18 @@ namespace UnityScreenNavigator.Runtime.Core.Modal
 
             _canvasGroup.alpha = 0;
             gameObject.SetActive(false);
+        }
+
+        private ITransitionAnimation GetTransitionAnimation(bool enter)
+        {
+            var anim = _animationContainer.GetAnimation(enter);
+            if (anim == null)
+            {
+                var settings = UnityScreenNavigatorSettings.Instance;
+                anim = enter ? settings.ModalBackdropEnterAnimation : settings.ModalBackdropExitAnimation;
+            }
+
+            return anim;
         }
     }
 }

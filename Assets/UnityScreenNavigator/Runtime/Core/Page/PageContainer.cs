@@ -93,6 +93,13 @@ namespace UnityScreenNavigator.Runtime.Core.Page
             _orderedPageIds.Clear();
 
             InstanceCacheByName.Remove(_name);
+            RemoveFromInstanceCacheByTransform();
+
+            Instances.Remove(this);
+        }
+
+        private void RemoveFromInstanceCacheByTransform()
+        {
 #if UNITY_6000_5_OR_NEWER
             var keysToRemove = new List<EntityId>();
 #else
@@ -103,8 +110,6 @@ namespace UnityScreenNavigator.Runtime.Core.Page
                     keysToRemove.Add(cache.Key);
 
             foreach (var keyToRemove in keysToRemove) InstanceCacheByTransform.Remove(keyToRemove);
-
-            Instances.Remove(this);
         }
 
         /// <summary>
@@ -374,12 +379,7 @@ namespace UnityScreenNavigator.Runtime.Core.Page
                 return;
 
             if (context.ShouldRemoveExitPage)
-            {
-                Destroy(context.ExitPage.gameObject);
-                var handle = _assetLoadHandles[context.ExitPageId];
-                AssetLoader.Release(handle);
-                _assetLoadHandles.Remove(context.ExitPageId);
-            }
+                DestroyPageAndReleaseAsset(context.ExitPageId, context.ExitPage);
         }
 
         private async Awaitable PopAsync(AwaitableProcess process, bool playAnimation, int popCount = 1)
@@ -424,14 +424,15 @@ namespace UnityScreenNavigator.Runtime.Core.Page
                 return;
 
             for (var i = 0; i < context.ExitPageIds.Count; i++)
-            {
-                var unusedPageId = context.ExitPageIds[i];
-                var unusedPage = context.ExitPages[i];
-                Destroy(unusedPage.gameObject);
-                var loadHandle = _assetLoadHandles[unusedPageId];
-                AssetLoader.Release(loadHandle);
-                _assetLoadHandles.Remove(unusedPageId);
-            }
+                DestroyPageAndReleaseAsset(context.ExitPageIds[i], context.ExitPages[i]);
+        }
+
+        private void DestroyPageAndReleaseAsset(string pageId, Page page)
+        {
+            Destroy(page.gameObject);
+            var assetLoadHandle = _assetLoadHandles[pageId];
+            AssetLoader.Release(assetLoadHandle);
+            _assetLoadHandles.Remove(pageId);
         }
 
         public AsyncProcessHandle Preload(string resourceKey, bool loadAsync = true)

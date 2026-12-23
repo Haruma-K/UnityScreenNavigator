@@ -186,19 +186,7 @@ namespace UnityScreenNavigator.Runtime.Core.Page
             _rectTransform.FillParent(_parentTransform);
 
             // Set order of rendering.
-            var siblingIndex = 0;
-            for (var i = 0; i < _parentTransform.childCount; i++)
-            {
-                var child = _parentTransform.GetChild(i);
-                var childPage = child.GetComponent<Page>();
-                siblingIndex = i;
-                if (_renderingOrder >= childPage._renderingOrder)
-                    continue;
-
-                break;
-            }
-
-            _rectTransform.SetSiblingIndex(siblingIndex);
+            _rectTransform.SetSiblingIndex(FindSiblingIndexForRenderingOrder());
 
             _canvasGroup.alpha = 0.0f;
 
@@ -225,10 +213,7 @@ namespace UnityScreenNavigator.Runtime.Core.Page
 
             if (playAnimation)
             {
-                var anim = _animationContainer.GetAnimation(push, true, partnerPage?.Identifier);
-                if (anim == null)
-                    anim = UnityScreenNavigatorSettings.Instance.GetDefaultPageTransitionAnimation(push, true);
-
+                var anim = GetTransitionAnimation(push, true, partnerPage);
                 if (anim.Duration > 0.0f)
                 {
                     anim.SetPartner(partnerPage?.transform as RectTransform);
@@ -269,10 +254,7 @@ namespace UnityScreenNavigator.Runtime.Core.Page
         {
             if (playAnimation)
             {
-                var anim = _animationContainer.GetAnimation(push, false, partnerPage?.Identifier);
-                if (anim == null)
-                    anim = UnityScreenNavigatorSettings.Instance.GetDefaultPageTransitionAnimation(push, false);
-
+                var anim = GetTransitionAnimation(push, false, partnerPage);
                 if (anim.Duration > 0.0f)
                 {
                     anim.SetPartner(partnerPage?.transform as RectTransform);
@@ -305,6 +287,32 @@ namespace UnityScreenNavigator.Runtime.Core.Page
         internal Awaitable BeforeRelease()
         {
             return _lifecycleEvents.ExecuteLifecycleEventsAsync(x => x.Cleanup());
+        }
+
+        private int FindSiblingIndexForRenderingOrder()
+        {
+            var siblingIndex = 0;
+            for (var i = 0; i < _parentTransform.childCount; i++)
+            {
+                var child = _parentTransform.GetChild(i);
+                var childPage = child.GetComponent<Page>();
+                siblingIndex = i;
+                if (_renderingOrder >= childPage._renderingOrder)
+                    continue;
+
+                break;
+            }
+
+            return siblingIndex;
+        }
+
+        private ITransitionAnimation GetTransitionAnimation(bool push, bool enter, Page partnerPage)
+        {
+            var anim = _animationContainer.GetAnimation(push, enter, partnerPage?.Identifier);
+            if (anim == null)
+                anim = UnityScreenNavigatorSettings.Instance.GetDefaultPageTransitionAnimation(push, enter);
+
+            return anim;
         }
 
         private void SetTransitionProgress(float progress)
