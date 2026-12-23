@@ -1,9 +1,10 @@
 using System;
 using System.Collections;
+using System.Text.RegularExpressions;
 using System.Threading.Tasks;
 using NUnit.Framework;
 using UnityEngine;
-using UnityScreenNavigator.Runtime.Foundation.Coroutine;
+using UnityEngine.TestTools;
 
 namespace UnityScreenNavigator.Tests.PlayMode.Core.Shared
 {
@@ -11,32 +12,27 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Shared
     {
         private const double TimeoutSeconds = 5;
 
-        public static IEnumerator Wait(AsyncProcessHandle handle)
+        // An Awaitable can be awaited only once. Pass a Task when the test also reads the state of the operation.
+        public static IEnumerator Wait(Awaitable operation) => Wait(operation.AsTask());
+
+        public static IEnumerator Wait<T>(Awaitable<T> operation) => Wait(operation.AsTask());
+
+        public static IEnumerator Wait(Task operation)
         {
-            yield return WaitUntil(() => handle.IsTerminated, "the navigation operation to finish");
-            Assert.That(handle.Exception, Is.Null);
-            Assert.That(handle.Task.Status, Is.EqualTo(TaskStatus.RanToCompletion));
+            yield return WaitUntil(() => operation.IsCompleted, "the navigation operation to finish");
+            Assert.That(operation.Exception, Is.Null);
+            Assert.That(operation.Status, Is.EqualTo(TaskStatus.RanToCompletion));
         }
 
-        public static IEnumerator WaitForFailure<TException>(Func<AsyncProcessHandle> startOperation)
+        public static IEnumerator WaitForFailure<TException>(Func<Awaitable> startOperation)
             where TException : Exception
         {
-            var manager = CoroutineManager.Instance;
-            var previousThrowException = manager.ThrowException;
-            AsyncProcessHandle handle;
-            try
-            {
-                // CoroutineManager copies this flag when starting the coroutine.
-                manager.ThrowException = false;
-                handle = startOperation();
-            }
-            finally
-            {
-                manager.ThrowException = previousThrowException;
-            }
+            // The container logs the exception in addition to passing it to the awaiting caller.
+            LogAssert.Expect(LogType.Exception, new Regex(typeof(TException).Name));
+            var operation = startOperation().AsTask();
 
-            yield return WaitUntil(() => handle.IsTerminated, "the rejected navigation operation to finish");
-            Assert.That(handle.Task.Exception?.GetBaseException(), Is.TypeOf<TException>());
+            yield return WaitUntil(() => operation.IsCompleted, "the rejected navigation operation to finish");
+            Assert.That(operation.Exception?.GetBaseException(), Is.TypeOf<TException>());
         }
 
         public static IEnumerator WaitUntil(Func<bool> condition, string description)

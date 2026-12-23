@@ -3,11 +3,6 @@ using UnityEngine;
 using UnityScreenNavigator.Runtime.Core.Shared;
 using UnityScreenNavigator.Runtime.Foundation;
 using UnityScreenNavigator.Runtime.Foundation.Animation;
-#if USN_USE_ASYNC_METHODS
-using System.Threading.Tasks;
-#else
-using System.Collections;
-#endif
 
 namespace UnityScreenNavigator.Runtime.Core.Sheet
 {
@@ -70,61 +65,33 @@ namespace UnityScreenNavigator.Runtime.Core.Sheet
         /// </summary>
         public event Action<float> TransitionAnimationProgressChanged;
 
-#if USN_USE_ASYNC_METHODS
-        public virtual Task Initialize()
+        public virtual Awaitable Initialize()
         {
-            return Task.CompletedTask;
+            return AwaitableExtensions.Completed();
         }
-#else
-        public virtual IEnumerator Initialize()
-        {
-            yield break;
-        }
-#endif
 
-#if USN_USE_ASYNC_METHODS
-        public virtual Task WillEnter()
+        public virtual Awaitable WillEnter()
         {
-            return Task.CompletedTask;
+            return AwaitableExtensions.Completed();
         }
-#else
-        public virtual IEnumerator WillEnter()
-        {
-            yield break;
-        }
-#endif
 
         public virtual void DidEnter()
         {
         }
 
-#if USN_USE_ASYNC_METHODS
-        public virtual Task WillExit()
+        public virtual Awaitable WillExit()
         {
-            return Task.CompletedTask;
+            return AwaitableExtensions.Completed();
         }
-#else
-        public virtual IEnumerator WillExit()
-        {
-            yield break;
-        }
-#endif
 
         public virtual void DidExit()
         {
         }
 
-#if USN_USE_ASYNC_METHODS
-        public virtual Task Cleanup()
+        public virtual Awaitable Cleanup()
         {
-            return Task.CompletedTask;
+            return AwaitableExtensions.Completed();
         }
-#else
-        public virtual IEnumerator Cleanup()
-        {
-            yield break;
-        }
-#endif
 
         public void AddLifecycleEvent(ISheetLifecycleEvent lifecycleEvent, int priority = 0)
         {
@@ -149,7 +116,7 @@ namespace UnityScreenNavigator.Runtime.Core.Sheet
 
             gameObject.SetActive(false);
 
-            await _lifecycleEvents.ExecuteLifecycleEventsAsync(x => x.Initialize());
+            await _lifecycleEvents.ExecuteLifecycleEventsSequentially(x => x.Initialize());
         }
 
         internal async Awaitable BeforeEnter(Sheet partnerSheet)
@@ -162,7 +129,7 @@ namespace UnityScreenNavigator.Runtime.Core.Sheet
 
             _canvasGroup.alpha = 0.0f;
 
-            await _lifecycleEvents.ExecuteLifecycleEventsAsync(x => x.WillEnter());
+            await _lifecycleEvents.ExecuteLifecycleEventsSequentially(x => x.WillEnter());
         }
 
         internal async Awaitable Enter(bool playAnimation, Sheet partnerSheet)
@@ -202,7 +169,7 @@ namespace UnityScreenNavigator.Runtime.Core.Sheet
 
             _canvasGroup.alpha = 1.0f;
 
-            await _lifecycleEvents.ExecuteLifecycleEventsAsync(x => x.WillExit());
+            await _lifecycleEvents.ExecuteLifecycleEventsSequentially(x => x.WillExit());
         }
 
         internal async Awaitable Exit(bool playAnimation, Sheet partnerSheet)
@@ -234,7 +201,7 @@ namespace UnityScreenNavigator.Runtime.Core.Sheet
 
         internal void BeforeReleaseAndForget()
         {
-            var _ = _lifecycleEvents.ExecuteLifecycleEventsSequentially(x => x.Cleanup());
+            _lifecycleEvents.ExecuteLifecycleEventsSequentially(x => x.Cleanup()).Forget();
         }
 
         private int FindSiblingIndexForRenderingOrder()

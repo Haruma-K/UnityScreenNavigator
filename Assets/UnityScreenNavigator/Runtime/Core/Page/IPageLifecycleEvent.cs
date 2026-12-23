@@ -1,55 +1,27 @@
-﻿using System.Collections;
-#if USN_USE_ASYNC_METHODS
-using System.Threading.Tasks;
-#endif
+﻿using UnityEngine;
 
 namespace UnityScreenNavigator.Runtime.Core.Page
 {
     public interface IPageLifecycleEvent
     {
+        Awaitable Initialize();
 
-#if USN_USE_ASYNC_METHODS
-        Task Initialize();
-#else
-        IEnumerator Initialize();
-#endif
-
-#if USN_USE_ASYNC_METHODS
-        Task WillPushEnter();
-#else
-        IEnumerator WillPushEnter();
-#endif
+        Awaitable WillPushEnter();
 
         void DidPushEnter();
 
-#if USN_USE_ASYNC_METHODS
-        Task WillPushExit();
-#else
-        IEnumerator WillPushExit();
-#endif
+        Awaitable WillPushExit();
 
         void DidPushExit();
 
-#if USN_USE_ASYNC_METHODS
-        Task WillPopEnter();
-#else
-        IEnumerator WillPopEnter();
-#endif
+        Awaitable WillPopEnter();
 
         void DidPopEnter();
 
-#if USN_USE_ASYNC_METHODS
-        Task WillPopExit();
-#else
-        IEnumerator WillPopExit();
-#endif
+        Awaitable WillPopExit();
 
         void DidPopExit();
 
-#if USN_USE_ASYNC_METHODS
-        Task Cleanup();
-#else
-        IEnumerator Cleanup();
-#endif
+        Awaitable Cleanup();
     }
 }

@@ -1,8 +1,8 @@
 using System;
 using System.Collections.Generic;
-using System.Threading.Tasks;
 using Demo.Subsystem.Misc;
 using Demo.Subsystem.PresentationFramework.UnityScreenNavigatorExtensions;
+using UnityEngine;
 
 namespace Demo.Subsystem.PresentationFramework
 {
@@ -29,7 +29,7 @@ namespace Demo.Subsystem.PresentationFramework
             base.Initialize(view);
         }
 
-        protected sealed override async Task ViewDidLoad(TPage view)
+        protected sealed override async Awaitable ViewDidLoad(TPage view)
         {
             await base.ViewDidLoad(view);
             var state = new TRootViewState();
@@ -39,7 +39,7 @@ namespace Demo.Subsystem.PresentationFramework
             await ViewDidLoad(view, _state);
         }
 
-        protected sealed override async Task ViewWillPushEnter(TPage view)
+        protected sealed override async Awaitable ViewWillPushEnter(TPage view)
         {
             await base.ViewWillPushEnter(view);
             await ViewWillPushEnter(view, _state);
@@ -51,7 +51,7 @@ namespace Demo.Subsystem.PresentationFramework
             ViewDidPushEnter(view, _state);
         }
 
-        protected sealed override async Task ViewWillPushExit(TPage view)
+        protected sealed override async Awaitable ViewWillPushExit(TPage view)
         {
             await base.ViewWillPushExit(view);
             await ViewWillPushExit(view, _state);
@@ -63,7 +63,7 @@ namespace Demo.Subsystem.PresentationFramework
             ViewDidPushExit(view, _state);
         }
 
-        protected sealed override async Task ViewWillPopEnter(TPage view)
+        protected sealed override async Awaitable ViewWillPopEnter(TPage view)
         {
             await base.ViewWillPopEnter(view);
             await ViewWillPopEnter(view, _state);
@@ -75,7 +75,7 @@ namespace Demo.Subsystem.PresentationFramework
             ViewDidPopEnter(view, _state);
         }
 
-        protected sealed override async Task ViewWillPopExit(TPage view)
+        protected sealed override async Awaitable ViewWillPopExit(TPage view)
         {
             await base.ViewWillPopExit(view);
             await ViewWillPopExit(view, _state);
@@ -87,56 +87,56 @@ namespace Demo.Subsystem.PresentationFramework
             ViewDidPopExit(view, _state);
         }
 
-        protected override async Task ViewWillDestroy(TPage view)
+        protected override async Awaitable ViewWillDestroy(TPage view)
         {
             await base.ViewWillDestroy(view);
             await ViewWillDestroy(view, _state);
         }
 
-        protected virtual Task ViewDidLoad(TPage view, TRootViewState viewState)
+        protected virtual Awaitable ViewDidLoad(TPage view, TRootViewState viewState)
         {
-            return Task.CompletedTask;
+            return CompletedAwaitable.Create();
         }
 
-        protected virtual Task ViewWillPushEnter(TPage view, TRootViewState viewState)
+        protected virtual Awaitable ViewWillPushEnter(TPage view, TRootViewState viewState)
         {
-            return Task.CompletedTask;
+            return CompletedAwaitable.Create();
         }
 
         protected virtual void ViewDidPushEnter(TPage view, TRootViewState viewState)
         {
         }
 
-        protected virtual Task ViewWillPushExit(TPage view, TRootViewState viewState)
+        protected virtual Awaitable ViewWillPushExit(TPage view, TRootViewState viewState)
         {
-            return Task.CompletedTask;
+            return CompletedAwaitable.Create();
         }
 
         protected virtual void ViewDidPushExit(TPage view, TRootViewState viewState)
         {
         }
 
-        protected virtual Task ViewWillPopEnter(TPage view, TRootViewState viewState)
+        protected virtual Awaitable ViewWillPopEnter(TPage view, TRootViewState viewState)
         {
-            return Task.CompletedTask;
+            return CompletedAwaitable.Create();
         }
 
         protected virtual void ViewDidPopEnter(TPage view, TRootViewState viewState)
         {
         }
 
-        protected virtual Task ViewWillPopExit(TPage view, TRootViewState viewState)
+        protected virtual Awaitable ViewWillPopExit(TPage view, TRootViewState viewState)
         {
-            return Task.CompletedTask;
+            return CompletedAwaitable.Create();
         }
 
         protected virtual void ViewDidPopExit(TPage view, TRootViewState viewState)
         {
         }
 
-        protected virtual Task ViewWillDestroy(TPage view, TRootViewState viewState)
+        protected virtual Awaitable ViewWillDestroy(TPage view, TRootViewState viewState)
         {
-            return Task.CompletedTask;
+            return CompletedAwaitable.Create();
         }
 
         protected sealed override void Dispose(TPage view)

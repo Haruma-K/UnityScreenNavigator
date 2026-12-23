@@ -1,4 +1,4 @@
-using System.Threading.Tasks;
+using UnityEngine;
 using UnityEngine.Assertions;
 using UnityScreenNavigator.Runtime.Core.Sheet;
 
@@ -20,8 +20,7 @@ namespace Demo.Subsystem.PresentationFramework
             _state = state;
         }
 
-#if USN_USE_ASYNC_METHODS
-        public override async Task Initialize()
+        public override async Awaitable Initialize()
         {
             Assert.IsNotNull(root);
 
@@ -33,23 +32,8 @@ namespace Demo.Subsystem.PresentationFramework
                 _isInitialized = true;
             }
         }
-#else
-        public override IEnumerator Initialize()
-        {
-            Assert.IsNotNull(root);
 
-            yield return base.Initialize();
-
-            if (RootInitializationTiming == ViewInitializationTiming.Initialize && !_isInitialized)
-            {
-                yield return root.InitializeAsync(_state).ToCoroutine();
-                _isInitialized = true;
-            }
-        }
-#endif
-
-#if USN_USE_ASYNC_METHODS
-        public override async Task WillEnter()
+        public override async Awaitable WillEnter()
         {
             Assert.IsNotNull(root);
 
@@ -61,19 +45,5 @@ namespace Demo.Subsystem.PresentationFramework
                 _isInitialized = true;
             }
         }
-#else
-        public override IEnumerator WillEnter()
-        {
-            Assert.IsNotNull(root);
-
-            yield return base.WillEnter();
-
-            if (RootInitializationTiming == ViewInitializationTiming.BeforeFirstEnter && !_isInitialized)
-            {
-                yield return root.InitializeAsync(_state).ToCoroutine();
-                _isInitialized = true;
-            }
-        }
-#endif
     }
 }

@@ -1,10 +1,6 @@
 using System.Collections.Generic;
+using UnityEngine;
 using RuntimeSheet = UnityScreenNavigator.Runtime.Core.Sheet.Sheet;
-#if USN_USE_ASYNC_METHODS
-using LifecycleOperation = System.Threading.Tasks.Task;
-#else
-using LifecycleOperation = System.Collections.IEnumerator;
-#endif
 
 namespace UnityScreenNavigator.Tests.PlayMode.Core.Sheet
 {
@@ -12,13 +8,13 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Sheet
     {
         internal List<string> EventLog { get; } = new();
 
-        public override LifecycleOperation Initialize()
+        public override Awaitable Initialize()
         {
             EventLog.Add("sheet.Initialize");
             return base.Initialize();
         }
 
-        public override LifecycleOperation WillEnter()
+        public override Awaitable WillEnter()
         {
             EventLog.Add("sheet.WillEnter");
             return base.WillEnter();
@@ -26,7 +22,7 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Sheet
 
         public override void DidEnter() => EventLog.Add("sheet.DidEnter");
 
-        public override LifecycleOperation WillExit()
+        public override Awaitable WillExit()
         {
             EventLog.Add("sheet.WillExit");
             return base.WillExit();
@@ -34,7 +30,7 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Sheet
 
         public override void DidExit() => EventLog.Add("sheet.DidExit");
 
-        public override LifecycleOperation Cleanup()
+        public override Awaitable Cleanup()
         {
             EventLog.Add("sheet.Cleanup");
             return base.Cleanup();

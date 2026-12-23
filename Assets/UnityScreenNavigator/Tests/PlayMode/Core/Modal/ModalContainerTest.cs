@@ -99,10 +99,17 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Modal
                 detailsPrefab.AnimationContainer.EnterAnimations[0].PartnerModalIdentifierRegex = "^home$";
                 var loadedModals = new List<(string modalId, RuntimeModal modal)>();
 
-                var transition = container.Push("details", playAnimation: true, loadAsync: true, onLoad: loadedModals.Add);
-                (string[] history, bool isInTransition, bool taskCompleted) stateOnTerminate = default;
-                transition.OnTerminate += () => stateOnTerminate =
-                    (container.OrderedModalIds.ToArray(), container.IsInTransition, transition.Task.IsCompleted);
+                var push = container.Push("details", playAnimation: true, loadAsync: true, onLoad: loadedModals.Add);
+                bool? pushCompletedAtAfterPush = null;
+                container.AddCallbackReceiver(onAfterPush: _ => pushCompletedAtAfterPush = push.IsCompleted);
+                (string[] history, bool isInTransition) stateOnCompletion = default;
+                var transition = CaptureStateOnCompletionAsync().AsTask();
+
+                async Awaitable CaptureStateOnCompletionAsync()
+                {
+                    await push;
+                    stateOnCompletion = (container.OrderedModalIds.ToArray(), container.IsInTransition);
+                }
 
                 Assert.That(container.IsInTransition, Is.True);
                 Assert.That(loadedModals, Is.Empty);
@@ -118,9 +125,9 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Modal
                 var (detailsId, details) = loadedModals[0];
                 Assert.That(detailsId, Is.Not.Null.And.Not.Empty);
                 Assert.That(detailsId, Is.Not.EqualTo(homeId));
-                Assert.That(stateOnTerminate.history, Is.EqualTo(new[] { homeId, detailsId }));
-                Assert.That(stateOnTerminate.isInTransition, Is.False);
-                Assert.That(stateOnTerminate.taskCompleted, Is.False);
+                Assert.That(pushCompletedAtAfterPush, Is.False);
+                Assert.That(stateOnCompletion.history, Is.EqualTo(new[] { homeId, detailsId }));
+                Assert.That(stateOnCompletion.isInTransition, Is.False);
                 Assert.That(container.OrderedModalIds, Is.EqualTo(new[] { homeId, detailsId }));
                 Assert.That(container.Modals.Keys, Is.EquivalentTo(new[] { homeId, detailsId }));
                 Assert.That(container.Modals[homeId], Is.SameAs(home));
@@ -144,16 +151,16 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Modal
                 var container = CreateContainer();
                 RegisterModal("home");
                 var loadedModals = new List<(string modalId, RuntimeModal modal)>();
-                var transition = container.Push("home", playAnimation: false, loadAsync: true, onLoad: loadedModals.Add);
+                var transition = container.Push("home", playAnimation: false, loadAsync: true, onLoad: loadedModals.Add)
+                    .AsTask();
 
-                // In v1 Unity logs the nested LoadModal exception without completing the outer Push.
+                // As in v1, the container logs the load exception without completing Push.
                 LogAssert.Expect(LogType.Exception, new Regex("InvalidOperationException: Load failed[.]"));
                 _scene.AssetLoader.FailAsyncLoad("home", new InvalidOperationException("Load failed."));
                 yield return null;
                 yield return null;
 
-                Assert.That(transition.Task.IsCompleted, Is.False);
-                Assert.That(transition.IsTerminated, Is.False);
+                Assert.That(transition.IsCompleted, Is.False);
                 Assert.That(container.IsInTransition, Is.True);
                 Assert.That(loadedModals, Is.Empty);
                 Assert.That(container.Modals, Is.Empty);
@@ -431,12 +438,12 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Modal
                 container.AddCallbackReceiver(onBeforePush: _ => eventLog.Add("BeforePush"));
 
                 var transition = container.Push("home", playAnimation: false, loadAsync: false,
-                    onLoad: loaded => loaded.modal.AddLifecycleEvent(listener));
+                    onLoad: loaded => loaded.modal.AddLifecycleEvent(listener)).AsTask();
                 yield return TransitionWaiter.WaitUntil(() => eventLog.Contains("home.Initialize"), "Initialize to start");
                 yield return null;
                 Assert.That(eventLog, Is.EqualTo(new[] { "home.Initialize" }));
                 Assert.That(container.Modals, Is.Empty);
-                Assert.That(transition.IsTerminated, Is.False);
+                Assert.That(transition.IsCompleted, Is.False);
 
                 initialize.SetResult(true);
                 yield return TransitionWaiter.Wait(transition);
@@ -472,7 +479,7 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Modal
                         details = loaded.modal;
                         details.TransitionAnimationProgressChanged += detailsProgress.Add;
                         details.AddLifecycleEvent(new RecordingModalLifecycleEvent(eventLog, "details"));
-                    });
+                    }).AsTask();
                 yield return TransitionWaiter.WaitUntil(() => eventLog.Contains("details.WillPushEnterCompleted"),
                     "WillPushEnter to finish while WillPushExit is pending");
                 yield return null;
@@ -480,7 +487,7 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Modal
                 {
                     "details.Initialize", "home.WillPushExit", "details.WillPushEnter", "details.WillPushEnterCompleted"
                 }));
-                Assert.That(transition.IsTerminated, Is.False);
+                Assert.That(transition.IsCompleted, Is.False);
                 Assert.That(container.GetComponentsInChildren<ModalBackdrop>(true), Is.EqualTo(new[] { homeBackdrop }));
                 Assert.That(details.GetComponent<CanvasGroup>().alpha, Is.Zero);
                 Assert.That(homeCanvasGroup.alpha, Is.EqualTo(0.5f));
@@ -524,7 +531,7 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Modal
                 };
 
                 var transition = container.Push("details", playAnimation: false, modalId: "details", loadAsync: false,
-                    onLoad: loaded => loaded.modal.AddLifecycleEvent(listener));
+                    onLoad: loaded => loaded.modal.AddLifecycleEvent(listener)).AsTask();
                 yield return TransitionWaiter.WaitUntil(() => eventLog.Contains("details.WillPushEnter"),
                     "WillPushEnter to start");
                 yield return null;
@@ -535,7 +542,7 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Modal
                 Assert.That(container.OrderedModalIds, Is.EqualTo(new[] { "home" }));
                 Assert.That(container.Modals.Keys, Is.EquivalentTo(new[] { "home" }));
                 Assert.That(container.IsInTransition, Is.True);
-                Assert.That(transition.IsTerminated, Is.False);
+                Assert.That(transition.IsCompleted, Is.False);
 
                 willPushEnter.SetResult(true);
                 yield return TransitionWaiter.Wait(transition);
@@ -568,12 +575,12 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Modal
                 });
                 home.AddLifecycleEvent(new RecordingModalLifecycleEvent(eventLog, "home"));
 
-                var transition = container.Pop(playAnimation: false);
+                var transition = container.Pop(playAnimation: false).AsTask();
                 yield return TransitionWaiter.WaitUntil(() => eventLog.Contains("home.WillPopEnter"),
                     "WillPopEnter to start while WillPopExit is pending");
                 yield return null;
                 Assert.That(eventLog, Is.EqualTo(new[] { "details.WillPopExit", "home.WillPopEnter" }));
-                Assert.That(transition.IsTerminated, Is.False);
+                Assert.That(transition.IsCompleted, Is.False);
                 Assert.That(homeCanvasGroup.alpha, Is.EqualTo(0.5f));
                 Assert.That(homeRect.anchoredPosition, Is.EqualTo(homePosition));
 
@@ -614,7 +621,7 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Modal
                     WillPopEnterCompletion = willPopEnter.Task
                 });
 
-                var transition = container.Pop(playAnimation: false);
+                var transition = container.Pop(playAnimation: false).AsTask();
                 yield return TransitionWaiter.WaitUntil(() => eventLog.Contains("home.WillPopEnter"),
                     "WillPopEnter to start");
                 yield return null;
@@ -622,7 +629,7 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Modal
                 Assert.That(container.OrderedModalIds, Is.EqualTo(new[] { "home", "details" }));
                 Assert.That(container.Modals.Keys, Is.EquivalentTo(new[] { "home", "details" }));
                 Assert.That(container.IsInTransition, Is.True);
-                Assert.That(transition.IsTerminated, Is.False);
+                Assert.That(transition.IsCompleted, Is.False);
 
                 willPopEnter.SetResult(true);
                 yield return TransitionWaiter.Wait(transition);
@@ -795,11 +802,11 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Modal
                 Assert.That(container.IsPreloadRequested("home"), Is.False);
                 Assert.That(container.IsPreloaded("home"), Is.False);
 
-                var preload = container.Preload("home", loadAsync: true);
+                var preload = container.Preload("home", loadAsync: true).AsTask();
 
                 Assert.That(container.IsPreloadRequested("home"), Is.True);
                 Assert.That(container.IsPreloaded("home"), Is.False);
-                Assert.That(preload.IsTerminated, Is.False);
+                Assert.That(preload.IsCompleted, Is.False);
 
                 _scene.AssetLoader.CompleteAsyncLoad("home");
                 yield return TransitionWaiter.Wait(preload);
@@ -918,13 +925,8 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Modal
                     settings.CallCleanupWhenDestroy = previousCallCleanup;
                 }
 
-#if USN_USE_ASYNC_METHODS
                 var expectedEvents = callCleanup ? new[] { "home.Cleanup", "details.Cleanup" } : Array.Empty<string>();
                 Assert.That(eventLog, Is.EquivalentTo(expectedEvents));
-#else
-                // In v1 the cleanup iterator returned during destruction is never advanced.
-                Assert.That(eventLog, Is.Empty);
-#endif
                 Assert.That(backdrops.All(backdrop => backdrop == null), Is.True);
                 Assert.That(_scene.AssetLoader.ReleaseCount("home"), Is.EqualTo(1));
                 Assert.That(_scene.AssetLoader.ReleaseCount("details"), Is.EqualTo(1));

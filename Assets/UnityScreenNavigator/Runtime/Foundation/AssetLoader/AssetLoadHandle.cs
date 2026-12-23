@@ -1,5 +1,6 @@
 using System;
 using System.Threading.Tasks;
+using UnityEngine;
 using Object = UnityEngine.Object;
 
 namespace UnityScreenNavigator.Runtime.Foundation.AssetLoader
@@ -22,6 +23,15 @@ namespace UnityScreenNavigator.Runtime.Foundation.AssetLoader
         public float PercentComplete => PercentCompleteFunc.Invoke();
 
         public Exception OperationException { get; protected set; }
+
+        internal async Awaitable WaitForCompletionAsync()
+        {
+            while (!IsDone)
+                await Awaitable.NextFrameAsync();
+
+            if (Status == AssetLoadStatus.Failed)
+                throw OperationException;
+        }
     }
 
     public sealed class AssetLoadHandle<T> : AssetLoadHandle, IAssetLoadHandleSetter<T> where T : Object

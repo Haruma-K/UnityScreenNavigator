@@ -1,10 +1,6 @@
 using System.Collections.Generic;
+using UnityEngine;
 using RuntimeModal = UnityScreenNavigator.Runtime.Core.Modal.Modal;
-#if USN_USE_ASYNC_METHODS
-using LifecycleOperation = System.Threading.Tasks.Task;
-#else
-using LifecycleOperation = System.Collections.IEnumerator;
-#endif
 
 namespace UnityScreenNavigator.Tests.PlayMode.Core.Modal
 {
@@ -12,13 +8,13 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Modal
     {
         internal List<string> EventLog { get; set; }
 
-        public override LifecycleOperation Initialize()
+        public override Awaitable Initialize()
         {
             EventLog?.Add("modal.Initialize");
             return base.Initialize();
         }
 
-        public override LifecycleOperation WillPushEnter()
+        public override Awaitable WillPushEnter()
         {
             EventLog?.Add("modal.WillPushEnter");
             return base.WillPushEnter();

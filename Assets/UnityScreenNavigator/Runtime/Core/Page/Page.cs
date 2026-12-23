@@ -3,11 +3,6 @@ using UnityEngine;
 using UnityScreenNavigator.Runtime.Core.Shared;
 using UnityScreenNavigator.Runtime.Foundation;
 using UnityScreenNavigator.Runtime.Foundation.Animation;
-#if USN_USE_ASYNC_METHODS
-using System.Threading.Tasks;
-#else
-using System.Collections;
-#endif
 
 namespace UnityScreenNavigator.Runtime.Core.Page
 {
@@ -78,93 +73,51 @@ namespace UnityScreenNavigator.Runtime.Core.Page
         /// </summary>
         public event Action<float> TransitionAnimationProgressChanged;
 
-#if USN_USE_ASYNC_METHODS
-        public virtual Task Initialize()
+        public virtual Awaitable Initialize()
         {
-            return Task.CompletedTask;
+            return AwaitableExtensions.Completed();
         }
-#else
-        public virtual IEnumerator Initialize()
-        {
-            yield break;
-        }
-#endif
 
-#if USN_USE_ASYNC_METHODS
-        public virtual Task WillPushEnter()
+        public virtual Awaitable WillPushEnter()
         {
-            return Task.CompletedTask;
+            return AwaitableExtensions.Completed();
         }
-#else
-        public virtual IEnumerator WillPushEnter()
-        {
-            yield break;
-        }
-#endif
 
         public virtual void DidPushEnter()
         {
         }
 
-#if USN_USE_ASYNC_METHODS
-        public virtual Task WillPushExit()
+        public virtual Awaitable WillPushExit()
         {
-            return Task.CompletedTask;
+            return AwaitableExtensions.Completed();
         }
-#else
-        public virtual IEnumerator WillPushExit()
-        {
-            yield break;
-        }
-#endif
 
         public virtual void DidPushExit()
         {
         }
 
-#if USN_USE_ASYNC_METHODS
-        public virtual Task WillPopEnter()
+        public virtual Awaitable WillPopEnter()
         {
-            return Task.CompletedTask;
+            return AwaitableExtensions.Completed();
         }
-#else
-        public virtual IEnumerator WillPopEnter()
-        {
-            yield break;
-        }
-#endif
 
         public virtual void DidPopEnter()
         {
         }
 
-#if USN_USE_ASYNC_METHODS
-        public virtual Task WillPopExit()
+        public virtual Awaitable WillPopExit()
         {
-            return Task.CompletedTask;
+            return AwaitableExtensions.Completed();
         }
-#else
-        public virtual IEnumerator WillPopExit()
-        {
-            yield break;
-        }
-#endif
 
         public virtual void DidPopExit()
         {
         }
 
-#if USN_USE_ASYNC_METHODS
-        public virtual Task Cleanup()
+        public virtual Awaitable Cleanup()
         {
-            return Task.CompletedTask;
+            return AwaitableExtensions.Completed();
         }
-#else
-        public virtual IEnumerator Cleanup()
-        {
-            yield break;
-        }
-#endif
 
         public void AddLifecycleEvent(IPageLifecycleEvent lifecycleEvent, int priority = 0)
         {
@@ -190,7 +143,7 @@ namespace UnityScreenNavigator.Runtime.Core.Page
 
             _canvasGroup.alpha = 0.0f;
 
-            await _lifecycleEvents.ExecuteLifecycleEventsAsync(x => x.Initialize());
+            await _lifecycleEvents.ExecuteLifecycleEventsSequentially(x => x.Initialize());
         }
 
         internal async Awaitable BeforeEnter(bool push, Page partnerPage)
@@ -203,8 +156,9 @@ namespace UnityScreenNavigator.Runtime.Core.Page
             SetTransitionProgress(0.0f);
             _canvasGroup.alpha = 0.0f;
 
-            await _lifecycleEvents.ExecuteLifecycleEventsAsync(
-                push ? x => x.WillPushEnter() : x => x.WillPopEnter());
+            await (push
+                ? _lifecycleEvents.ExecuteLifecycleEventsSequentially(x => x.WillPushEnter())
+                : _lifecycleEvents.ExecuteLifecycleEventsSequentially(x => x.WillPopEnter()));
         }
 
         internal async Awaitable Enter(bool push, bool playAnimation, Page partnerPage)
@@ -246,8 +200,9 @@ namespace UnityScreenNavigator.Runtime.Core.Page
             SetTransitionProgress(0.0f);
             _canvasGroup.alpha = 1.0f;
 
-            await _lifecycleEvents.ExecuteLifecycleEventsAsync(
-                push ? x => x.WillPushExit() : x => x.WillPopExit());
+            await (push
+                ? _lifecycleEvents.ExecuteLifecycleEventsSequentially(x => x.WillPushExit())
+                : _lifecycleEvents.ExecuteLifecycleEventsSequentially(x => x.WillPopExit()));
         }
 
         internal async Awaitable Exit(bool push, bool playAnimation, Page partnerPage)
@@ -281,12 +236,12 @@ namespace UnityScreenNavigator.Runtime.Core.Page
 
         internal void BeforeReleaseAndForget()
         {
-            var _ = _lifecycleEvents.ExecuteLifecycleEventsSequentially(x => x.Cleanup());
+            BeforeRelease().Forget();
         }
 
         internal Awaitable BeforeRelease()
         {
-            return _lifecycleEvents.ExecuteLifecycleEventsAsync(x => x.Cleanup());
+            return _lifecycleEvents.ExecuteLifecycleEventsSequentially(x => x.Cleanup());
         }
 
         private int FindSiblingIndexForRenderingOrder()

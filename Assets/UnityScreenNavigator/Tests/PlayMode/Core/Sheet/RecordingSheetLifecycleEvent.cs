@@ -1,12 +1,7 @@
 using System.Collections.Generic;
 using System.Threading.Tasks;
-using UnityScreenNavigator.Runtime.Core.Sheet;
-#if USN_USE_ASYNC_METHODS
-using LifecycleOperation = System.Threading.Tasks.Task;
-#else
 using UnityEngine;
-using LifecycleOperation = System.Collections.IEnumerator;
-#endif
+using UnityScreenNavigator.Runtime.Core.Sheet;
 
 namespace UnityScreenNavigator.Tests.PlayMode.Core.Sheet
 {
@@ -25,26 +20,17 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Sheet
         public Task WillEnterCompletion { get; set; } = Task.CompletedTask;
         public Task WillExitCompletion { get; set; } = Task.CompletedTask;
 
-        public LifecycleOperation Initialize() => RecordAsync(nameof(Initialize), InitializeCompletion);
-        public LifecycleOperation WillEnter() => RecordAsync(nameof(WillEnter), WillEnterCompletion);
-        public LifecycleOperation WillExit() => RecordAsync(nameof(WillExit), WillExitCompletion);
-        public LifecycleOperation Cleanup() => RecordAsync(nameof(Cleanup), Task.CompletedTask);
+        public Awaitable Initialize() => RecordAsync(nameof(Initialize), InitializeCompletion);
+        public Awaitable WillEnter() => RecordAsync(nameof(WillEnter), WillEnterCompletion);
+        public Awaitable WillExit() => RecordAsync(nameof(WillExit), WillExitCompletion);
+        public Awaitable Cleanup() => RecordAsync(nameof(Cleanup), Task.CompletedTask);
         public void DidEnter() => Record(nameof(DidEnter));
         public void DidExit() => Record(nameof(DidExit));
 
-#if USN_USE_ASYNC_METHODS
-        private async LifecycleOperation RecordAsync(string eventName, Task completion)
-#else
-        private LifecycleOperation RecordAsync(string eventName, Task completion)
-#endif
+        private async Awaitable RecordAsync(string eventName, Task completion)
         {
             Record(eventName);
-#if USN_USE_ASYNC_METHODS
             await completion;
-#else
-            if (!completion.IsCompleted)
-                yield return new WaitUntil(() => completion.IsCompleted);
-#endif
             if (eventName == nameof(WillEnter))
                 Record("WillEnterCompleted");
         }
