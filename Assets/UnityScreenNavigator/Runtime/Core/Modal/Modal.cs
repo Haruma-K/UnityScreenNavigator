@@ -1,12 +1,12 @@
 ﻿using System;
-using System.Collections;
-using System.Collections.Generic;
 using UnityEngine;
 using UnityScreenNavigator.Runtime.Core.Shared;
 using UnityScreenNavigator.Runtime.Foundation;
-using UnityScreenNavigator.Runtime.Foundation.Coroutine;
+using UnityScreenNavigator.Runtime.Foundation.Animation;
 #if USN_USE_ASYNC_METHODS
 using System.Threading.Tasks;
+#else
+using System.Collections;
 #endif
 
 namespace UnityScreenNavigator.Runtime.Core.Modal
@@ -169,7 +169,7 @@ namespace UnityScreenNavigator.Runtime.Core.Modal
             _lifecycleEvents.RemoveItem(lifecycleEvent);
         }
 
-        internal AsyncProcessHandle AfterLoad(RectTransform parentTransform)
+        internal async Awaitable AfterLoad(RectTransform parentTransform)
         {
             _rectTransform = (RectTransform)transform;
             _canvasGroup = gameObject.GetOrAddComponent<CanvasGroup>();
@@ -179,16 +179,10 @@ namespace UnityScreenNavigator.Runtime.Core.Modal
             _rectTransform.FillParent(_parentTransform);
             _canvasGroup.alpha = 0.0f;
 
-            var lifecycleEventTask = _lifecycleEvents.ExecuteLifecycleEventsSequentially(x => x.Initialize());
-            return CoroutineManager.Instance.Run(CreateCoroutine(lifecycleEventTask));
+            await _lifecycleEvents.ExecuteLifecycleEventsAsync(x => x.Initialize());
         }
 
-        internal AsyncProcessHandle BeforeEnter(bool push, Modal partnerModal)
-        {
-            return CoroutineManager.Instance.Run(BeforeEnterRoutine(push, partnerModal));
-        }
-
-        private IEnumerator BeforeEnterRoutine(bool push, Modal partnerModal)
+        internal async Awaitable BeforeEnter(bool push, Modal partnerModal)
         {
             IsTransitioning = true;
             if (push)
@@ -201,20 +195,11 @@ namespace UnityScreenNavigator.Runtime.Core.Modal
 
             SetTransitionProgress(0.0f);
 
-            var lifecycleEventTask = push
-                ? _lifecycleEvents.ExecuteLifecycleEventsSequentially(x => x.WillPushEnter())
-                : _lifecycleEvents.ExecuteLifecycleEventsSequentially(x => x.WillPopEnter());
-            var handle = CoroutineManager.Instance.Run(CreateCoroutine(lifecycleEventTask));
-            while (!handle.IsTerminated)
-                yield return null;
+            await _lifecycleEvents.ExecuteLifecycleEventsAsync(
+                push ? x => x.WillPushEnter() : x => x.WillPopEnter());
         }
 
-        internal AsyncProcessHandle Enter(bool push, bool playAnimation, Modal partnerModal)
-        {
-            return CoroutineManager.Instance.Run(EnterRoutine(push, playAnimation, partnerModal));
-        }
-
-        private IEnumerator EnterRoutine(bool push, bool playAnimation, Modal partnerModal)
+        internal async Awaitable Enter(bool push, bool playAnimation, Modal partnerModal)
         {
             if (push)
             {
@@ -230,7 +215,7 @@ namespace UnityScreenNavigator.Runtime.Core.Modal
                     {
                         anim.SetPartner(partnerModal?.transform as RectTransform);
                         anim.Setup(_rectTransform);
-                        yield return CoroutineManager.Instance.Run(anim.CreatePlayRoutine(TransitionProgressReporter));
+                        await anim.PlayAsync(TransitionProgressReporter);
                     }
                 }
 
@@ -251,12 +236,7 @@ namespace UnityScreenNavigator.Runtime.Core.Modal
             TransitionAnimationType = null;
         }
 
-        internal AsyncProcessHandle BeforeExit(bool push, Modal partnerModal)
-        {
-            return CoroutineManager.Instance.Run(BeforeExitRoutine(push, partnerModal));
-        }
-
-        private IEnumerator BeforeExitRoutine(bool push, Modal partnerModal)
+        internal async Awaitable BeforeExit(bool push, Modal partnerModal)
         {
             IsTransitioning = true;
             if (!push)
@@ -269,21 +249,11 @@ namespace UnityScreenNavigator.Runtime.Core.Modal
 
             SetTransitionProgress(0.0f);
             
-            var routines = push
-                ? _lifecycleEvents.ExecuteLifecycleEventsSequentially(x => x.WillPushExit())
-                : _lifecycleEvents.ExecuteLifecycleEventsSequentially(x => x.WillPopExit());
-
-            var handle = CoroutineManager.Instance.Run(CreateCoroutine(routines));
-            while (!handle.IsTerminated)
-                yield return null;
+            await _lifecycleEvents.ExecuteLifecycleEventsAsync(
+                push ? x => x.WillPushExit() : x => x.WillPopExit());
         }
 
-        internal AsyncProcessHandle Exit(bool push, bool playAnimation, Modal partnerModal)
-        {
-            return CoroutineManager.Instance.Run(ExitRoutine(push, playAnimation, partnerModal));
-        }
-
-        private IEnumerator ExitRoutine(bool push, bool playAnimation, Modal partnerModal)
+        internal async Awaitable Exit(bool push, bool playAnimation, Modal partnerModal)
         {
             if (!push)
             {
@@ -297,7 +267,7 @@ namespace UnityScreenNavigator.Runtime.Core.Modal
                     {
                         anim.SetPartner(partnerModal?.transform as RectTransform);
                         anim.Setup(_rectTransform);
-                        yield return CoroutineManager.Instance.Run(anim.CreatePlayRoutine(TransitionProgressReporter));
+                        await anim.PlayAsync(TransitionProgressReporter);
                     }
                 }
 
@@ -323,48 +293,9 @@ namespace UnityScreenNavigator.Runtime.Core.Modal
             var _ = _lifecycleEvents.ExecuteLifecycleEventsSequentially(x => x.Cleanup());
         }
 
-        internal AsyncProcessHandle BeforeRelease()
+        internal Awaitable BeforeRelease()
         {
-            var lifecycleEventTask = _lifecycleEvents.ExecuteLifecycleEventsSequentially(x => x.Cleanup());
-            return CoroutineManager.Instance.Run(CreateCoroutine(lifecycleEventTask));
-        }
-
-#if USN_USE_ASYNC_METHODS
-        private IEnumerator CreateCoroutine(IEnumerable<Task> targets)
-#else
-        private IEnumerator CreateCoroutine(IEnumerable<IEnumerator> targets)
-#endif
-        {
-            foreach (var target in targets)
-            {
-                var handle = CoroutineManager.Instance.Run(CreateCoroutine(target));
-                if (!handle.IsTerminated)
-                    yield return handle;
-            }
-        }
-
-#if USN_USE_ASYNC_METHODS
-        private IEnumerator CreateCoroutine(Task target)
-#else
-        private IEnumerator CreateCoroutine(IEnumerator target)
-#endif
-        {
-#if USN_USE_ASYNC_METHODS
-            async void WaitTaskAndCallback(Task task, Action callback)
-            {
-                await task;
-                callback?.Invoke();
-            }
-            
-            var isCompleted = false;
-            WaitTaskAndCallback(target, () =>
-            {
-                isCompleted = true;
-            });
-            return new WaitUntil(() => isCompleted);
-#else
-            return target;
-#endif
+            return _lifecycleEvents.ExecuteLifecycleEventsAsync(x => x.Cleanup());
         }
 
         private void SetTransitionProgress(float progress)

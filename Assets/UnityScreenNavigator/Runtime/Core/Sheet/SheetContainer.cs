@@ -1,5 +1,4 @@
 ﻿using System;
-using System.Collections;
 using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.Assertions;
@@ -188,7 +187,8 @@ namespace UnityScreenNavigator.Runtime.Core.Sheet
         /// <returns></returns>
         public AsyncProcessHandle ShowByResourceKey(string resourceKey, bool playAnimation)
         {
-            return CoroutineManager.Instance.Run(ShowByResourceKeyRoutine(resourceKey, playAnimation));
+            return CoroutineManager.Instance.RunTransition(
+                process => ShowByResourceKeyAsync(process, resourceKey, playAnimation));
         }
 
         /// <summary>
@@ -199,7 +199,7 @@ namespace UnityScreenNavigator.Runtime.Core.Sheet
         /// <returns></returns>
         public AsyncProcessHandle Show(string sheetId, bool playAnimation)
         {
-            return CoroutineManager.Instance.Run(ShowRoutine(sheetId, playAnimation));
+            return CoroutineManager.Instance.RunTransition(process => ShowAsync(process, sheetId, playAnimation));
         }
 
         /// <summary>
@@ -208,7 +208,7 @@ namespace UnityScreenNavigator.Runtime.Core.Sheet
         /// <param name="playAnimation"></param>
         public AsyncProcessHandle Hide(bool playAnimation)
         {
-            return CoroutineManager.Instance.Run(HideRoutine(playAnimation));
+            return CoroutineManager.Instance.RunTransition(process => HideAsync(process, playAnimation));
         }
 
         /// <summary>
@@ -223,8 +223,8 @@ namespace UnityScreenNavigator.Runtime.Core.Sheet
         public AsyncProcessHandle Register(string resourceKey,
             Action<(string sheetId, Sheet sheet)> onLoad = null, bool loadAsync = true, string sheetId = null)
         {
-            return CoroutineManager.Instance.Run(
-                RegisterRoutine(typeof(Sheet), resourceKey, onLoad, loadAsync, sheetId));
+            return CoroutineManager.Instance.RunAwaitable(
+                process => RegisterAsync(process, typeof(Sheet), resourceKey, onLoad, loadAsync, sheetId));
         }
 
         /// <summary>
@@ -240,7 +240,8 @@ namespace UnityScreenNavigator.Runtime.Core.Sheet
         public AsyncProcessHandle Register(Type sheetType, string resourceKey,
             Action<(string sheetId, Sheet sheet)> onLoad = null, bool loadAsync = true, string sheetId = null)
         {
-            return CoroutineManager.Instance.Run(RegisterRoutine(sheetType, resourceKey, onLoad, loadAsync, sheetId));
+            return CoroutineManager.Instance.RunAwaitable(
+                process => RegisterAsync(process, sheetType, resourceKey, onLoad, loadAsync, sheetId));
         }
 
         /// <summary>
@@ -256,11 +257,11 @@ namespace UnityScreenNavigator.Runtime.Core.Sheet
             Action<(string sheetId, TSheet sheet)> onLoad = null, bool loadAsync = true, string sheetId = null)
             where TSheet : Sheet
         {
-            return CoroutineManager.Instance.Run(RegisterRoutine(typeof(TSheet), resourceKey,
+            return CoroutineManager.Instance.RunAwaitable(process => RegisterAsync(process, typeof(TSheet), resourceKey,
                 x => onLoad?.Invoke((x.sheetId, (TSheet)x.sheet)), loadAsync, sheetId));
         }
 
-        private IEnumerator RegisterRoutine(Type sheetType, string resourceKey,
+        private async Awaitable<string> RegisterAsync(AwaitableProcess process, Type sheetType, string resourceKey,
             Action<(string sheetId, Sheet sheet)> onLoad = null, bool loadAsync = true, string sheetId = null)
         {
             Assert.IsNotNull(resourceKey);
@@ -268,7 +269,8 @@ namespace UnityScreenNavigator.Runtime.Core.Sheet
             sheetId ??= Guid.NewGuid().ToString();
 
             Sheet sheet = null;
-            yield return LoadSheet(sheetType,
+            await process.WaitForNestedOperation(LoadSheetAsync(process,
+                sheetType,
                 resourceKey,
                 loadAsync,
                 (s, lh) =>
@@ -278,22 +280,24 @@ namespace UnityScreenNavigator.Runtime.Core.Sheet
                     _sheetNameToId[resourceKey] = sheetId;
                     _assetLoadHandles.Add(sheetId, lh);
                     onLoad?.Invoke((sheetId, s));
-                });
+                }));
 
             var context = new SheetRegisterContext(sheetId, sheet);
 
-            yield return _lifecycleHandler.AfterLoad(context);
+            await process.WaitForNestedOperation(_lifecycleHandler.AfterLoad(context));
 
-            yield return context.SheetId;
+            // Register yielded the sheet ID for one frame before completing the handle.
+            await Awaitable.NextFrameAsync();
+            return context.SheetId;
         }
 
-        private IEnumerator ShowByResourceKeyRoutine(string resourceKey, bool playAnimation)
+        private async Awaitable ShowByResourceKeyAsync(AwaitableProcess process, string resourceKey, bool playAnimation)
         {
             var sheetId = _sheetNameToId[resourceKey];
-            yield return ShowRoutine(sheetId, playAnimation);
+            await process.WaitForNestedOperation(ShowAsync(process, sheetId, playAnimation));
         }
 
-        private IEnumerator ShowRoutine(string sheetId, bool playAnimation)
+        private async Awaitable ShowAsync(AwaitableProcess process, string sheetId, bool playAnimation)
         {
             Assert.IsFalse(IsInTransition,
                 "Cannot transition because the screen is already in transition.");
@@ -304,9 +308,9 @@ namespace UnityScreenNavigator.Runtime.Core.Sheet
 
             _transitionHandler.Begin();
 
-            yield return _lifecycleHandler.BeforeShow(context);
+            await process.WaitForNestedOperation(_lifecycleHandler.BeforeShow(context));
 
-            yield return _lifecycleHandler.Show(context, playAnimation);
+            await process.WaitForNestedOperation(_lifecycleHandler.Show(context, playAnimation));
 
             _lifecycleHandler.AfterShow(context);
 
@@ -315,7 +319,7 @@ namespace UnityScreenNavigator.Runtime.Core.Sheet
             _transitionHandler.End();
         }
 
-        private IEnumerator HideRoutine(bool playAnimation)
+        private async Awaitable HideAsync(AwaitableProcess process, bool playAnimation)
         {
             Assert.IsFalse(IsInTransition,
                 "Cannot transition because the screen is already in transition.");
@@ -326,9 +330,9 @@ namespace UnityScreenNavigator.Runtime.Core.Sheet
 
             var context = SheetHideContext.Create(_sheets[ActiveSheetId]);
 
-            yield return _lifecycleHandler.BeforeHide(context);
+            await process.WaitForNestedOperation(_lifecycleHandler.BeforeHide(context));
 
-            yield return _lifecycleHandler.Hide(context, playAnimation);
+            await process.WaitForNestedOperation(_lifecycleHandler.Hide(context, playAnimation));
 
             _lifecycleHandler.AfterHide(context);
 
@@ -355,7 +359,8 @@ namespace UnityScreenNavigator.Runtime.Core.Sheet
             _assetLoadHandles.Clear();
         }
 
-        private IEnumerator LoadSheet(
+        private async Awaitable LoadSheetAsync(
+            AwaitableProcess process,
             Type sheetType,
             string resourceKey,
             bool loadAsync,
@@ -366,11 +371,7 @@ namespace UnityScreenNavigator.Runtime.Core.Sheet
                 ? AssetLoader.LoadAsync<GameObject>(resourceKey)
                 : AssetLoader.Load<GameObject>(resourceKey);
 
-            if (!assetLoadHandle.IsDone)
-                yield return new WaitUntil(() => assetLoadHandle.IsDone);
-
-            if (assetLoadHandle.Status == AssetLoadStatus.Failed)
-                throw assetLoadHandle.OperationException;
+            await process.WaitForLoad(assetLoadHandle);
 
             var instance = Instantiate(assetLoadHandle.Result);
             if (!instance.TryGetComponent(sheetType, out var c))

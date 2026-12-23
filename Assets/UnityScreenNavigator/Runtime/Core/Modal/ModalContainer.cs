@@ -1,5 +1,4 @@
 ﻿using System;
-using System.Collections;
 using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.Assertions;
@@ -213,7 +212,7 @@ namespace UnityScreenNavigator.Runtime.Core.Modal
             Action<(string modalId, Modal modal)> onLoad = null
         )
         {
-            return CoroutineManager.Instance.Run(PushRoutine(typeof(Modal),
+            return CoroutineManager.Instance.RunTransition(process => PushAsync(process, typeof(Modal),
                 resourceKey,
                 playAnimation,
                 onLoad,
@@ -240,7 +239,7 @@ namespace UnityScreenNavigator.Runtime.Core.Modal
             Action<(string modalId, Modal modal)> onLoad = null
         )
         {
-            return CoroutineManager.Instance.Run(PushRoutine(modalType,
+            return CoroutineManager.Instance.RunTransition(process => PushAsync(process, modalType,
                 resourceKey,
                 playAnimation,
                 onLoad,
@@ -267,7 +266,7 @@ namespace UnityScreenNavigator.Runtime.Core.Modal
         )
             where TModal : Modal
         {
-            return CoroutineManager.Instance.Run(PushRoutine(typeof(TModal),
+            return CoroutineManager.Instance.RunTransition(process => PushAsync(process, typeof(TModal),
                 resourceKey,
                 playAnimation,
                 x => onLoad?.Invoke((x.modalId, (TModal)x.modal)),
@@ -283,7 +282,7 @@ namespace UnityScreenNavigator.Runtime.Core.Modal
         /// <returns></returns>
         public AsyncProcessHandle Pop(bool playAnimation, int popCount = 1)
         {
-            return CoroutineManager.Instance.Run(PopRoutine(playAnimation, popCount));
+            return CoroutineManager.Instance.RunTransition(process => PopAsync(process, playAnimation, popCount));
         }
 
         /// <summary>
@@ -307,10 +306,11 @@ namespace UnityScreenNavigator.Runtime.Core.Modal
             if (popCount == _orderedModalIds.Count)
                 throw new Exception($"The modal with id '{destinationModalId}' is not found.");
 
-            return CoroutineManager.Instance.Run(PopRoutine(playAnimation, popCount));
+            return CoroutineManager.Instance.RunTransition(process => PopAsync(process, playAnimation, popCount));
         }
 
-        private IEnumerator PushRoutine(
+        private async Awaitable PushAsync(
+            AwaitableProcess process,
             Type modalType,
             string resourceKey,
             bool playAnimation,
@@ -329,7 +329,8 @@ namespace UnityScreenNavigator.Runtime.Core.Modal
             modalId ??= Guid.NewGuid().ToString();
 
             Modal modal = null;
-            yield return LoadModal(modalType,
+            await process.WaitForNestedOperation(LoadModalAsync(process,
+                modalType,
                 resourceKey,
                 loadAsync,
                 (m, lh) =>
@@ -337,15 +338,15 @@ namespace UnityScreenNavigator.Runtime.Core.Modal
                     modal = m;
                     _assetLoadHandles.Add(modalId, lh);
                     onLoad?.Invoke((modalId, m));
-                });
+                }));
 
             var context = ModalPushContext.Create(modalId, modal, _orderedModalIds, _modals);
 
-            yield return _lifecycleHandler.AfterLoad(context);
+            await process.WaitForNestedOperation(_lifecycleHandler.AfterLoad(context));
 
-            yield return _lifecycleHandler.BeforePush(context);
+            await process.WaitForNestedOperation(_lifecycleHandler.BeforePush(context));
 
-            yield return _lifecycleHandler.Push(context, playAnimation);
+            await process.WaitForNestedOperation(_lifecycleHandler.Push(context, playAnimation));
 
             _lifecycleHandler.AfterPush(context);
 
@@ -355,7 +356,7 @@ namespace UnityScreenNavigator.Runtime.Core.Modal
             _transitionHandler.End();
         }
 
-        private IEnumerator PopRoutine(bool playAnimation, int popCount = 1)
+        private async Awaitable PopAsync(AwaitableProcess process, bool playAnimation, int popCount = 1)
         {
             Assert.IsTrue(popCount >= 1);
             Assert.IsTrue(_orderedModalIds.Count >= popCount,
@@ -367,9 +368,9 @@ namespace UnityScreenNavigator.Runtime.Core.Modal
 
             var context = ModalPopContext.Create(_orderedModalIds, _modals, popCount);
 
-            yield return _lifecycleHandler.BeforePop(context);
+            await process.WaitForNestedOperation(_lifecycleHandler.BeforePop(context));
 
-            yield return _lifecycleHandler.Pop(context, playAnimation);
+            await process.WaitForNestedOperation(_lifecycleHandler.Pop(context, playAnimation));
 
             _lifecycleHandler.AfterPop(context);
 
@@ -386,14 +387,16 @@ namespace UnityScreenNavigator.Runtime.Core.Modal
             _transitionHandler.End();
 
             // Resource cleanup isn't tied to the transition itself, so it should be handled asynchronously in the background.
-            StartCoroutine(AfterPopRoutine(context));
+            AfterPopAsync(context).LogExceptionsAndContinue().Forget();
         }
 
-        private IEnumerator AfterPopRoutine(
+        private async Awaitable AfterPopAsync(
             ModalPopContext context
         )
         {
-            yield return _lifecycleHandler.AfterPopRoutine(context);
+            await _lifecycleHandler.AfterPopAsync(context);
+            if (this == null)
+                return;
 
             for (var i = 0; i < context.ExitModalIds.Count; i++)
             {
@@ -409,10 +412,11 @@ namespace UnityScreenNavigator.Runtime.Core.Modal
 
         public AsyncProcessHandle Preload(string resourceKey, bool loadAsync = true)
         {
-            return CoroutineManager.Instance.Run(PreloadRoutine(resourceKey, loadAsync));
+            return CoroutineManager.Instance.RunAwaitable(process => PreloadAsync(process, resourceKey, loadAsync));
         }
 
-        private IEnumerator PreloadRoutine(string resourceKey, bool loadAsync = true)
+        private async Awaitable<WaitUntil> PreloadAsync(AwaitableProcess process, string resourceKey,
+            bool loadAsync = true)
         {
             if (_preloadedResourceHandles.ContainsKey(resourceKey))
                 throw new InvalidOperationException(
@@ -423,9 +427,7 @@ namespace UnityScreenNavigator.Runtime.Core.Modal
                 : AssetLoader.Load<GameObject>(resourceKey);
             _preloadedResourceHandles.Add(resourceKey, assetLoadHandle);
 
-            if (!assetLoadHandle.IsDone) yield return new WaitUntil(() => assetLoadHandle.IsDone);
-
-            if (assetLoadHandle.Status == AssetLoadStatus.Failed) throw assetLoadHandle.OperationException;
+            return await process.WaitForLoad(assetLoadHandle);
         }
 
         public bool IsPreloadRequested(string resourceKey)
@@ -449,7 +451,8 @@ namespace UnityScreenNavigator.Runtime.Core.Modal
             AssetLoader.Release(handle);
         }
 
-        private IEnumerator LoadModal(
+        private async Awaitable LoadModalAsync(
+            AwaitableProcess process,
             Type modalType,
             string resourceKey,
             bool loadAsync,
@@ -460,11 +463,7 @@ namespace UnityScreenNavigator.Runtime.Core.Modal
                 ? AssetLoader.LoadAsync<GameObject>(resourceKey)
                 : AssetLoader.Load<GameObject>(resourceKey);
 
-            if (!assetLoadHandle.IsDone)
-                yield return new WaitUntil(() => assetLoadHandle.IsDone);
-
-            if (assetLoadHandle.Status == AssetLoadStatus.Failed)
-                throw assetLoadHandle.OperationException;
+            await process.WaitForLoad(assetLoadHandle);
 
             var instance = Instantiate(assetLoadHandle.Result);
             if (!instance.TryGetComponent(modalType, out var c))

@@ -1,4 +1,5 @@
 ﻿using System;
+using System.Runtime.ExceptionServices;
 
 namespace UnityScreenNavigator.Runtime.Foundation.Animation
 {
@@ -14,6 +15,7 @@ namespace UnityScreenNavigator.Runtime.Foundation.Animation
         public bool IsPlaying { get; private set; }
         public float Time { get; private set; }
         public bool IsFinished => Time >= Animation.Duration;
+        internal ExceptionDispatchInfo UpdateException { get; private set; }
 
         public void Update(float deltaTime)
         {
@@ -22,7 +24,15 @@ namespace UnityScreenNavigator.Runtime.Foundation.Animation
                 return;
             }
 
-            SetTime(Time + deltaTime);
+            try
+            {
+                SetTime(Time + deltaTime);
+            }
+            catch (Exception exception)
+            {
+                Stop();
+                UpdateException = ExceptionDispatchInfo.Capture(exception);
+            }
         }
 
         public void Play()
