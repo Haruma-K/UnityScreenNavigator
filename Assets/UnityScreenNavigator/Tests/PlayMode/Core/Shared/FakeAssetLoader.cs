@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Threading.Tasks;
 using UnityEngine;
 using UnityScreenNavigator.Runtime.Foundation.AssetLoader;
@@ -12,7 +13,7 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Shared
         private readonly Dictionary<string, GameObject> _prefabs = new();
         private readonly Dictionary<string, int> _syncLoadCounts = new();
         private readonly Dictionary<string, int> _asyncLoadCounts = new();
-        private readonly Dictionary<string, int> _releaseCounts = new();
+        private readonly List<string> _releasedKeys = new();
         private readonly Dictionary<AssetLoadHandle, string> _loadedKeys = new();
         private readonly Dictionary<string, Action<Exception>> _pendingLoads = new();
         private int _nextControlId;
@@ -28,7 +29,8 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Shared
 
         public int SyncLoadCount(string key) => _syncLoadCounts.GetValueOrDefault(key);
         public int AsyncLoadCount(string key) => _asyncLoadCounts.GetValueOrDefault(key);
-        public int ReleaseCount(string key) => _releaseCounts.GetValueOrDefault(key);
+        public IReadOnlyList<string> ReleasedKeys => _releasedKeys;
+        public int ReleaseCount(string key) => _releasedKeys.Count(releasedKey => releasedKey == key);
 
         public AssetLoadHandle<T> Load<T>(string key) where T : Object
         {
@@ -58,7 +60,7 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Shared
         {
             var key = _loadedKeys[handle];
             _loadedKeys.Remove(handle);
-            _releaseCounts[key] = ReleaseCount(key) + 1;
+            _releasedKeys.Add(key);
         }
 
         private AssetLoadHandle<T> StartLoad<T>(string key, bool loadAsync) where T : Object
