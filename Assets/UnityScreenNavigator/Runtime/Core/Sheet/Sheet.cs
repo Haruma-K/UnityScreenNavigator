@@ -145,19 +145,7 @@ namespace UnityScreenNavigator.Runtime.Core.Sheet
             _rectTransform.FillParent(_parentTransform);
 
             // Set order of rendering.
-            var siblingIndex = 0;
-            for (var i = 0; i < _parentTransform.childCount; i++)
-            {
-                var child = _parentTransform.GetChild(i);
-                var childPage = child.GetComponent<Sheet>();
-                siblingIndex = i;
-                if (_renderingOrder >= childPage._renderingOrder)
-                    continue;
-
-                break;
-            }
-
-            _rectTransform.SetSiblingIndex(siblingIndex);
+            _rectTransform.SetSiblingIndex(FindSiblingIndexForRenderingOrder());
 
             gameObject.SetActive(false);
 
@@ -183,10 +171,7 @@ namespace UnityScreenNavigator.Runtime.Core.Sheet
 
             if (playAnimation)
             {
-                var anim = _animationContainer.GetAnimation(true, partnerSheet?._identifier);
-                if (anim == null)
-                    anim = UnityScreenNavigatorSettings.Instance.GetDefaultSheetTransitionAnimation(true);
-
+                var anim = GetTransitionAnimation(true, partnerSheet);
                 if (anim.Duration > 0.0f)
                 {
                     anim.SetPartner(partnerSheet?.transform as RectTransform);
@@ -224,10 +209,7 @@ namespace UnityScreenNavigator.Runtime.Core.Sheet
         {
             if (playAnimation)
             {
-                var anim = _animationContainer.GetAnimation(false, partnerSheet?.Identifier);
-                if (anim == null)
-                    anim = UnityScreenNavigatorSettings.Instance.GetDefaultSheetTransitionAnimation(false);
-
+                var anim = GetTransitionAnimation(false, partnerSheet);
                 if (anim.Duration > 0.0f)
                 {
                     anim.SetPartner(partnerSheet?.transform as RectTransform);
@@ -253,6 +235,32 @@ namespace UnityScreenNavigator.Runtime.Core.Sheet
         internal void BeforeReleaseAndForget()
         {
             var _ = _lifecycleEvents.ExecuteLifecycleEventsSequentially(x => x.Cleanup());
+        }
+
+        private int FindSiblingIndexForRenderingOrder()
+        {
+            var siblingIndex = 0;
+            for (var i = 0; i < _parentTransform.childCount; i++)
+            {
+                var child = _parentTransform.GetChild(i);
+                var childPage = child.GetComponent<Sheet>();
+                siblingIndex = i;
+                if (_renderingOrder >= childPage._renderingOrder)
+                    continue;
+
+                break;
+            }
+
+            return siblingIndex;
+        }
+
+        private ITransitionAnimation GetTransitionAnimation(bool enter, Sheet partnerSheet)
+        {
+            var anim = _animationContainer.GetAnimation(enter, partnerSheet?.Identifier);
+            if (anim == null)
+                anim = UnityScreenNavigatorSettings.Instance.GetDefaultSheetTransitionAnimation(enter);
+
+            return anim;
         }
 
         private void SetTransitionProgress(float progress)

@@ -207,10 +207,7 @@ namespace UnityScreenNavigator.Runtime.Core.Modal
 
                 if (playAnimation)
                 {
-                    var anim = _animationContainer.GetAnimation(true, partnerModal?.Identifier);
-                    if (anim == null)
-                        anim = UnityScreenNavigatorSettings.Instance.GetDefaultModalTransitionAnimation(true);
-
+                    var anim = GetTransitionAnimation(true, partnerModal);
                     if (anim.Duration > 0.0f)
                     {
                         anim.SetPartner(partnerModal?.transform as RectTransform);
@@ -259,10 +256,7 @@ namespace UnityScreenNavigator.Runtime.Core.Modal
             {
                 if (playAnimation)
                 {
-                    var anim = _animationContainer.GetAnimation(false, partnerModal?._identifier);
-                    if (anim == null)
-                        anim = UnityScreenNavigatorSettings.Instance.GetDefaultModalTransitionAnimation(false);
-
+                    var anim = GetTransitionAnimation(false, partnerModal);
                     if (anim.Duration > 0.0f)
                     {
                         anim.SetPartner(partnerModal?.transform as RectTransform);
@@ -296,6 +290,15 @@ namespace UnityScreenNavigator.Runtime.Core.Modal
         internal Awaitable BeforeRelease()
         {
             return _lifecycleEvents.ExecuteLifecycleEventsAsync(x => x.Cleanup());
+        }
+
+        private ITransitionAnimation GetTransitionAnimation(bool enter, Modal partnerModal)
+        {
+            var anim = _animationContainer.GetAnimation(enter, partnerModal?.Identifier);
+            if (anim == null)
+                anim = UnityScreenNavigatorSettings.Instance.GetDefaultModalTransitionAnimation(enter);
+
+            return anim;
         }
 
         private void SetTransitionProgress(float progress)

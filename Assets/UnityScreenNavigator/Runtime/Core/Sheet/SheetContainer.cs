@@ -98,6 +98,13 @@ namespace UnityScreenNavigator.Runtime.Core.Sheet
             UnregisterAll();
 
             InstanceCacheByName.Remove(_name);
+            RemoveFromInstanceCacheByTransform();
+
+            Instances.Remove(this);
+        }
+
+        private void RemoveFromInstanceCacheByTransform()
+        {
 #if UNITY_6000_5_OR_NEWER
             var keysToRemove = new List<EntityId>();
 #else
@@ -108,8 +115,6 @@ namespace UnityScreenNavigator.Runtime.Core.Sheet
                     keysToRemove.Add(cache.Key);
 
             foreach (var keyToRemove in keysToRemove) InstanceCacheByTransform.Remove(keyToRemove);
-
-            Instances.Remove(this);
         }
 
         /// <summary>
