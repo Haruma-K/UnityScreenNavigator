@@ -31,6 +31,19 @@ namespace UnityScreenNavigator
             return WaitForAll(inputAwaitables);
         }
 
+        // A failed child coroutine used to log its exception and unblock its parent, even on cancellation.
+        internal static async Awaitable LogExceptionsAndContinue(this Awaitable operation)
+        {
+            try
+            {
+                await operation;
+            }
+            catch (Exception exception)
+            {
+                Debug.LogException(exception);
+            }
+        }
+
         // Both Forget overloads consume their input. The callback may run inline or on the completion thread.
         internal static void Forget(this Awaitable awaitable, Action<Exception>? onException = null)
         {

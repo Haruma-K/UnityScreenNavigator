@@ -1,9 +1,8 @@
-using System.Collections;
 using UnityEngine;
 using UnityEngine.UI;
 using UnityScreenNavigator.Runtime.Core.Shared;
 using UnityScreenNavigator.Runtime.Foundation;
-using UnityScreenNavigator.Runtime.Foundation.Coroutine;
+using UnityScreenNavigator.Runtime.Foundation.Animation;
 
 namespace UnityScreenNavigator.Runtime.Core.Modal
 {
@@ -59,12 +58,7 @@ namespace UnityScreenNavigator.Runtime.Core.Modal
         {
         }
 
-        internal AsyncProcessHandle Enter(bool playAnimation)
-        {
-            return CoroutineManager.Instance.Run(EnterRoutine(playAnimation));
-        }
-
-        private IEnumerator EnterRoutine(bool playAnimation)
+        internal async Awaitable Enter(bool playAnimation)
         {
             gameObject.SetActive(true);
             _rectTransform.FillParent(_parentTransform);
@@ -81,19 +75,14 @@ namespace UnityScreenNavigator.Runtime.Core.Modal
                 if (anim.Duration > 0)
                 {
                     anim.Setup(_rectTransform);
-                    yield return CoroutineManager.Instance.Run(anim.CreatePlayRoutine());
+                    await anim.PlayAsync();
                 }
             }
 
             _rectTransform.FillParent(_parentTransform);
         }
 
-        internal AsyncProcessHandle Exit(bool playAnimation)
-        {
-            return CoroutineManager.Instance.Run(ExitRoutine(playAnimation));
-        }
-
-        private IEnumerator ExitRoutine(bool playAnimation)
+        internal async Awaitable Exit(bool playAnimation)
         {
             gameObject.SetActive(true);
             _rectTransform.FillParent(_parentTransform);
@@ -110,7 +99,7 @@ namespace UnityScreenNavigator.Runtime.Core.Modal
                 if (anim.Duration > 0)
                 {
                     anim.Setup(_rectTransform);
-                    yield return CoroutineManager.Instance.Run(anim.CreatePlayRoutine());
+                    await anim.PlayAsync();
                 }
             }
 

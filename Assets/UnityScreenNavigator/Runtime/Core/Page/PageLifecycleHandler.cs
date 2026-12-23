@@ -1,8 +1,5 @@
-using System.Collections;
 using System.Collections.Generic;
-using System.Linq;
 using UnityEngine;
-using UnityScreenNavigator.Runtime.Foundation.Coroutine;
 
 namespace UnityScreenNavigator.Runtime.Core.Page
 {
@@ -20,39 +17,35 @@ namespace UnityScreenNavigator.Runtime.Core.Page
             _callbackReceivers = callbackReceivers;
         }
 
-        public IEnumerator AfterLoad(PagePushContext context)
+        public Awaitable AfterLoad(PagePushContext context)
         {
-            yield return context.EnterPage.AfterLoad(_containerTransform);
+            return context.EnterPage.AfterLoad(_containerTransform);
         }
 
-        public IEnumerator BeforePush(PagePushContext context)
+        public async Awaitable BeforePush(PagePushContext context)
         {
             foreach (var receiver in _callbackReceivers)
                 receiver.BeforePush(context.EnterPage, context.ExitPage);
 
-            var handles = new List<AsyncProcessHandle>();
+            var operations = new List<Awaitable>();
             if (context.ExitPage != null)
-                handles.Add(context.ExitPage.BeforeExit(true, context.EnterPage));
+                operations.Add(context.ExitPage.BeforeExit(true, context.EnterPage));
 
-            handles.Add(context.EnterPage.BeforeEnter(true, context.ExitPage));
+            operations.Add(context.EnterPage.BeforeEnter(true, context.ExitPage));
 
-            foreach (var handle in handles)
-                while (!handle.IsTerminated)
-                    yield return handle;
+            await AwaitableExtensions.WhenAll(operations.ToArray());
         }
 
-        public IEnumerator Push(PagePushContext context, bool playAnimation)
+        public async Awaitable Push(PagePushContext context, bool playAnimation)
         {
-            var handles = new List<AsyncProcessHandle>();
+            var operations = new List<Awaitable>();
 
             if (context.ExitPage != null)
-                handles.Add(context.ExitPage.Exit(true, playAnimation, context.EnterPage));
+                operations.Add(context.ExitPage.Exit(true, playAnimation, context.EnterPage).LogExceptionsAndContinue());
 
-            handles.Add(context.EnterPage.Enter(true, playAnimation, context.ExitPage));
+            operations.Add(context.EnterPage.Enter(true, playAnimation, context.ExitPage).LogExceptionsAndContinue());
 
-            foreach (var handle in handles)
-                while (!handle.IsTerminated)
-                    yield return handle;
+            await AwaitableExtensions.WhenAll(operations.ToArray());
         }
 
         public void AfterPush(PagePushContext context)
@@ -66,48 +59,42 @@ namespace UnityScreenNavigator.Runtime.Core.Page
                 receiver.AfterPush(context.EnterPage, context.ExitPage);
         }
 
-        public IEnumerator AfterPushRoutine(PagePushContext context)
+        public async Awaitable AfterPushAsync(PagePushContext context)
         {
             if (context.IsExitPageStacked || context.ExitPage == null)
-                yield break;
+                return;
 
-            var handle = context.ExitPage.BeforeRelease();
-            while (!handle.IsTerminated)
-                yield return handle;
+            await context.ExitPage.BeforeRelease();
         }
 
-        public IEnumerator BeforePop(PagePopContext context)
+        public async Awaitable BeforePop(PagePopContext context)
         {
             foreach (var receiver in _callbackReceivers)
                 receiver.BeforePop(context.EnterPage, context.ExitPage);
 
-            var handles = new List<AsyncProcessHandle>();
+            var operations = new List<Awaitable>();
             foreach (var exitModal in context.ExitPages)
-                handles.Add(exitModal.BeforeExit(false, context.EnterPage));
+                operations.Add(exitModal.BeforeExit(false, context.EnterPage));
 
             if (context.EnterPage != null)
-                handles.Add(context.EnterPage.BeforeEnter(false, context.ExitPage));
+                operations.Add(context.EnterPage.BeforeEnter(false, context.ExitPage));
 
-            foreach (var handle in handles)
-                while (!handle.IsTerminated)
-                    yield return handle;
+            await AwaitableExtensions.WhenAll(operations.ToArray());
         }
 
-        public IEnumerator Pop(PagePopContext context, bool playAnimation)
+        public async Awaitable Pop(PagePopContext context, bool playAnimation)
         {
             // When popping multiple pages at once, only play the animation for
             // the first page exiting (currently visible) and the page that is coming in.
-            var handles = new List<AsyncProcessHandle>
+            var operations = new List<Awaitable>
             {
-                context.ExitPage.Exit(false, playAnimation, context.EnterPage)
+                context.ExitPage.Exit(false, playAnimation, context.EnterPage).LogExceptionsAndContinue()
             };
 
             if (context.EnterPage != null)
-                handles.Add(context.EnterPage.Enter(false, playAnimation, context.ExitPage));
+                operations.Add(context.EnterPage.Enter(false, playAnimation, context.ExitPage).LogExceptionsAndContinue());
 
-            foreach (var handle in handles)
-                while (!handle.IsTerminated)
-                    yield return handle;
+            await AwaitableExtensions.WhenAll(operations.ToArray());
         }
 
         public void AfterPop(PagePopContext context)
@@ -121,13 +108,16 @@ namespace UnityScreenNavigator.Runtime.Core.Page
                 receiver.AfterPop(context.EnterPage, context.ExitPage);
         }
 
-        public IEnumerator AfterPopRoutine(PagePopContext context)
+        public async Awaitable AfterPopAsync(PagePopContext context)
         {
-            var handles = context.ExitPages.Select(exitModal => exitModal.BeforeRelease());
+            foreach (var exitPage in context.ExitPages)
+            {
+                // The container used to own the cleanup coroutine.
+                if (_containerTransform == null)
+                    return;
 
-            foreach (var handle in handles)
-                while (!handle.IsTerminated)
-                    yield return handle;
+                await exitPage.BeforeRelease();
+            }
         }
     }
 }

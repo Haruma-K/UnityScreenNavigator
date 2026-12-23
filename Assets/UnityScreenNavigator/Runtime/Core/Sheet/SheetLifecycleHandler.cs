@@ -1,7 +1,5 @@
-using System.Collections;
 using System.Collections.Generic;
 using UnityEngine;
-using UnityScreenNavigator.Runtime.Foundation.Coroutine;
 
 namespace UnityScreenNavigator.Runtime.Core.Sheet
 {
@@ -19,39 +17,35 @@ namespace UnityScreenNavigator.Runtime.Core.Sheet
             _callbackReceivers = callbackReceivers;
         }
 
-        public IEnumerator AfterLoad(SheetRegisterContext context)
+        public Awaitable AfterLoad(SheetRegisterContext context)
         {
-            yield return context.Sheet.AfterLoad(_containerTransform);
+            return context.Sheet.AfterLoad(_containerTransform);
         }
 
-        public IEnumerator BeforeShow(SheetShowContext context)
+        public async Awaitable BeforeShow(SheetShowContext context)
         {
             foreach (var receiver in _callbackReceivers)
                 receiver.BeforeShow(context.EnterSheet, context.ExitSheet);
             
-            var handles = new List<AsyncProcessHandle>();
+            var operations = new List<Awaitable>();
             if (context.ExitSheet != null)
-                handles.Add(context.ExitSheet.BeforeExit(context.EnterSheet));
+                operations.Add(context.ExitSheet.BeforeExit(context.EnterSheet));
 
-            handles.Add(context.EnterSheet.BeforeEnter(context.ExitSheet));
+            operations.Add(context.EnterSheet.BeforeEnter(context.ExitSheet));
 
-            foreach (var handle in handles)
-                while (!handle.IsTerminated)
-                    yield return null;
+            await AwaitableExtensions.WhenAll(operations.ToArray());
         }
 
-        public IEnumerator Show(SheetShowContext context, bool playAnimation)
+        public async Awaitable Show(SheetShowContext context, bool playAnimation)
         {
-            var handles = new List<AsyncProcessHandle>();
+            var operations = new List<Awaitable>();
 
             if (context.ExitSheet != null)
-                handles.Add(context.ExitSheet.Exit(playAnimation, context.EnterSheet));
+                operations.Add(context.ExitSheet.Exit(playAnimation, context.EnterSheet).LogExceptionsAndContinue());
 
-            handles.Add(context.EnterSheet.Enter(playAnimation, context.ExitSheet));
+            operations.Add(context.EnterSheet.Enter(playAnimation, context.ExitSheet).LogExceptionsAndContinue());
 
-            foreach (var handle in handles)
-                while (!handle.IsTerminated)
-                    yield return handle;
+            await AwaitableExtensions.WhenAll(operations.ToArray());
         }
         
         public void AfterShow(SheetShowContext context)
@@ -65,26 +59,17 @@ namespace UnityScreenNavigator.Runtime.Core.Sheet
                 receiver.AfterShow(context.EnterSheet, context.ExitSheet);
         }
 
-        public IEnumerator BeforeHide(SheetHideContext context)
+        public async Awaitable BeforeHide(SheetHideContext context)
         {
             foreach (var receiver in _callbackReceivers)
                 receiver.BeforeHide(context.ExitSheet);
             
-            var handles = new List<AsyncProcessHandle>
-            {
-                context.ExitSheet.BeforeExit(null)
-            };
-
-            foreach (var handle in handles)
-                while (!handle.IsTerminated)
-                    yield return handle;
+            await context.ExitSheet.BeforeExit(null);
         }
 
-        public IEnumerator Hide(SheetHideContext context, bool playAnimation)
+        public Awaitable Hide(SheetHideContext context, bool playAnimation)
         {
-            var handle = context.ExitSheet.Exit(playAnimation, null);
-            while (!handle.IsTerminated)
-                yield return null;
+            return context.ExitSheet.Exit(playAnimation, null).LogExceptionsAndContinue();
         }
 
         public void AfterHide(SheetHideContext context)

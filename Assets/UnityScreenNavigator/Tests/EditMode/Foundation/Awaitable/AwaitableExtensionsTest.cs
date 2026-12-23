@@ -237,6 +237,34 @@ namespace UnityScreenNavigator.Tests.EditMode.Foundation.Awaitable
             }
         }
 
+        public sealed class LogExceptionsAndContinue
+        {
+            [Test]
+            public async Task 処理が例外で失敗する_例外をログに出して正常終了する()
+            {
+                var completionSource = new AwaitableCompletionSource();
+                var operation = completionSource.Awaitable.LogExceptionsAndContinue();
+                Assert.That(operation.IsCompleted, Is.False);
+
+                LogAssert.Expect(LogType.Exception, "InvalidOperationException: child-failure");
+                completionSource.SetException(new InvalidOperationException("child-failure"));
+
+                await operation;
+            }
+
+            [Test]
+            public async Task キャンセルされる_例外をログに出して正常終了する()
+            {
+                var completionSource = new AwaitableCompletionSource();
+                var operation = completionSource.Awaitable.LogExceptionsAndContinue();
+
+                LogAssert.Expect(LogType.Exception, "OperationCanceledException: child-canceled");
+                completionSource.SetException(new OperationCanceledException("child-canceled"));
+
+                await operation;
+            }
+        }
+
         public sealed class Forget
         {
             [Test]

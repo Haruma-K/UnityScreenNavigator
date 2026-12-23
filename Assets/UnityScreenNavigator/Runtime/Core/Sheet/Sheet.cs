@@ -1,12 +1,12 @@
 ﻿using System;
-using System.Collections;
-using System.Collections.Generic;
 using UnityEngine;
 using UnityScreenNavigator.Runtime.Core.Shared;
 using UnityScreenNavigator.Runtime.Foundation;
-using UnityScreenNavigator.Runtime.Foundation.Coroutine;
+using UnityScreenNavigator.Runtime.Foundation.Animation;
 #if USN_USE_ASYNC_METHODS
 using System.Threading.Tasks;
+#else
+using System.Collections;
 #endif
 
 namespace UnityScreenNavigator.Runtime.Core.Sheet
@@ -136,7 +136,7 @@ namespace UnityScreenNavigator.Runtime.Core.Sheet
             _lifecycleEvents.RemoveItem(lifecycleEvent);
         }
 
-        internal AsyncProcessHandle AfterLoad(RectTransform parentTransform)
+        internal async Awaitable AfterLoad(RectTransform parentTransform)
         {
             _rectTransform = (RectTransform)transform;
             _canvasGroup = gameObject.GetOrAddComponent<CanvasGroup>();
@@ -161,16 +161,10 @@ namespace UnityScreenNavigator.Runtime.Core.Sheet
 
             gameObject.SetActive(false);
 
-            var lifecycleEventTask = _lifecycleEvents.ExecuteLifecycleEventsSequentially(x => x.Initialize());
-            return CoroutineManager.Instance.Run(CreateCoroutine(lifecycleEventTask));
+            await _lifecycleEvents.ExecuteLifecycleEventsAsync(x => x.Initialize());
         }
 
-        internal AsyncProcessHandle BeforeEnter(Sheet partnerSheet)
-        {
-            return CoroutineManager.Instance.Run(BeforeEnterRoutine(partnerSheet));
-        }
-
-        private IEnumerator BeforeEnterRoutine(Sheet partnerSheet)
+        internal async Awaitable BeforeEnter(Sheet partnerSheet)
         {
             IsTransitioning = true;
             TransitionAnimationType = SheetTransitionAnimationType.Enter;
@@ -180,18 +174,10 @@ namespace UnityScreenNavigator.Runtime.Core.Sheet
 
             _canvasGroup.alpha = 0.0f;
 
-            var lifecycleEventTask = _lifecycleEvents.ExecuteLifecycleEventsSequentially(x => x.WillEnter());
-            var handle = CoroutineManager.Instance.Run(CreateCoroutine(lifecycleEventTask));
-            while (!handle.IsTerminated)
-                yield return null;
+            await _lifecycleEvents.ExecuteLifecycleEventsAsync(x => x.WillEnter());
         }
 
-        internal AsyncProcessHandle Enter(bool playAnimation, Sheet partnerSheet)
-        {
-            return CoroutineManager.Instance.Run(EnterRoutine(playAnimation, partnerSheet));
-        }
-
-        private IEnumerator EnterRoutine(bool playAnimation, Sheet partnerSheet)
+        internal async Awaitable Enter(bool playAnimation, Sheet partnerSheet)
         {
             _canvasGroup.alpha = 1.0f;
 
@@ -205,7 +191,7 @@ namespace UnityScreenNavigator.Runtime.Core.Sheet
                 {
                     anim.SetPartner(partnerSheet?.transform as RectTransform);
                     anim.Setup(_rectTransform);
-                    yield return CoroutineManager.Instance.Run(anim.CreatePlayRoutine(TransitionProgressReporter));
+                    await anim.PlayAsync(TransitionProgressReporter);
                 }
             }
 
@@ -221,12 +207,7 @@ namespace UnityScreenNavigator.Runtime.Core.Sheet
             TransitionAnimationType = null;
         }
 
-        internal AsyncProcessHandle BeforeExit(Sheet partnerSheet)
-        {
-            return CoroutineManager.Instance.Run(BeforeExitRoutine(partnerSheet));
-        }
-
-        private IEnumerator BeforeExitRoutine(Sheet partnerSheet)
+        internal async Awaitable BeforeExit(Sheet partnerSheet)
         {
             IsTransitioning = true;
             TransitionAnimationType = SheetTransitionAnimationType.Exit;
@@ -236,18 +217,10 @@ namespace UnityScreenNavigator.Runtime.Core.Sheet
 
             _canvasGroup.alpha = 1.0f;
 
-            var lifecycleEventTask = _lifecycleEvents.ExecuteLifecycleEventsSequentially(x => x.WillExit());
-            var handle = CoroutineManager.Instance.Run(CreateCoroutine(lifecycleEventTask));
-            while (!handle.IsTerminated)
-                yield return null;
+            await _lifecycleEvents.ExecuteLifecycleEventsAsync(x => x.WillExit());
         }
 
-        internal AsyncProcessHandle Exit(bool playAnimation, Sheet partnerSheet)
-        {
-            return CoroutineManager.Instance.Run(ExitRoutine(playAnimation, partnerSheet));
-        }
-
-        private IEnumerator ExitRoutine(bool playAnimation, Sheet partnerSheet)
+        internal async Awaitable Exit(bool playAnimation, Sheet partnerSheet)
         {
             if (playAnimation)
             {
@@ -259,7 +232,7 @@ namespace UnityScreenNavigator.Runtime.Core.Sheet
                 {
                     anim.SetPartner(partnerSheet?.transform as RectTransform);
                     anim.Setup(_rectTransform);
-                    yield return CoroutineManager.Instance.Run(anim.CreatePlayRoutine(TransitionProgressReporter));
+                    await anim.PlayAsync(TransitionProgressReporter);
                 }
             }
 
@@ -280,44 +253,6 @@ namespace UnityScreenNavigator.Runtime.Core.Sheet
         internal void BeforeReleaseAndForget()
         {
             var _ = _lifecycleEvents.ExecuteLifecycleEventsSequentially(x => x.Cleanup());
-        }
-
-#if USN_USE_ASYNC_METHODS
-        private IEnumerator CreateCoroutine(IEnumerable<Task> targets)
-#else
-        private IEnumerator CreateCoroutine(IEnumerable<IEnumerator> targets)
-#endif
-        {
-            foreach (var target in targets)
-            {
-                var handle = CoroutineManager.Instance.Run(CreateCoroutine(target));
-                if (!handle.IsTerminated)
-                    yield return handle;
-            }
-        }
-
-#if USN_USE_ASYNC_METHODS
-        private IEnumerator CreateCoroutine(Task target)
-#else
-        private IEnumerator CreateCoroutine(IEnumerator target)
-#endif
-        {
-#if USN_USE_ASYNC_METHODS
-            async void WaitTaskAndCallback(Task task, Action callback)
-            {
-                await task;
-                callback?.Invoke();
-            }
-            
-            var isCompleted = false;
-            WaitTaskAndCallback(target, () =>
-            {
-                isCompleted = true;
-            });
-            return new WaitUntil(() => isCompleted);
-#else
-            return target;
-#endif
         }
 
         private void SetTransitionProgress(float progress)

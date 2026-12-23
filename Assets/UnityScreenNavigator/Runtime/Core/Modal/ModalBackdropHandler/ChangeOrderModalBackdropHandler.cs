@@ -1,5 +1,4 @@
 using UnityEngine;
-using UnityScreenNavigator.Runtime.Foundation.Coroutine;
 using Object = UnityEngine.Object;
 
 namespace UnityScreenNavigator.Runtime.Core.Modal
@@ -27,7 +26,7 @@ namespace UnityScreenNavigator.Runtime.Core.Modal
             _changeTiming = changeTiming;
         }
 
-        public AsyncProcessHandle BeforeModalEnter(Modal modal, int modalIndex, bool playAnimation)
+        public async Awaitable BeforeModalEnter(Modal modal, int modalIndex, bool playAnimation)
         {
             var parent = (RectTransform)modal.transform.parent;
 
@@ -38,15 +37,14 @@ namespace UnityScreenNavigator.Runtime.Core.Modal
                 backdrop.Setup(parent, modalIndex);
                 backdrop.transform.SetSiblingIndex(0);
                 _instance = backdrop;
-                return backdrop.Enter(playAnimation);
+                await backdrop.Enter(playAnimation).LogExceptionsAndContinue();
+                return;
             }
 
             // For the second and subsequent modals, change the drawing order of the backdrop
             var backdropSiblingIndex = modalIndex;
             if (_changeTiming == ChangeTiming.BeforeAnimation)
                 _instance.transform.SetSiblingIndex(backdropSiblingIndex);
-
-            return AsyncProcessHandle.Completed();
         }
 
         public void AfterModalEnter(Modal modal, int modalIndex, bool playAnimation)
@@ -57,17 +55,18 @@ namespace UnityScreenNavigator.Runtime.Core.Modal
                 _instance.transform.SetSiblingIndex(backdropSiblingIndex);
         }
 
-        public AsyncProcessHandle BeforeModalExit(Modal modal, int modalIndex, bool playAnimation)
+        public async Awaitable BeforeModalExit(Modal modal, int modalIndex, bool playAnimation)
         {
             // If it is the first modal, play the backdrop animation
             if (modalIndex == 0)
-                return _instance.Exit(playAnimation);
+            {
+                await _instance.Exit(playAnimation).LogExceptionsAndContinue();
+                return;
+            }
 
             // For the second and subsequent modals, change the drawing order of the backdrop
             if (_changeTiming == ChangeTiming.BeforeAnimation)
                 _instance.transform.SetSiblingIndex(modalIndex - 1);
-
-            return AsyncProcessHandle.Completed();
         }
 
         public void AfterModalExit(Modal modal, int modalIndex, bool playAnimation)

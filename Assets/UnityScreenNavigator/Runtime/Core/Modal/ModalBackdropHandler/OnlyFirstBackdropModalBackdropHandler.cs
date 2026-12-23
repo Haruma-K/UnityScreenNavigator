@@ -1,5 +1,4 @@
 using UnityEngine;
-using UnityScreenNavigator.Runtime.Foundation.Coroutine;
 using Object = UnityEngine.Object;
 
 namespace UnityScreenNavigator.Runtime.Core.Modal
@@ -16,32 +15,32 @@ namespace UnityScreenNavigator.Runtime.Core.Modal
             _prefab = prefab;
         }
 
-        public AsyncProcessHandle BeforeModalEnter(Modal modal, int modalIndex, bool playAnimation)
+        public async Awaitable BeforeModalEnter(Modal modal, int modalIndex, bool playAnimation)
         {
             var parent = (RectTransform)modal.transform.parent;
 
             // Do not generate a backdrop for the first modal
             if (modalIndex != 0)
-                return AsyncProcessHandle.Completed();
+                return;
 
             var backdrop = Object.Instantiate(_prefab);
             backdrop.Setup(parent, modalIndex);
             backdrop.transform.SetSiblingIndex(0);
-            return backdrop.Enter(playAnimation);
+            await backdrop.Enter(playAnimation).LogExceptionsAndContinue();
         }
 
         public void AfterModalEnter(Modal modal, int modalIndex, bool playAnimation)
         {
         }
 
-        public AsyncProcessHandle BeforeModalExit(Modal modal, int modalIndex, bool playAnimation)
+        public async Awaitable BeforeModalExit(Modal modal, int modalIndex, bool playAnimation)
         {
             // Do not remove the backdrop for the first modal
             if (modalIndex != 0)
-                return AsyncProcessHandle.Completed();
+                return;
 
             var backdrop = modal.transform.parent.GetChild(0).GetComponent<ModalBackdrop>();
-            return backdrop.Exit(playAnimation);
+            await backdrop.Exit(playAnimation).LogExceptionsAndContinue();
         }
 
         public void AfterModalExit(Modal modal, int modalIndex, bool playAnimation)

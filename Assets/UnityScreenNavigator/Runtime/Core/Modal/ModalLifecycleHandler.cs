@@ -1,8 +1,5 @@
-using System.Collections;
 using System.Collections.Generic;
-using System.Linq;
 using UnityEngine;
-using UnityScreenNavigator.Runtime.Foundation.Coroutine;
 
 namespace UnityScreenNavigator.Runtime.Core.Modal
 {
@@ -23,40 +20,36 @@ namespace UnityScreenNavigator.Runtime.Core.Modal
             _backdropHandler = backdropHandler;
         }
 
-        public IEnumerator AfterLoad(ModalPushContext context)
+        public Awaitable AfterLoad(ModalPushContext context)
         {
-            yield return context.EnterModal.AfterLoad(_containerTransform);
+            return context.EnterModal.AfterLoad(_containerTransform);
         }
 
-        public IEnumerator BeforePush(ModalPushContext context)
+        public async Awaitable BeforePush(ModalPushContext context)
         {
             foreach (var receiver in _callbackReceivers)
                 receiver.BeforePush(context.EnterModal, context.ExitModal);
 
-            var handles = new List<AsyncProcessHandle>();
+            var operations = new List<Awaitable>();
             if (context.ExitModal != null)
-                handles.Add(context.ExitModal.BeforeExit(true, context.EnterModal));
+                operations.Add(context.ExitModal.BeforeExit(true, context.EnterModal));
 
-            handles.Add(context.EnterModal.BeforeEnter(true, context.ExitModal));
-            foreach (var handle in handles)
-                while (!handle.IsTerminated)
-                    yield return handle;
+            operations.Add(context.EnterModal.BeforeEnter(true, context.ExitModal));
+            await AwaitableExtensions.WhenAll(operations.ToArray());
         }
 
-        public IEnumerator Push(ModalPushContext context, bool playAnimation)
+        public async Awaitable Push(ModalPushContext context, bool playAnimation)
         {
-            var handles = new List<AsyncProcessHandle>
+            var operations = new List<Awaitable>
             {
                 _backdropHandler.BeforeModalEnter(context.EnterModal, context.EnterModalIndex, playAnimation)
             };
 
             if (context.ExitModal != null)
-                handles.Add(context.ExitModal.Exit(true, playAnimation, context.EnterModal));
+                operations.Add(context.ExitModal.Exit(true, playAnimation, context.EnterModal).LogExceptionsAndContinue());
 
-            handles.Add(context.EnterModal.Enter(true, playAnimation, context.ExitModal));
-            foreach (var handle in handles)
-                while (!handle.IsTerminated)
-                    yield return handle;
+            operations.Add(context.EnterModal.Enter(true, playAnimation, context.ExitModal).LogExceptionsAndContinue());
+            await AwaitableExtensions.WhenAll(operations.ToArray());
 
             _backdropHandler.AfterModalEnter(context.EnterModal, context.EnterModalIndex, true);
         }
@@ -72,26 +65,24 @@ namespace UnityScreenNavigator.Runtime.Core.Modal
                 receiver.AfterPush(context.EnterModal, context.ExitModal);
         }
 
-        public IEnumerator BeforePop(ModalPopContext context)
+        public async Awaitable BeforePop(ModalPopContext context)
         {
             foreach (var receiver in _callbackReceivers)
                 receiver.BeforePop(context.EnterModal, context.FirstExitModal);
 
-            var handles = new List<AsyncProcessHandle>();
+            var operations = new List<Awaitable>();
             foreach (var exitModal in context.ExitModals)
-                handles.Add(exitModal.BeforeExit(false, context.EnterModal));
+                operations.Add(exitModal.BeforeExit(false, context.EnterModal));
 
             if (context.EnterModal != null)
-                handles.Add(context.EnterModal.BeforeEnter(false, context.FirstExitModal));
+                operations.Add(context.EnterModal.BeforeEnter(false, context.FirstExitModal));
 
-            foreach (var handle in handles)
-                while (!handle.IsTerminated)
-                    yield return handle;
+            await AwaitableExtensions.WhenAll(operations.ToArray());
         }
 
-        public IEnumerator Pop(ModalPopContext context, bool playAnimation)
+        public async Awaitable Pop(ModalPopContext context, bool playAnimation)
         {
-            var handles = new List<AsyncProcessHandle>();
+            var operations = new List<Awaitable>();
 
             for (var i = 0; i < context.ExitModals.Count; i++)
             {
@@ -99,16 +90,14 @@ namespace UnityScreenNavigator.Runtime.Core.Modal
                 var exitModalIndex = context.ExitModalIndices[i];
                 var partner = i == context.ExitModals.Count - 1 ? context.EnterModal : context.ExitModals[i + 1];
 
-                handles.Add(_backdropHandler.BeforeModalExit(exitModal, exitModalIndex, playAnimation));
-                handles.Add(exitModal.Exit(false, playAnimation, partner));
+                operations.Add(_backdropHandler.BeforeModalExit(exitModal, exitModalIndex, playAnimation));
+                operations.Add(exitModal.Exit(false, playAnimation, partner).LogExceptionsAndContinue());
             }
 
             if (context.EnterModal != null)
-                handles.Add(context.EnterModal.Enter(false, playAnimation, context.FirstExitModal));
+                operations.Add(context.EnterModal.Enter(false, playAnimation, context.FirstExitModal).LogExceptionsAndContinue());
 
-            foreach (var handle in handles)
-                while (!handle.IsTerminated)
-                    yield return handle;
+            await AwaitableExtensions.WhenAll(operations.ToArray());
 
             for (var i = 0; i < context.ExitModals.Count; i++)
             {
@@ -129,13 +118,16 @@ namespace UnityScreenNavigator.Runtime.Core.Modal
                 receiver.AfterPop(context.EnterModal, context.FirstExitModal);
         }
 
-        public IEnumerator AfterPopRoutine(ModalPopContext context)
+        public async Awaitable AfterPopAsync(ModalPopContext context)
         {
-            var handles = context.ExitModals.Select(exitModal => exitModal.BeforeRelease());
+            foreach (var exitModal in context.ExitModals)
+            {
+                // The container used to own the cleanup coroutine.
+                if (_containerTransform == null)
+                    return;
 
-            foreach (var handle in handles)
-                while (!handle.IsTerminated)
-                    yield return handle;
+                await exitModal.BeforeRelease();
+            }
         }
     }
 }
