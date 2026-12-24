@@ -265,6 +265,73 @@ namespace UnityScreenNavigator.Tests.EditMode.Foundation.Awaitable
             }
         }
 
+        public sealed class LogExceptionsAndStayPending
+        {
+            [Test]
+            public async Task 処理が正常終了する_正常終了する()
+            {
+                var completionSource = new AwaitableCompletionSource();
+                var operation = completionSource.Awaitable.LogExceptionsAndStayPending();
+                Assert.That(operation.IsCompleted, Is.False);
+
+                completionSource.SetResult();
+
+                await operation;
+            }
+
+            [Test]
+            public async Task 処理が例外で失敗する_例外をログに出して未完了のまま残る()
+            {
+                var completionSource = new AwaitableCompletionSource();
+                var operation = completionSource.Awaitable.LogExceptionsAndStayPending();
+
+                LogAssert.Expect(LogType.Exception, "InvalidOperationException: nested-failure");
+                completionSource.SetException(new InvalidOperationException("nested-failure"));
+                await Task.Yield();
+
+                Assert.That(operation.IsCompleted, Is.False);
+            }
+        }
+
+        public sealed class LogExceptionsAndRethrow
+        {
+            [Test]
+            public async Task 処理が正常終了する_処理の結果を返す()
+            {
+                var voidCompletionSource = new AwaitableCompletionSource();
+                var valueCompletionSource = new AwaitableCompletionSource<int>();
+                var voidOperation = voidCompletionSource.Awaitable.LogExceptionsAndRethrow();
+                var valueOperation = valueCompletionSource.Awaitable.LogExceptionsAndRethrow();
+
+                voidCompletionSource.SetResult();
+                valueCompletionSource.SetResult(42);
+
+                await voidOperation;
+                Assert.That(await valueOperation, Is.EqualTo(42));
+            }
+
+            [Test]
+            public async Task 処理が例外で失敗する_例外をログに出して同じ例外を再スローする()
+            {
+                var voidCompletionSource = new AwaitableCompletionSource();
+                var valueCompletionSource = new AwaitableCompletionSource<int>();
+                var expectedVoidException = new InvalidOperationException("rethrow-void-failure");
+                var expectedValueException = new InvalidOperationException("rethrow-value-failure");
+                var voidTask = voidCompletionSource.Awaitable.LogExceptionsAndRethrow().AsTask();
+                var valueTask = valueCompletionSource.Awaitable.LogExceptionsAndRethrow().AsTask();
+
+                LogAssert.Expect(LogType.Exception, "InvalidOperationException: rethrow-void-failure");
+                LogAssert.Expect(LogType.Exception, "InvalidOperationException: rethrow-value-failure");
+                voidCompletionSource.SetException(expectedVoidException);
+                valueCompletionSource.SetException(expectedValueException);
+                await Task.WhenAny(voidTask);
+                await Task.WhenAny(valueTask);
+
+                Assert.That(voidTask.Exception?.InnerException, Is.SameAs(expectedVoidException));
+                Assert.That(valueTask.Exception?.InnerException, Is.SameAs(expectedValueException));
+            }
+        }
+
         public sealed class Forget
         {
             [Test]

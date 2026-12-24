@@ -6,7 +6,6 @@ using UnityEngine.UI;
 using UnityScreenNavigator.Runtime.Core.Shared;
 using UnityScreenNavigator.Runtime.Foundation;
 using UnityScreenNavigator.Runtime.Foundation.AssetLoader;
-using UnityScreenNavigator.Runtime.Foundation.Coroutine;
 
 namespace UnityScreenNavigator.Runtime.Core.Page
 {
@@ -199,7 +198,7 @@ namespace UnityScreenNavigator.Runtime.Core.Page
         /// <param name="loadAsync"></param>
         /// <param name="onLoad"></param>
         /// <returns></returns>
-        public AsyncProcessHandle Push(
+        public Awaitable Push(
             string resourceKey,
             bool playAnimation,
             bool stack = true,
@@ -208,13 +207,13 @@ namespace UnityScreenNavigator.Runtime.Core.Page
             Action<(string pageId, Page page)> onLoad = null
         )
         {
-            return CoroutineManager.Instance.RunTransition(process => PushAsync(process, typeof(Page),
+            return PushAsync(typeof(Page),
                 resourceKey,
                 playAnimation,
                 stack,
                 onLoad,
                 loadAsync,
-                pageId));
+                pageId).LogExceptionsAndRethrow();
         }
 
         /// <summary>
@@ -228,7 +227,7 @@ namespace UnityScreenNavigator.Runtime.Core.Page
         /// <param name="loadAsync"></param>
         /// <param name="onLoad"></param>
         /// <returns></returns>
-        public AsyncProcessHandle Push(
+        public Awaitable Push(
             Type pageType,
             string resourceKey,
             bool playAnimation,
@@ -238,13 +237,13 @@ namespace UnityScreenNavigator.Runtime.Core.Page
             Action<(string pageId, Page page)> onLoad = null
         )
         {
-            return CoroutineManager.Instance.RunTransition(process => PushAsync(process, pageType,
+            return PushAsync(pageType,
                 resourceKey,
                 playAnimation,
                 stack,
                 onLoad,
                 loadAsync,
-                pageId));
+                pageId).LogExceptionsAndRethrow();
         }
 
         /// <summary>
@@ -258,7 +257,7 @@ namespace UnityScreenNavigator.Runtime.Core.Page
         /// <param name="onLoad"></param>
         /// <typeparam name="TPage"></typeparam>
         /// <returns></returns>
-        public AsyncProcessHandle Push<TPage>(
+        public Awaitable Push<TPage>(
             string resourceKey,
             bool playAnimation,
             bool stack = true,
@@ -268,13 +267,13 @@ namespace UnityScreenNavigator.Runtime.Core.Page
         )
             where TPage : Page
         {
-            return CoroutineManager.Instance.RunTransition(process => PushAsync(process, typeof(TPage),
+            return PushAsync(typeof(TPage),
                 resourceKey,
                 playAnimation,
                 stack,
                 x => onLoad?.Invoke((x.pageId, (TPage)x.page)),
                 loadAsync,
-                pageId));
+                pageId).LogExceptionsAndRethrow();
         }
 
         /// <summary>
@@ -283,9 +282,9 @@ namespace UnityScreenNavigator.Runtime.Core.Page
         /// <param name="playAnimation"></param>
         /// <param name="popCount"></param>
         /// <returns></returns>
-        public AsyncProcessHandle Pop(bool playAnimation, int popCount = 1)
+        public Awaitable Pop(bool playAnimation, int popCount = 1)
         {
-            return CoroutineManager.Instance.RunTransition(process => PopAsync(process, playAnimation, popCount));
+            return PopAsync(playAnimation, popCount).LogExceptionsAndRethrow();
         }
 
         /// <summary>
@@ -294,7 +293,7 @@ namespace UnityScreenNavigator.Runtime.Core.Page
         /// <param name="playAnimation"></param>
         /// <param name="destinationPageId"></param>
         /// <returns></returns>
-        public AsyncProcessHandle Pop(bool playAnimation, string destinationPageId)
+        public Awaitable Pop(bool playAnimation, string destinationPageId)
         {
             var popCount = 0;
             for (var i = _orderedPageIds.Count - 1; i >= 0; i--)
@@ -309,11 +308,10 @@ namespace UnityScreenNavigator.Runtime.Core.Page
             if (popCount == _orderedPageIds.Count)
                 throw new Exception($"The page with id '{destinationPageId}' is not found.");
 
-            return CoroutineManager.Instance.RunTransition(process => PopAsync(process, playAnimation, popCount));
+            return PopAsync(playAnimation, popCount).LogExceptionsAndRethrow();
         }
 
         private async Awaitable PushAsync(
-            AwaitableProcess process,
             Type pageType,
             string resourceKey,
             bool playAnimation,
@@ -332,8 +330,7 @@ namespace UnityScreenNavigator.Runtime.Core.Page
             pageId ??= Guid.NewGuid().ToString();
 
             Page page = null;
-            await process.WaitForNestedOperation(LoadPageAsync(process,
-                pageType,
+            await LoadPageAsync(pageType,
                 resourceKey,
                 loadAsync,
                 (p, lh) =>
@@ -341,15 +338,15 @@ namespace UnityScreenNavigator.Runtime.Core.Page
                     page = p;
                     _assetLoadHandles.Add(pageId, lh);
                     onLoad?.Invoke((pageId, p));
-                }));
+                }).LogExceptionsAndStayPending();
 
             var context = PagePushContext.Create(pageId, page, _orderedPageIds, _pages, stack, _isActivePageStacked);
 
-            await process.WaitForNestedOperation(_lifecycleHandler.AfterLoad(context));
+            await _lifecycleHandler.AfterLoad(context).LogExceptionsAndStayPending();
 
-            await process.WaitForNestedOperation(_lifecycleHandler.BeforePush(context));
+            await _lifecycleHandler.BeforePush(context).LogExceptionsAndStayPending();
 
-            await process.WaitForNestedOperation(_lifecycleHandler.Push(context, playAnimation));
+            await _lifecycleHandler.Push(context, playAnimation).LogExceptionsAndStayPending();
 
             _lifecycleHandler.AfterPush(context);
 
@@ -382,7 +379,7 @@ namespace UnityScreenNavigator.Runtime.Core.Page
                 DestroyPageAndReleaseAsset(context.ExitPageId, context.ExitPage);
         }
 
-        private async Awaitable PopAsync(AwaitableProcess process, bool playAnimation, int popCount = 1)
+        private async Awaitable PopAsync(bool playAnimation, int popCount = 1)
         {
             Assert.IsTrue(popCount >= 1);
             Assert.IsTrue(_pages.Count >= popCount,
@@ -394,9 +391,9 @@ namespace UnityScreenNavigator.Runtime.Core.Page
 
             var context = PagePopContext.Create(_orderedPageIds, _pages, popCount);
 
-            await process.WaitForNestedOperation(_lifecycleHandler.BeforePop(context));
+            await _lifecycleHandler.BeforePop(context).LogExceptionsAndStayPending();
 
-            await process.WaitForNestedOperation(_lifecycleHandler.Pop(context, playAnimation));
+            await _lifecycleHandler.Pop(context, playAnimation).LogExceptionsAndStayPending();
 
             _lifecycleHandler.AfterPop(context);
 
@@ -435,13 +432,12 @@ namespace UnityScreenNavigator.Runtime.Core.Page
             _assetLoadHandles.Remove(pageId);
         }
 
-        public AsyncProcessHandle Preload(string resourceKey, bool loadAsync = true)
+        public Awaitable Preload(string resourceKey, bool loadAsync = true)
         {
-            return CoroutineManager.Instance.RunAwaitable(process => PreloadAsync(process, resourceKey, loadAsync));
+            return PreloadAsync(resourceKey, loadAsync).LogExceptionsAndRethrow();
         }
 
-        private async Awaitable<WaitUntil> PreloadAsync(AwaitableProcess process, string resourceKey,
-            bool loadAsync = true)
+        private async Awaitable PreloadAsync(string resourceKey, bool loadAsync = true)
         {
             if (_preloadedResourceHandles.ContainsKey(resourceKey))
                 throw new InvalidOperationException(
@@ -452,7 +448,7 @@ namespace UnityScreenNavigator.Runtime.Core.Page
                 : AssetLoader.Load<GameObject>(resourceKey);
             _preloadedResourceHandles.Add(resourceKey, assetLoadHandle);
 
-            return await process.WaitForLoad(assetLoadHandle);
+            await assetLoadHandle.WaitForCompletionAsync();
         }
 
         public bool IsPreloadRequested(string resourceKey)
@@ -478,7 +474,6 @@ namespace UnityScreenNavigator.Runtime.Core.Page
         }
 
         private async Awaitable LoadPageAsync(
-            AwaitableProcess process,
             Type pageType,
             string resourceKey,
             bool loadAsync,
@@ -489,7 +484,7 @@ namespace UnityScreenNavigator.Runtime.Core.Page
                 ? AssetLoader.LoadAsync<GameObject>(resourceKey)
                 : AssetLoader.Load<GameObject>(resourceKey);
 
-            await process.WaitForLoad(assetLoadHandle);
+            await assetLoadHandle.WaitForCompletionAsync();
 
             var instance = Instantiate(assetLoadHandle.Result);
             if (!instance.TryGetComponent(pageType, out var c))

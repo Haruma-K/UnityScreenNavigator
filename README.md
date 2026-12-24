@@ -42,7 +42,6 @@ Library for screen transitions, transition animations, transition history stacki
     - [Lifecycle events of the page](#lifecycle-events-of-the-page)
     - [Lifecycle events of the modal](#lifecycle-events-of-the-modal)
     - [Lifecycle events of the sheet](#lifecycle-events-of-the-sheet)
-    - [Use async methods instead of coroutines](#use-async-methods-instead-of-coroutines)
 - [Loading Screen Resources](#loading-screen-resources)
     - [Change the loading method of screen resources](#change-the-loading-method-of-screen-resources)
     - [Use Addressable Asset System for the loading](#use-addressable-asset-system-for-the-loading)
@@ -166,13 +165,8 @@ The following is an example of pushing the page placed in `Assets/Resources/Exam
 ```cs
 PageContainer pageContainer;
 
-// Push the page named "ExamplePage".
-var handle = pageContainer.Push("ExamplePage", true);
-
-// Wait for the transition to finish.
-yield return handle;
-//await handle.Task; // You can also use await.
-//handle.OnTerminate += () => { }; // You can also use callback.
+// Push the page named "ExamplePage" and wait for the transition to finish.
+await pageContainer.Push("ExamplePage", true);
 ```
 
 Also, use `PageContainer.Pop()` to discard the active page and display the previous page.
@@ -180,11 +174,8 @@ Also, use `PageContainer.Pop()` to discard the active page and display the previ
 ```cs
 PageContainer pageContainer;
 
-// Pop the active page.
-var handle = pageContainer.Pop(true);
-
-// Wait for the transition to finish.
-yield return handle;
+// Pop the active page and wait for the transition to finish.
+await pageContainer.Pop(true);
 ```
 
 If you want to skip a certain page when call `Pop()`, you can [disable stacking to history](#Dont-stack-pages-in-history) by using the optional argument.
@@ -210,13 +201,8 @@ The following is an example of pushing the modal placed in `Assets/Resources/Exa
 ```cs
 ModalContainer modalContainer;
 
-// Push the modal named "ExampleModal".
-var handle = modalContainer.Push("ExampleModal", true);
-
-// Wait for the transition to finish.
-yield return handle;
-//await handle.Task; // You can also use await.
-//handle.OnTerminate += () => { }; // You can also use callback.
+// Push the modal named "ExampleModal" and wait for the transition to finish.
+await modalContainer.Push("ExampleModal", true);
 ```
 
 Also, use `ModalContainer.Pop()` to discard the active modal and display the previous modal.
@@ -224,11 +210,8 @@ Also, use `ModalContainer.Pop()` to discard the active modal and display the pre
 ```cs
 ModalContainer modalContainer;
 
-// Pop the active modal.
-var handle = modalContainer.Pop(true);
-
-// Wait for the transition to finish.
-yield return handle;
+// Pop the active modal and wait for the transition to finish.
+await modalContainer.Pop(true);
 ```
 
 Note that [you can change the modal backdrop](#Change-the-backdrop-of-modals) as you like.
@@ -250,12 +233,10 @@ The following is an example of displaying the sheet placed in `Assets/Resources/
 SheetContainer sheetContainer;
 
 // Instantiate the sheet named "ExampleSheet"
-var registerHandle = sheetContainer.Register("ExampleSheet");
-yield return registerHandle;
+await sheetContainer.Register("ExampleSheet");
 
 // Show the sheet named "ExampleSheet"
-var showHandle = sheetContainer.Show("ExampleSheet", false);
-yield return showHandle;
+await sheetContainer.Show("ExampleSheet", false);
 ```
 
 Note that when multiple sheets with same resource keys are instantiated by the `Register()` method, the identity of the sheet instance cannot guaranteed by the resource key.  
@@ -265,16 +246,10 @@ In such case, use the sheet ID instead of the resource key, as shown below.
 SheetContainer sheetContainer;
 
 // Instantiate the sheet named "ExampleSheet" and get the sheet id.
-var sheetId = 0;
-var registerHandle = sheetContainer.Register("ExampleSheet", x =>
-{
-    sheetId = x.sheetId;
-});
-yield return registerHandle;
+var sheetId = await sheetContainer.Register("ExampleSheet");
 
 // Show the sheet with sheetId.
-var showHandle = sheetContainer.Show(sheetId, false);
-yield return showHandle;
+await sheetContainer.Show(sheetId, false);
 ```
 
 Also, to hide the active sheet instead of switching it, use the `Hide()` method.
@@ -282,35 +257,20 @@ Also, to hide the active sheet instead of switching it, use the `Hide()` method.
 ```cs
 SheetContainer sheetContainer;
 
-// Hide the active sheet.
-var handle = sheetContainer.Hide(true);
-
-// Wait for the transition to finish.
-yield return handle;
+// Hide the active sheet and wait for the transition to finish.
+await sheetContainer.Hide(true);
 ```
 
 #### How to wait for the transition
-Each method for transition returns `AsyncProcessHandle` as the return value.  
-Using this object, you can wait for the transition process to finish.
-
-You can use coroutines, asynchronous methods, and callbacks to do this.  
-To wait in a coroutine, use `yield return` as shown below.
+Each method for transition returns Unity's `Awaitable`, so you can wait for the transition process to finish with await as follows.
 
 ```cs
-yield return pageContainer.Push("ExamplePage", true);
+await pageContainer.Push("ExamplePage", true);
 ```
 
-To wait in an asynchronous method, use await for `AsyncProcessHandle.Task` as follows.
+Note that the same `Awaitable` instance can be awaited only once.
 
-```cs
-await pageContainer.Push("ExamplePage", true).Task;
-```
-
-And use `AsyncProcessHandle.OnTerminate` if you want to use a callback.
-
-```cs
-pageContainer.Push("ExamplePage", true).OnTerminate += () => { };
-```
+Also, `SheetContainer.Register()` returns `Awaitable<string>`, so `yield return` in a coroutine does not wait for the registration to finish. Always use await for it.
 
 #### Getting containers with static methods
 Each container (`PageContainer`/`ModalContainer`/`SheetContainer`) has static methods to get the instance.
@@ -496,29 +456,29 @@ By overriding following methods in the class derived from the `Page` class,
 you can write the processes associated with the lifecycle of the page.
 
 ```cs
-using System.Collections;
+using UnityEngine;
 using UnityScreenNavigator.Runtime.Core.Page;
 
 public class SomePage : Page
 {
     // Called just after this page is loaded.
-    public override IEnumerator Initialize() { yield break; }
+    public override async Awaitable Initialize() { await base.Initialize(); }
     // Called just before this page is released.
-    public override IEnumerator Cleanup() { yield break; }
+    public override async Awaitable Cleanup() { await base.Cleanup(); }
     // Called just before this page is displayed by the Push transition.
-    public override IEnumerator WillPushEnter() { yield break; }
+    public override async Awaitable WillPushEnter() { await base.WillPushEnter(); }
     // Called just after this page is displayed by the Push transition.
     public override void DidPushEnter() { }
     // Called just before this page is hidden by the Push transition.
-    public override IEnumerator WillPushExit() { yield break; }
+    public override async Awaitable WillPushExit() { await base.WillPushExit(); }
     // Called just after this page is hidden by the Push transition.
     public override void DidPushExit() { }
     // Called just before this page is displayed by the Pop transition.
-    public override IEnumerator WillPopEnter() { yield break; }
+    public override async Awaitable WillPopEnter() { await base.WillPopEnter(); }
     // Called just after this page is displayed by the Pop transition.
     public override void DidPopEnter() { }
     // Called just before this page is hidden by the Pop transition.
-    public override IEnumerator WillPopExit() { yield break; }
+    public override async Awaitable WillPopExit() { await base.WillPopExit(); }
     // Called just after this page is hidden by the Pop transition.
     public override void DidPopExit() { }
 }
@@ -536,10 +496,10 @@ Page page;
 page.AddLifecycleEvent(lifecycleEventImpl, -1);
 
 // It is also possible to register only some lifecycle events as follows.
-IEnumerator OnWillPushEnter()
+async Awaitable OnWillPushEnter()
 {
     // Some code.
-    yield break;
+    await Awaitable.WaitForSecondsAsync(0.1f);
 }
 page.AddLifecycleEvent(onWillPushEnter: OnWillPushEnter);
 ```
@@ -568,29 +528,29 @@ By overriding following methods in the class derived from the `Modal` class,
 you can write the processes associated with the lifecycle of the modal.
 
 ```cs
-using System.Collections;
+using UnityEngine;
 using UnityScreenNavigator.Runtime.Core.Modal;
 
 public class SomeModal : Modal
 {
     // Called just after this modal is loaded.
-    public override IEnumerator Initialize() { yield break; }
+    public override async Awaitable Initialize() { await base.Initialize(); }
     // Called just before this modal is released.
-    public override IEnumerator Cleanup() { yield break; }
+    public override async Awaitable Cleanup() { await base.Cleanup(); }
     // Called just before this model is displayed by the Push transition.
-    public override IEnumerator WillPushEnter() { yield break; }
+    public override async Awaitable WillPushEnter() { await base.WillPushEnter(); }
     // Called just after this modal is displayed by the Push transition.
     public override void DidPushEnter() { }
     // Called just before this modal is hidden by the Push transition.
-    public override IEnumerator WillPushExit() { yield break; }
+    public override async Awaitable WillPushExit() { await base.WillPushExit(); }
     // Called just after this modal is hidden by the Push transition.
     public override void DidPushExit() { }
     // Called just before this modal is displayed by the Pop transition.
-    public override IEnumerator WillPopEnter() { yield break; }
+    public override async Awaitable WillPopEnter() { await base.WillPopEnter(); }
     // Called just after this modal is displayed by the Pop transition.
     public override void DidPopEnter() { }
     // Called just before this modal is hidden by the Pop transition.
-    public override IEnumerator WillPopExit() { yield break; }
+    public override async Awaitable WillPopExit() { await base.WillPopExit(); }
     // Called just after this modal is hidden by the Pop transition.
     public override void DidPopExit() { }
 }
@@ -608,10 +568,10 @@ Modal modal;
 Modal.AddLifecycleEvent(lifecycleEventImpl, -1);
 
 // It is also possible to register only some lifecycle events as follows.
-IEnumerator OnWillPushEnter()
+async Awaitable OnWillPushEnter()
 {
     // Some code.
-    yield break;
+    await Awaitable.WaitForSecondsAsync(0.1f);
 }
 modal.AddLifecycleEvent(onWillPushEnter: OnWillPushEnter);
 ```
@@ -640,21 +600,21 @@ By overriding following methods in the class derived from the `Sheet` class,
 you can write the processes associated with the lifecycle of the sheet.
 
 ```cs
-using System.Collections;
+using UnityEngine;
 using UnityScreenNavigator.Runtime.Core.Sheet;
 
 public class SomeSheet : Sheet
 {
     // Called just after this sheet is loaded.
-    public override IEnumerator Initialize() { yield break; }
+    public override async Awaitable Initialize() { await base.Initialize(); }
     // Called just before this sheet is released.
-    public override IEnumerator Cleanup() { yield break; }
+    public override async Awaitable Cleanup() { await base.Cleanup(); }
     // Called just before this sheet is displayed.
-    public override IEnumerator WillEnter() { yield break; }
+    public override async Awaitable WillEnter() { await base.WillEnter(); }
     // Called just after this sheet is displayed.
     public override void DidEnter() { }
     // Called just before this sheet is hidden.
-    public override IEnumerator WillExit() { yield break; }
+    public override async Awaitable WillExit() { await base.WillExit(); }
     // Called just after this sheet is hidden.
     public override void DidExit() { }
 }
@@ -672,10 +632,10 @@ Sheet sheet;
 Sheet.AddLifecycleEvent(lifecycleEventImpl, -1);
 
 // It is also possible to register only some lifecycle events as follows.
-IEnumerator OnWillEnter()
+async Awaitable OnWillEnter()
 {
     // Some code.
-    yield break;
+    await Awaitable.WaitForSecondsAsync(0.1f);
 }
 sheet.AddLifecycleEvent(onWillEnter: OnWillEnter);
 ```
@@ -698,30 +658,6 @@ public interface ISheetContainerCallbackReceiver
 
 Note that if you implement `ISheetContainerCallbackReceiver` to `MonoBehaviour` and attach it to GameObject of the container,  
 it will be registered to `SheetContainer` without calling `SheetContainer.AddCallbackReceiver()`.
-
-#### Use async methods instead of coroutines
-You can also use asynchronous methods instead of coroutines to define lifecycle events, as shown below.
-
-```cs
-using System.Threading.Tasks;
-using UnityScreenNavigator.Runtime.Core.Page;
-
-public class SomePage : Page
-{
-    // Using asynchronous methods to define lifecycle events
-    public override async Task Initialize()
-    {
-        await Task.Delay(100);
-    }
-}
-```
-
-To use asynchronous methods, add `Scripting Define Symbols` in the following steps.
-
-* Player Settings > Other Settings
-* Add `USN_USE_ASYNC_METHODS` to `Scripting Define Symbols`.
-
-Note that `Scripting Define Symbols` needs to be set for all platforms.
 
 ## Loading Screen Resources
 
@@ -767,11 +703,8 @@ For example, `PageContainer.Push()` should be written as follows.
 ```cs
 PageContainer container;
 
-// Load synchronously.
-var handle = container.Push("FooPage", true, loadAsync: false);
-
-// Wait for the end of the transition animation.
-yield return handle;
+// Load synchronously and wait for the end of the transition animation.
+await container.Push("FooPage", true, loadAsync: false);
 ```
 
 In addition, you can initialize it in same frame as the transition method call by using `onLoad` callback together.
@@ -779,15 +712,12 @@ In addition, you can initialize it in same frame as the transition method call b
 ```cs
 PageContainer container;
 
-// Load synchronously and receive the callback after loading.
-var handle = container.Push("FooPage", true, loadAsync: false, onLoad: x =>
+// Load synchronously, receive the callback after loading, and wait for the end of the transition animation.
+await container.Push("FooPage", true, loadAsync: false, onLoad: x =>
 {
     // Initialize page. (Called in the same frame as Push)
     x.page.Setup();
 });
-
-// Wait for the end of the transition animation.
-yield return handle;
 ```
 
 Note that if you use `AddressableAssetLoader` and load synchronously, Addressables 1.17.4 or higher is required.  
@@ -804,11 +734,8 @@ The following is an example of preloading with `PageContainer`.
 const string pageName = "FooPage";
 PageContainer container;
 
-// Preload FooPage.
-var preloadHandle = container.Preload(pageName);
-
-// Wait for the end of the preloading.
-yield return preloadHandle;
+// Preload FooPage and wait for the end of the preloading.
+await container.Preload(pageName);
 
 // Transition smoothly because FooPage has been preloaded.
 container.Push(pageName, true);
@@ -876,13 +803,13 @@ The instance of this page will be disposed when transitioning to the next page, 
 PageContainer container;
 
 // Transition to FooPage without stacking it in the history.
-yield return container.Push("FooPage", true, stack: false);
+await container.Push("FooPage", true, stack: false);
 
 // Transition to BarPage, and FooPage is disposed.
-yield return container.Push("BarPage", true);
+await container.Push("BarPage", true);
 
 // When Pop, it does not back to FooPage, but to the page before it.
-yield return container.Pop(true);
+await container.Pop(true);
 ```
 
 Please refer to [TopPage in demo](https://github.com/Haruma-K/UnityScreenNavigator/blob/master/Assets/Demo/Scripts/TopPage.cs) for the practical implementation.  

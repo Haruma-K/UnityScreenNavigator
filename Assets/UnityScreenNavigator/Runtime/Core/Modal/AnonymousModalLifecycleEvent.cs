@@ -1,32 +1,18 @@
 ﻿using System;
 using System.Collections.Generic;
-#if USN_USE_ASYNC_METHODS
-using System.Threading.Tasks;
 using System.Linq;
-
-#else
-using System.Collections;
-#endif
+using UnityEngine;
 
 namespace UnityScreenNavigator.Runtime.Core.Modal
 {
     public sealed class AnonymousModalLifecycleEvent : IModalLifecycleEvent
     {
-#if USN_USE_ASYNC_METHODS
-        public AnonymousModalLifecycleEvent(Func<Task> initialize = null,
-            Func<Task> onWillPushEnter = null, Action onDidPushEnter = null,
-            Func<Task> onWillPushExit = null, Action onDidPushExit = null,
-            Func<Task> onWillPopEnter = null, Action onDidPopEnter = null,
-            Func<Task> onWillPopExit = null, Action onDidPopExit = null,
-            Func<Task> onCleanup = null)
-#else
-        public AnonymousModalLifecycleEvent(Func<IEnumerator> initialize = null,
-            Func<IEnumerator> onWillPushEnter = null, Action onDidPushEnter = null,
-            Func<IEnumerator> onWillPushExit = null, Action onDidPushExit = null,
-            Func<IEnumerator> onWillPopEnter = null, Action onDidPopEnter = null,
-            Func<IEnumerator> onWillPopExit = null, Action onDidPopExit = null,
-            Func<IEnumerator> onCleanup = null)
-#endif
+        public AnonymousModalLifecycleEvent(Func<Awaitable> initialize = null,
+            Func<Awaitable> onWillPushEnter = null, Action onDidPushEnter = null,
+            Func<Awaitable> onWillPushExit = null, Action onDidPushExit = null,
+            Func<Awaitable> onWillPopEnter = null, Action onDidPopEnter = null,
+            Func<Awaitable> onWillPopExit = null, Action onDidPopExit = null,
+            Func<Awaitable> onCleanup = null)
         {
             if (initialize != null)
                 OnInitialize.Add(initialize);
@@ -55,119 +41,62 @@ namespace UnityScreenNavigator.Runtime.Core.Modal
                 OnCleanup.Add(onCleanup);
         }
 
-#if USN_USE_ASYNC_METHODS
-        public List<Func<Task>> OnInitialize { get; } = new List<Func<Task>>();
-        public List<Func<Task>> OnWillPushEnter { get; } = new List<Func<Task>>();
-        public List<Func<Task>> OnWillPushExit { get; } = new List<Func<Task>>();
-        public List<Func<Task>> OnWillPopEnter { get; } = new List<Func<Task>>();
-        public List<Func<Task>> OnWillPopExit { get; } = new List<Func<Task>>();
-        public List<Func<Task>> OnCleanup { get; } = new List<Func<Task>>();
-#else
-        public List<Func<IEnumerator>> OnInitialize { get; } = new List<Func<IEnumerator>>();
-        public List<Func<IEnumerator>> OnWillPushEnter { get; } = new List<Func<IEnumerator>>();
-        public List<Func<IEnumerator>> OnWillPushExit { get; } = new List<Func<IEnumerator>>();
-        public List<Func<IEnumerator>> OnWillPopEnter { get; } = new List<Func<IEnumerator>>();
-        public List<Func<IEnumerator>> OnWillPopExit { get; } = new List<Func<IEnumerator>>();
-        public List<Func<IEnumerator>> OnCleanup { get; } = new List<Func<IEnumerator>>();
-#endif
+        public List<Func<Awaitable>> OnInitialize { get; } = new List<Func<Awaitable>>();
+        public List<Func<Awaitable>> OnWillPushEnter { get; } = new List<Func<Awaitable>>();
+        public List<Func<Awaitable>> OnWillPushExit { get; } = new List<Func<Awaitable>>();
+        public List<Func<Awaitable>> OnWillPopEnter { get; } = new List<Func<Awaitable>>();
+        public List<Func<Awaitable>> OnWillPopExit { get; } = new List<Func<Awaitable>>();
+        public List<Func<Awaitable>> OnCleanup { get; } = new List<Func<Awaitable>>();
 
-#if USN_USE_ASYNC_METHODS
-        Task IModalLifecycleEvent.Initialize()
+        Awaitable IModalLifecycleEvent.Initialize()
         {
-            return Task.WhenAll(OnInitialize.Select(x => x.Invoke()));
+            return AwaitableExtensions.WhenAll(OnInitialize.Select(x => x.Invoke()).ToArray());
         }
-#else
-        IEnumerator IModalLifecycleEvent.Initialize()
-        {
-            foreach (var onInitialize in OnInitialize)
-                yield return onInitialize.Invoke();
-        }
-#endif
 
-#if USN_USE_ASYNC_METHODS
-        Task IModalLifecycleEvent.WillPushEnter()
+        Awaitable IModalLifecycleEvent.WillPushEnter()
         {
-            return Task.WhenAll(OnWillPushEnter.Select(x => x.Invoke()));
+            return AwaitableExtensions.WhenAll(OnWillPushEnter.Select(x => x.Invoke()).ToArray());
         }
-#else
-        IEnumerator IModalLifecycleEvent.WillPushEnter()
-        {
-            foreach (var onWillPushEnter in OnWillPushEnter)
-                yield return onWillPushEnter.Invoke();
-        }
-#endif
 
         void IModalLifecycleEvent.DidPushEnter()
         {
             OnDidPushEnter?.Invoke();
         }
 
-#if USN_USE_ASYNC_METHODS
-        Task IModalLifecycleEvent.WillPushExit()
+        Awaitable IModalLifecycleEvent.WillPushExit()
         {
-            return Task.WhenAll(OnWillPushExit.Select(x => x.Invoke()));
+            return AwaitableExtensions.WhenAll(OnWillPushExit.Select(x => x.Invoke()).ToArray());
         }
-#else
-        IEnumerator IModalLifecycleEvent.WillPushExit()
-        {
-            foreach (var onWillPushExit in OnWillPushExit)
-                yield return onWillPushExit.Invoke();
-        }
-#endif
 
         void IModalLifecycleEvent.DidPushExit()
         {
             OnDidPushExit?.Invoke();
         }
 
-#if USN_USE_ASYNC_METHODS
-        Task IModalLifecycleEvent.WillPopEnter()
+        Awaitable IModalLifecycleEvent.WillPopEnter()
         {
-            return Task.WhenAll(OnWillPopEnter.Select(x => x.Invoke()));
+            return AwaitableExtensions.WhenAll(OnWillPopEnter.Select(x => x.Invoke()).ToArray());
         }
-#else
-        IEnumerator IModalLifecycleEvent.WillPopEnter()
-        {
-            foreach (var onWillPopEnter in OnWillPopEnter)
-                yield return onWillPopEnter.Invoke();
-        }
-#endif
 
         void IModalLifecycleEvent.DidPopEnter()
         {
             OnDidPopEnter?.Invoke();
         }
 
-#if USN_USE_ASYNC_METHODS
-        Task IModalLifecycleEvent.WillPopExit()
+        Awaitable IModalLifecycleEvent.WillPopExit()
         {
-            return Task.WhenAll(OnWillPopExit.Select(x => x.Invoke()));
+            return AwaitableExtensions.WhenAll(OnWillPopExit.Select(x => x.Invoke()).ToArray());
         }
-#else
-        IEnumerator IModalLifecycleEvent.WillPopExit()
-        {
-            foreach (var onWillPopExit in OnWillPopExit)
-                yield return onWillPopExit.Invoke();
-        }
-#endif
 
         void IModalLifecycleEvent.DidPopExit()
         {
             OnDidPopExit?.Invoke();
         }
 
-#if USN_USE_ASYNC_METHODS
-        Task IModalLifecycleEvent.Cleanup()
+        Awaitable IModalLifecycleEvent.Cleanup()
         {
-            return Task.WhenAll(OnCleanup.Select(x => x.Invoke()));
+            return AwaitableExtensions.WhenAll(OnCleanup.Select(x => x.Invoke()).ToArray());
         }
-#else
-        IEnumerator IModalLifecycleEvent.Cleanup()
-        {
-            foreach (var onCleanup in OnCleanup)
-                yield return onCleanup.Invoke();
-        }
-#endif
 
         public event Action OnDidPushEnter;
         public event Action OnDidPushExit;

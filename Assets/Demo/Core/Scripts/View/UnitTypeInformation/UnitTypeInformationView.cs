@@ -1,5 +1,4 @@
 using System;
-using System.Threading.Tasks;
 using Cysharp.Threading.Tasks;
 using Demo.Core.Scripts.View.Foundation;
 using Demo.Core.Scripts.View.Foundation.Binders;
@@ -11,6 +10,7 @@ using TMPro;
 using R3;
 using UnityEngine;
 using UnityEngine.UI;
+using UnityScreenNavigator;
 using UnityScreenNavigator.Runtime.Core.Sheet;
 
 namespace Demo.Core.Scripts.View.UnitTypeInformation
@@ -58,10 +58,10 @@ namespace Demo.Core.Scripts.View.UnitTypeInformation
             unitPortraitTabGroup.OnTabLoaded
                 .Subscribe(x =>
                 {
-                    Task WillEnter()
+                    Awaitable WillEnter()
                     {
                         viewState.TabIndex.Value = x.Index;
-                        return Task.CompletedTask;
+                        return AwaitableUtility.Completed();
                     }
 
                     var unitImageSheet = (UnitPortraitSheet)x.Sheet;

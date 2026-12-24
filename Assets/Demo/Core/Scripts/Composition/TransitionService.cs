@@ -1,5 +1,4 @@
 using System;
-using System.Threading.Tasks;
 using Cysharp.Threading.Tasks;
 using Demo.Core.Scripts.Foundation.Common;
 using Demo.Core.Scripts.Presentation.Home;
@@ -21,6 +20,8 @@ using Demo.Core.Scripts.View.UnitShop;
 using Demo.Core.Scripts.View.UnitTypeInformation;
 using Demo.Subsystem.PresentationFramework.UnityScreenNavigatorExtensions;
 using R3;
+using UnityEngine;
+using UnityScreenNavigator;
 using UnityScreenNavigator.Runtime.Core.Modal;
 using UnityScreenNavigator.Runtime.Core.Page;
 
@@ -90,7 +91,7 @@ namespace Demo.Core.Scripts.Composition
                 onLoad: x =>
                 {
                     var page = x.page;
-                    async Task WillPushEnter()
+                    async Awaitable WillPushEnter()
                     {
                         // Preload the "Shop" page prefab.
                         await MainPageContainer.Preload(ResourceKey.Prefabs.UnitShopPage);
@@ -98,10 +99,10 @@ namespace Demo.Core.Scripts.Composition
                         await UniTask.Delay(1000);
                     }
 
-                    Task WillPopExit()
+                    Awaitable WillPopExit()
                     {
                         MainPageContainer.ReleasePreloaded(ResourceKey.Prefabs.UnitShopPage);
-                        return Task.CompletedTask;
+                        return AwaitableUtility.Completed();
                     }
 
                     page.AddLifecycleEvent(onWillPushEnter: WillPushEnter, onWillPopExit: WillPopExit);

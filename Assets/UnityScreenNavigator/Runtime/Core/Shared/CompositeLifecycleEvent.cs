@@ -1,10 +1,7 @@
 using System;
-using System.Collections;
 using System.Collections.Generic;
 using System.Linq;
-using System.Threading.Tasks;
 using UnityEngine;
-using UnityScreenNavigator.Runtime.Foundation.Coroutine;
 
 namespace UnityScreenNavigator.Runtime.Core.Shared
 {
@@ -57,59 +54,20 @@ namespace UnityScreenNavigator.Runtime.Core.Shared
                 }
         }
 
-#if USN_USE_ASYNC_METHODS
-        internal async Awaitable ExecuteLifecycleEventsAsync(Func<TLifecycleEvent, Task> execute)
-        {
-            await ExecuteLifecycleEventsSequentially(execute);
-        }
-#else
-        internal async Awaitable ExecuteLifecycleEventsAsync(Func<TLifecycleEvent, IEnumerator> execute)
+        /// <summary>
+        ///     Executes the lifecycle events in ascending order of priority and waits for them to finish.
+        ///     If a lifecycle event fails, the exception is passed to the caller and the later priorities are not executed.
+        /// </summary>
+        /// <param name="execute"></param>
+        public async Awaitable ExecuteLifecycleEventsSequentially(Func<TLifecycleEvent, Awaitable> execute)
         {
             var priority = FindNextPriority(null);
             while (priority.HasValue)
             {
-                var operations = GetItems(priority.Value).Select(ExecuteEventAsync).ToArray();
+                // LifecycleEvents with the same Priority are executed in parallel.
+                var operations = GetItems(priority.Value).Select(execute).ToArray();
                 await AwaitableExtensions.WhenAll(operations);
                 priority = FindNextPriority(priority);
-            }
-
-            async Awaitable ExecuteEventAsync(TLifecycleEvent item)
-            {
-                try
-                {
-                    await CoroutineManager.Instance.RunAsAwaitable(execute(item));
-                }
-                catch (Exception exception)
-                {
-                    Debug.LogException(exception);
-                }
-            }
-        }
-#endif
-
-        public async Task ExecuteLifecycleEventsSequentially(Func<TLifecycleEvent, Task> execute)
-        {
-            int? currentPriority = null;
-            while ((currentPriority = FindNextPriority(currentPriority)) != null)
-            {
-                // LifecycleEvents with the same Priority are executed in parallel.
-                var lifecycleEvents = GetItems(currentPriority.Value);
-                var tasks = lifecycleEvents.Select(execute).ToArray();
-                await Task.WhenAll(tasks);
-            }
-        }
-
-        public IEnumerator ExecuteLifecycleEventsSequentially(Func<TLifecycleEvent, IEnumerator> execute)
-        {
-            int? currentPriority = null;
-            while ((currentPriority = FindNextPriority(currentPriority)) != null)
-            {
-                // LifecycleEvents with the same Priority are executed in parallel.
-                var lifecycleEvents = GetItems(currentPriority.Value);
-                var handles = lifecycleEvents.Select(x => CoroutineManager.Instance.Run(execute(x))).ToArray();
-                foreach (var handle in handles)
-                    while (!handle.IsTerminated)
-                        yield return null;
             }
         }
 

@@ -55,8 +55,9 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Sheet
                     registeredAtLoad = container.Sheets[loaded.sheetId];
                     eventLog.Add("OnLoad");
                     loaded.sheet.AddLifecycleEvent(new RecordingSheetLifecycleEvent(eventLog, "home"));
-                });
+                }).AsTask();
                 Assert.That(loadedSheets, Has.Count.EqualTo(1));
+                Assert.That(registration.IsCompleted, Is.False);
                 yield return TransitionWaiter.Wait(registration);
 
                 Assert.That(_scene.AssetLoader.SyncLoadCount("home"), Is.EqualTo(1));
@@ -87,11 +88,11 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Sheet
                 _scene.CreatePrefab("home");
                 var loadedSheets = new List<(string sheetId, TestSheet sheet)>();
 
-                var registration = container.Register<TestSheet>("home", onLoad: loadedSheets.Add);
+                var registration = container.Register<TestSheet>("home", onLoad: loadedSheets.Add).AsTask();
                 Assert.That(container.IsInTransition, Is.False);
                 Assert.That(container.Sheets, Is.Empty);
                 Assert.That(loadedSheets, Is.Empty);
-                Assert.That(registration.Task.IsCompleted, Is.False);
+                Assert.That(registration.IsCompleted, Is.False);
 
                 _scene.AssetLoader.CompleteAsyncLoad("home");
                 yield return TransitionWaiter.Wait(registration);
@@ -102,7 +103,6 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Sheet
                 var (sheetId, home) = loadedSheets[0];
                 Assert.That(Guid.TryParse(sheetId, out _), Is.True);
                 Assert.That(registration.Result, Is.EqualTo(sheetId));
-                Assert.That(registration.Task.Result, Is.EqualTo(sheetId));
                 Assert.That(container.Sheets[sheetId], Is.SameAs(home));
                 Assert.That(home.gameObject.activeInHierarchy, Is.False);
                 Assert.That(home.EventLog, Is.EqualTo(new[] { "sheet.Initialize" }));
@@ -117,16 +117,16 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Sheet
                 var loadedHome = new List<(string sheetId, RuntimeSheet sheet)>();
                 var loadedDetails = new List<(string sheetId, RuntimeSheet sheet)>();
 
-                var homeRegistration = container.Register("home", sheetId: "first", onLoad: loadedHome.Add);
-                var detailsRegistration = container.Register("details", sheetId: "second", onLoad: loadedDetails.Add);
+                var homeRegistration = container.Register("home", sheetId: "first", onLoad: loadedHome.Add).AsTask();
+                var detailsRegistration = container.Register("details", sheetId: "second", onLoad: loadedDetails.Add)
+                    .AsTask();
                 Assert.That(_scene.AssetLoader.AsyncLoadCount("home"), Is.EqualTo(1));
                 Assert.That(_scene.AssetLoader.AsyncLoadCount("details"), Is.EqualTo(1));
 
                 _scene.AssetLoader.CompleteAsyncLoad("details");
                 yield return TransitionWaiter.Wait(detailsRegistration);
 
-                Assert.That(homeRegistration.IsTerminated, Is.False);
-                Assert.That(homeRegistration.Task.IsCompleted, Is.False);
+                Assert.That(homeRegistration.IsCompleted, Is.False);
                 Assert.That(loadedHome, Is.Empty);
                 Assert.That(container.Sheets.Keys, Is.EquivalentTo(new[] { "second" }));
                 var details = container.Sheets["second"];
@@ -178,14 +178,13 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Sheet
                 };
 
                 var registration = container.Register("home", sheetId: "home", loadAsync: false,
-                    onLoad: loaded => loaded.sheet.AddLifecycleEvent(listener));
+                    onLoad: loaded => loaded.sheet.AddLifecycleEvent(listener)).AsTask();
                 yield return TransitionWaiter.WaitUntil(() => eventLog.Contains("home.Initialize"),
                     "Initialize to start");
                 yield return null;
                 Assert.That(container.IsInTransition, Is.False);
                 Assert.That(container.Sheets["home"].gameObject.activeInHierarchy, Is.False);
-                Assert.That(registration.IsTerminated, Is.False);
-                Assert.That(registration.Task.IsCompleted, Is.False);
+                Assert.That(registration.IsCompleted, Is.False);
 
                 initialize.SetResult(true);
                 yield return TransitionWaiter.Wait(registration);
@@ -198,16 +197,15 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Sheet
                 var container = CreateContainer();
                 _scene.CreatePrefab("home");
                 var loadedSheets = new List<(string sheetId, RuntimeSheet sheet)>();
-                var registration = container.Register("home", onLoad: loadedSheets.Add);
+                var registration = container.Register("home", onLoad: loadedSheets.Add).AsTask();
 
-                // In v1 Unity logs the nested LoadSheet exception without completing the outer Register.
+                // As in v1, the container logs the load exception without completing Register.
                 LogAssert.Expect(LogType.Exception, new Regex("InvalidOperationException: Load failed[.]"));
                 _scene.AssetLoader.FailAsyncLoad("home", new InvalidOperationException("Load failed."));
                 yield return null;
                 yield return null;
 
-                Assert.That(registration.Task.IsCompleted, Is.False);
-                Assert.That(registration.IsTerminated, Is.False);
+                Assert.That(registration.IsCompleted, Is.False);
                 Assert.That(container.IsInTransition, Is.False);
                 Assert.That(loadedSheets, Is.Empty);
                 Assert.That(container.Sheets, Is.Empty);
@@ -221,7 +219,7 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Sheet
                 var container = CreateContainer();
 
                 yield return TransitionWaiter.WaitForFailure<UnityEngine.Assertions.AssertionException>(
-                    () => container.Register(resourceKey: null));
+                    async () => await container.Register(resourceKey: null));
 
                 Assert.That(container.Sheets, Is.Empty);
                 Assert.That(container.IsInTransition, Is.False);
@@ -347,7 +345,7 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Sheet
                     enter.RectTransform.anchoredPosition = Vector2.right * 100f;
                 };
 
-                var transition = container.Show("details", playAnimation: true);
+                var transition = container.Show("details", playAnimation: true).AsTask();
                 yield return TransitionWaiter.WaitUntil(
                     () => exitProgress.Any(p => p > 0f && p < 1f) && enterProgress.Any(p => p > 0f && p < 1f),
                     "both animations to report playback progress");
@@ -376,8 +374,7 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Sheet
                 }));
                 Assert.That(container.ActiveSheetId, Is.EqualTo("home"));
                 Assert.That(container.IsInTransition, Is.True);
-                Assert.That(transition.IsTerminated, Is.False);
-                Assert.That(transition.Task.IsCompleted, Is.False);
+                Assert.That(transition.IsCompleted, Is.False);
 
                 secondAnimation.CompleteOnNextUpdate();
                 yield return TransitionWaiter.Wait(transition);
@@ -464,10 +461,18 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Sheet
                 });
                 details.AddLifecycleEvent(new RecordingSheetLifecycleEvent(eventLog, "details"));
 
-                var transition = container.Show("details", playAnimation: false);
-                (string activeId, bool inTransition, bool taskCompleted) stateOnTerminate = default;
-                transition.OnTerminate += () => stateOnTerminate =
-                    (container.ActiveSheetId, container.IsInTransition, transition.Task.IsCompleted);
+                var show = container.Show("details", playAnimation: false);
+                bool? showCompletedAtAfterShow = null;
+                container.AddCallbackReceiver(onAfterShow: _ => showCompletedAtAfterShow = show.IsCompleted);
+                (string activeId, bool inTransition) stateOnCompletion = default;
+                var transition = CaptureStateOnCompletionAsync().AsTask();
+
+                async Awaitable CaptureStateOnCompletionAsync()
+                {
+                    await show;
+                    stateOnCompletion = (container.ActiveSheetId, container.IsInTransition);
+                }
+
                 yield return TransitionWaiter.WaitUntil(() => eventLog.Contains("details.WillEnterCompleted"),
                     "WillEnter to finish while WillExit is pending");
                 yield return null;
@@ -478,8 +483,7 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Sheet
                 }));
                 Assert.That(container.ActiveSheet, Is.SameAs(home));
                 Assert.That(container.IsInTransition, Is.True);
-                Assert.That(transition.IsTerminated, Is.False);
-                Assert.That(transition.Task.IsCompleted, Is.False);
+                Assert.That(transition.IsCompleted, Is.False);
                 Assert.That(home.gameObject.activeInHierarchy, Is.True);
                 Assert.That(home.GetComponent<CanvasGroup>().alpha, Is.EqualTo(1f));
                 Assert.That(homeRect.anchorMin, Is.EqualTo(Vector2.zero));
@@ -502,7 +506,8 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Sheet
                 willExit.SetResult(true);
                 yield return TransitionWaiter.Wait(transition);
 
-                Assert.That(stateOnTerminate, Is.EqualTo(("details", false, false)));
+                Assert.That(showCompletedAtAfterShow, Is.False);
+                Assert.That(stateOnCompletion, Is.EqualTo(("details", false)));
                 Assert.That(container.ActiveSheetId, Is.EqualTo("details"));
                 Assert.That(container.ActiveSheet, Is.SameAs(details));
                 Assert.That(container.IsInTransition, Is.False);
@@ -543,7 +548,7 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Sheet
                 exit.SetupPerformed += () => eventLog.Add("Exit.Setup");
                 enter.SetupPerformed += () => eventLog.Add("Enter.Setup");
 
-                var transition = container.Show("details", playAnimation: true);
+                var transition = container.Show("details", playAnimation: true).AsTask();
                 yield return TransitionWaiter.WaitUntil(() => eventLog.Contains("details.WillEnter"),
                     "WillEnter to start");
                 yield return null;
@@ -555,7 +560,7 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Sheet
                 Assert.That(enter.SetupCalled, Is.False);
                 Assert.That(container.ActiveSheet, Is.SameAs(home));
                 Assert.That(container.IsInTransition, Is.True);
-                Assert.That(transition.IsTerminated, Is.False);
+                Assert.That(transition.IsCompleted, Is.False);
 
                 willEnter.SetResult(true);
                 yield return TransitionWaiter.Wait(transition);
@@ -596,7 +601,7 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Sheet
                     WillEnterCompletion = secondCompletion.Task
                 }, priority: -1);
 
-                var transition = container.Show("details", playAnimation: false);
+                var transition = container.Show("details", playAnimation: false).AsTask();
                 yield return TransitionWaiter.WaitUntil(
                     () => eventLog.Contains("first.WillEnter") && eventLog.Contains("second.WillEnter"),
                     "both listeners with the lower priority to start");
@@ -611,7 +616,7 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Sheet
                 }));
                 Assert.That(container.ActiveSheetId, Is.EqualTo("home"));
                 Assert.That(container.IsInTransition, Is.True);
-                Assert.That(transition.IsTerminated, Is.False);
+                Assert.That(transition.IsCompleted, Is.False);
 
                 eventLog.Clear();
                 firstCompletion.SetResult(true);
@@ -729,11 +734,7 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Sheet
             private static TaskCompletionSource<bool> HoldWillEnter(RuntimeSheet sheet)
             {
                 var willEnter = new TaskCompletionSource<bool>();
-#if USN_USE_ASYNC_METHODS
-                sheet.AddLifecycleEvent(onWillEnter: () => willEnter.Task);
-#else
-                sheet.AddLifecycleEvent(onWillEnter: () => new WaitUntil(() => willEnter.Task.IsCompleted));
-#endif
+                sheet.AddLifecycleEvent(onWillEnter: async () => await willEnter.Task);
                 return willEnter;
             }
         }
@@ -745,12 +746,12 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Sheet
             {
                 var container = CreateContainer();
                 _scene.CreatePrefab("profile");
-                var first = container.Register("profile", loadAsync: false);
+                var first = container.Register("profile", loadAsync: false).AsTask();
                 yield return TransitionWaiter.Wait(first);
-                var second = container.Register("profile", loadAsync: false);
+                var second = container.Register("profile", loadAsync: false).AsTask();
                 yield return TransitionWaiter.Wait(second);
-                var firstId = (string)first.Result;
-                var secondId = (string)second.Result;
+                var firstId = first.Result;
+                var secondId = second.Result;
                 Assert.That(secondId, Is.Not.EqualTo(firstId));
                 yield return TransitionWaiter.Wait(container.Show(firstId, playAnimation: false));
                 var outgoing = container.Sheets[firstId];
@@ -815,15 +816,14 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Sheet
                 yield return RegisterSheets(container, "home");
                 yield return TransitionWaiter.Wait(container.Show("home", playAnimation: false));
 
-                // ShowRoutine runs as a nested iterator when the caller supplies a resource key.
+                // ShowAsync runs as a nested operation when the caller supplies a resource key.
                 LogAssert.Expect(LogType.Exception,
                     new Regex("Cannot transition because the sheet is already active[.]"));
-                var transition = container.ShowByResourceKey("home", playAnimation: false);
+                var transition = container.ShowByResourceKey("home", playAnimation: false).AsTask();
                 yield return null;
                 yield return null;
 
-                Assert.That(transition.IsTerminated, Is.False);
-                Assert.That(transition.Task.IsCompleted, Is.False);
+                Assert.That(transition.IsCompleted, Is.False);
                 Assert.That(container.IsInTransition, Is.False);
                 Assert.That(container.ActiveSheetId, Is.EqualTo("home"));
                 Assert.That(container.ActiveSheet.gameObject.activeInHierarchy, Is.True);
@@ -851,7 +851,7 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Sheet
                     WillExitCompletion = willExit.Task
                 });
 
-                var transition = container.Hide(playAnimation);
+                var transition = container.Hide(playAnimation).AsTask();
                 yield return TransitionWaiter.WaitUntil(() => eventLog.Contains("home.WillExit"), "WillExit to start");
                 yield return null;
 
@@ -861,7 +861,7 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Sheet
                 Assert.That(home.GetComponent<CanvasGroup>().alpha, Is.EqualTo(1f));
                 Assert.That(home.TransitionAnimationType, Is.EqualTo(SheetTransitionAnimationType.Exit));
                 Assert.That(exit.SetupCalled, Is.False);
-                Assert.That(transition.IsTerminated, Is.False);
+                Assert.That(transition.IsCompleted, Is.False);
 
                 willExit.SetResult(true);
                 yield return TransitionWaiter.Wait(transition);
@@ -984,15 +984,13 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Sheet
                 var eventLog = new List<string>();
                 home.AddLifecycleEvent(new RecordingSheetLifecycleEvent(eventLog, "home"));
                 details.AddLifecycleEvent(new RecordingSheetLifecycleEvent(eventLog, "details"));
-#if USN_USE_ASYNC_METHODS
                 var cleanup = new TaskCompletionSource<bool>();
                 var releasesAtCleanup = -1;
-                details.AddLifecycleEvent(onCleanup: () =>
+                details.AddLifecycleEvent(onCleanup: async () =>
                 {
                     releasesAtCleanup = _scene.AssetLoader.ReleasedKeys.Count;
-                    return cleanup.Task;
+                    await cleanup.Task;
                 });
-#endif
                 var settings = UnityScreenNavigatorSettings.Instance;
                 var previousCallCleanup = settings.CallCleanupWhenDestroy;
                 try
@@ -1000,13 +998,8 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Sheet
                     settings.CallCleanupWhenDestroy = true;
                     container.UnregisterAll();
 
-#if USN_USE_ASYNC_METHODS
                     Assert.That(eventLog, Is.EquivalentTo(new[] { "home.Cleanup", "details.Cleanup" }));
                     Assert.That(releasesAtCleanup, Is.Zero);
-#else
-                    // In v1 BeforeReleaseAndForget never advances the cleanup iterator.
-                    Assert.That(eventLog, Is.Empty);
-#endif
                     Assert.That(_scene.AssetLoader.ReleasedKeys, Is.EquivalentTo(new[] { "home", "details" }));
                     Assert.That(home != null && details != null, Is.True);
                     yield return TransitionWaiter.WaitUntil(() => homeObject == null && detailsObject == null,
@@ -1020,9 +1013,7 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Sheet
                 finally
                 {
                     settings.CallCleanupWhenDestroy = previousCallCleanup;
-#if USN_USE_ASYNC_METHODS
                     cleanup.SetResult(true);
-#endif
                     // OnDestroy calls UnregisterAll again and would access the destroyed GameObjects.
                     ((IDictionary<string, RuntimeSheet>)container.Sheets).Clear();
                 }
@@ -1061,12 +1052,8 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Sheet
                     settings.CallCleanupWhenDestroy = previousCallCleanup;
                 }
 
-#if USN_USE_ASYNC_METHODS
                 var expectedEvents = callCleanup ? new[] { "home.Cleanup", "sheet.Cleanup" } : Array.Empty<string>();
                 Assert.That(eventLog, Is.EquivalentTo(expectedEvents));
-#else
-                Assert.That(eventLog, Is.Empty);
-#endif
                 Assert.That(home == null && details == null, Is.True);
                 Assert.That(_scene.AssetLoader.ReleasedKeys, Is.EquivalentTo(new[] { "home", "details" }));
             }

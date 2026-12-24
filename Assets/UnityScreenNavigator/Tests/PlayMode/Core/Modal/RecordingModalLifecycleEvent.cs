@@ -1,12 +1,7 @@
 using System.Collections.Generic;
 using System.Threading.Tasks;
-using UnityScreenNavigator.Runtime.Core.Modal;
-#if USN_USE_ASYNC_METHODS
-using LifecycleOperation = System.Threading.Tasks.Task;
-#else
 using UnityEngine;
-using LifecycleOperation = System.Collections.IEnumerator;
-#endif
+using UnityScreenNavigator.Runtime.Core.Modal;
 
 namespace UnityScreenNavigator.Tests.PlayMode.Core.Modal
 {
@@ -28,30 +23,21 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Modal
         public Task WillPopExitCompletion { get; set; } = Task.CompletedTask;
         public Task CleanupCompletion { get; set; } = Task.CompletedTask;
 
-        public LifecycleOperation Initialize() => RecordAsync(nameof(Initialize), InitializeCompletion);
-        public LifecycleOperation WillPushEnter() => RecordAsync(nameof(WillPushEnter), WillPushEnterCompletion);
-        public LifecycleOperation WillPushExit() => RecordAsync(nameof(WillPushExit), WillPushExitCompletion);
-        public LifecycleOperation WillPopEnter() => RecordAsync(nameof(WillPopEnter), WillPopEnterCompletion);
-        public LifecycleOperation WillPopExit() => RecordAsync(nameof(WillPopExit), WillPopExitCompletion);
-        public LifecycleOperation Cleanup() => RecordAsync(nameof(Cleanup), CleanupCompletion);
+        public Awaitable Initialize() => RecordAsync(nameof(Initialize), InitializeCompletion);
+        public Awaitable WillPushEnter() => RecordAsync(nameof(WillPushEnter), WillPushEnterCompletion);
+        public Awaitable WillPushExit() => RecordAsync(nameof(WillPushExit), WillPushExitCompletion);
+        public Awaitable WillPopEnter() => RecordAsync(nameof(WillPopEnter), WillPopEnterCompletion);
+        public Awaitable WillPopExit() => RecordAsync(nameof(WillPopExit), WillPopExitCompletion);
+        public Awaitable Cleanup() => RecordAsync(nameof(Cleanup), CleanupCompletion);
         public void DidPushEnter() => Record(nameof(DidPushEnter));
         public void DidPushExit() => Record(nameof(DidPushExit));
         public void DidPopEnter() => Record(nameof(DidPopEnter));
         public void DidPopExit() => Record(nameof(DidPopExit));
 
-#if USN_USE_ASYNC_METHODS
-        private async LifecycleOperation RecordAsync(string eventName, Task completion)
-#else
-        private LifecycleOperation RecordAsync(string eventName, Task completion)
-#endif
+        private async Awaitable RecordAsync(string eventName, Task completion)
         {
             Record(eventName);
-#if USN_USE_ASYNC_METHODS
             await completion;
-#else
-            if (!completion.IsCompleted)
-                yield return new WaitUntil(() => completion.IsCompleted);
-#endif
             if (eventName == nameof(WillPushEnter))
                 Record("WillPushEnterCompleted");
         }

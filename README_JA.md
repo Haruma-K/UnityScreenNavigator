@@ -43,7 +43,6 @@ UnityのuGUIで画面遷移、画面遷移アニメーション、遷移履歴�
     - [ページのライフサイクルイベント](#%E3%83%9A%E3%83%BC%E3%82%B8%E3%81%AE%E3%83%A9%E3%82%A4%E3%83%95%E3%82%B5%E3%82%A4%E3%82%AF%E3%83%AB%E3%82%A4%E3%83%99%E3%83%B3%E3%83%88)
     - [モーダルのライフサイクルイベント](#%E3%83%A2%E3%83%BC%E3%83%80%E3%83%AB%E3%81%AE%E3%83%A9%E3%82%A4%E3%83%95%E3%82%B5%E3%82%A4%E3%82%AF%E3%83%AB%E3%82%A4%E3%83%99%E3%83%B3%E3%83%88)
     - [シートのライフサイクルイベント](#%E3%82%B7%E3%83%BC%E3%83%88%E3%81%AE%E3%83%A9%E3%82%A4%E3%83%95%E3%82%B5%E3%82%A4%E3%82%AF%E3%83%AB%E3%82%A4%E3%83%99%E3%83%B3%E3%83%88)
-    - [コルーチンの代わりに非同期メソッドを使う](#%E3%82%B3%E3%83%AB%E3%83%BC%E3%83%81%E3%83%B3%E3%81%AE%E4%BB%A3%E3%82%8F%E3%82%8A%E3%81%AB%E9%9D%9E%E5%90%8C%E6%9C%9F%E3%83%A1%E3%82%BD%E3%83%83%E3%83%89%E3%82%92%E4%BD%BF%E3%81%86)
 - [画面リソースのロード](#%E7%94%BB%E9%9D%A2%E3%83%AA%E3%82%BD%E3%83%BC%E3%82%B9%E3%81%AE%E3%83%AD%E3%83%BC%E3%83%89)
     - [画面リソースの読み込み方法を変更する](#%E7%94%BB%E9%9D%A2%E3%83%AA%E3%82%BD%E3%83%BC%E3%82%B9%E3%81%AE%E8%AA%AD%E3%81%BF%E8%BE%BC%E3%81%BF%E6%96%B9%E6%B3%95%E3%82%92%E5%A4%89%E6%9B%B4%E3%81%99%E3%82%8B)
     - [Addressableアセットシステムを使って読み込む](#addressable%E3%82%A2%E3%82%BB%E3%83%83%E3%83%88%E3%82%B7%E3%82%B9%E3%83%86%E3%83%A0%E3%82%92%E4%BD%BF%E3%81%A3%E3%81%A6%E8%AA%AD%E3%81%BF%E8%BE%BC%E3%82%80)
@@ -169,13 +168,8 @@ Unity Screen Navigatorは、画面を「ページ」「モーダル」「シー�
 ```cs
 PageContainer pageContainer;
 
-// 「ExamplePage」に遷移する
-var handle = pageContainer.Push("ExamplePage", true);
-
-// 遷移の終了を待機する
-yield return handle;
-//await handle.Task; // awaitでも待機できます
-//handle.OnTerminate += () => { }; // コールバックも使えます
+// 「ExamplePage」に遷移し、遷移の終了を待機する
+await pageContainer.Push("ExamplePage", true);
 ```
 
 また、アクティブなページを破棄して前のページを表示するには、`PageContainer.Pop()`を使います。
@@ -183,11 +177,8 @@ yield return handle;
 ```cs
 PageContainer pageContainer;
 
-// アクティブなページから戻る
-var handle = pageContainer.Pop(true);
-
-// 遷移の終了を待機する
-yield return handle;
+// アクティブなページから戻り、遷移の終了を待機する
+await pageContainer.Pop(true);
 ```
 
 戻る際にあるページをスキップしたい場合には、オプション引数を使うことで [履歴へのスタッキングを無効に](#ページを履歴にスタッキングしない) できます。
@@ -213,13 +204,8 @@ yield return handle;
 ```cs
 ModalContainer modalContainer;
 
-// 「ExampleModal」に遷移する
-var handle = modalContainer.Push("ExampleModal", true);
-
-// 遷移の終了を待機する
-yield return handle;
-//await handle.Task; // awaitでも待機できます
-//handle.OnTerminate += () => { }; // コールバックも使えます
+// 「ExampleModal」に遷移し、遷移の終了を待機する
+await modalContainer.Push("ExampleModal", true);
 ```
 
 また、アクティブなモーダルを破棄して前のモーダルを表示するには、`ModalContainer.Pop()`を使います。
@@ -227,11 +213,8 @@ yield return handle;
 ```cs
 ModalContainer modalContainer;
 
-// アクティブなモーダルから戻る
-var handle = modalContainer.Pop(true);
-
-// 遷移の終了を待機する
-yield return handle;
+// アクティブなモーダルから戻り、遷移の終了を待機する
+await modalContainer.Pop(true);
 ```
 
 なお、 [モーダルの背景は自由に変更する](#モーダルの背景を変更する) ことができます。
@@ -253,12 +236,10 @@ yield return handle;
 SheetContainer sheetContainer;
 
 // 「ExampleSheet」をインスタンス化する
-var registerHandle = sheetContainer.Register("ExampleSheet");
-yield return registerHandle;
+await sheetContainer.Register("ExampleSheet");
 
 // 「ExampleSheet」を表示する
-var showHandle = sheetContainer.Show("ExampleSheet", false);
-yield return showHandle;
+await sheetContainer.Show("ExampleSheet", false);
 ```
 
 なお、`Register()`メソッドにより同じリソースキーのシートを複数インスタンス化する場合には、  
@@ -269,16 +250,10 @@ yield return showHandle;
 SheetContainer sheetContainer;
 
 // 「ExampleSheet」をインスタンス化してシートIDを得る
-var sheetId = 0;
-var registerHandle = sheetContainer.Register("ExampleSheet", x =>
-{
-    sheetId = x.sheetId;
-});
-yield return registerHandle;
+var sheetId = await sheetContainer.Register("ExampleSheet");
 
 // シートIDを使ってシートを表示する
-var showHandle = sheetContainer.Show(sheetId, false);
-yield return showHandle;
+await sheetContainer.Show(sheetId, false);
 ```
 
 また、アクティブなシートを切り替えるのではなく非表示にするには、`SheetContainer.Hide()`を使います。
@@ -286,35 +261,20 @@ yield return showHandle;
 ```cs
 SheetContainer sheetContainer;
 
-// アクティブなシートを非表示にする
-var handle = sheetContainer.Hide(true);
-
-// 遷移の終了を待機する
-yield return handle;
+// アクティブなシートを非表示にし、遷移の終了を待機する
+await sheetContainer.Hide(true);
 ```
 
 #### 遷移処理を待機する方法
-画面遷移のための各メソッドは、戻り値として`AsyncProcessHandle`を返します。  
-このオブジェクトを使用すると、遷移処理が終了するまで待機することができます。
-
-また待機方法としては、コルーチン、非同期メソッド、コールバックに対応しています。  
-コルーチン内で待機するには以下のように`yield return`を使用します。
+画面遷移のための各メソッドはUnityの`Awaitable`を返すので、以下のようにawaitで遷移処理の終了を待機できます。
 
 ```cs
-yield return pageContainer.Push("ExamplePage", true);
+await pageContainer.Push("ExamplePage", true);
 ```
 
-非同期メソッド内で待機するには以下のように`AsyncProcessHandle.Task`に対してawaitを使います。
+なお、同じ`Awaitable`のインスタンスは一度しかawaitできません。
 
-```cs
-await pageContainer.Push("ExamplePage", true).Task;
-```
-
-コールバックを使う場合には`AsyncProcessHandle.OnTerminate`を使います。
-
-```cs
-pageContainer.Push("ExamplePage", true).OnTerminate += () => { };
-```
+また、`SheetContainer.Register()`は`Awaitable<string>`を返すため、コルーチンで`yield return`しても登録の完了を待ちません。必ずawaitで待機してください。
 
 #### コンテナを取得する方法
 各コンテナ（`PageContainer`/`ModalContainer`/`SheetContainer`）には、インスタンスを取得するための静的メソッドが用意されています。
@@ -502,29 +462,29 @@ Timelineを使って画面遷移アニメーションを作成することもで
 そのページのライフサイクルに紐づく処理を記述することができます。
 
 ```cs
-using System.Collections;
+using UnityEngine;
 using UnityScreenNavigator.Runtime.Core.Page;
 
 public class SomePage : Page
 {
     // このページがロードされた直後に呼ばれる
-    public override IEnumerator Initialize() { yield break; }
+    public override async Awaitable Initialize() { await base.Initialize(); }
     // このページがリリースされる直前に呼ばれる
-    public override IEnumerator Cleanup() { yield break; }
+    public override async Awaitable Cleanup() { await base.Cleanup(); }
     // Push遷移によりこのページが表示される直前に呼ばれる
-    public override IEnumerator WillPushEnter() { yield break; }
+    public override async Awaitable WillPushEnter() { await base.WillPushEnter(); }
     // Push遷移によりこのページが表示された直後に呼ばれる
     public override void DidPushEnter() { }
     // Push遷移によりこのページが非表示になる直前に呼ばれる
-    public override IEnumerator WillPushExit() { yield break; }
+    public override async Awaitable WillPushExit() { await base.WillPushExit(); }
     // Push遷移によりこのページが非表示になった直後に呼ばれる
     public override void DidPushExit() { }
     // Pop遷移によりこのページが表示される直前に呼ばれる
-    public override IEnumerator WillPopEnter() { yield break; }
+    public override async Awaitable WillPopEnter() { await base.WillPopEnter(); }
     // Pop遷移によりこのページが表示された直後に呼ばれる
     public override void DidPopEnter() { }
     // Pop遷移によりこのページが非表示になる直前に呼ばれる
-    public override IEnumerator WillPopExit() { yield break; }
+    public override async Awaitable WillPopExit() { await base.WillPopExit(); }
     // Pop遷移によりこのページが非表示になった直後に呼ばれる
     public override void DidPopExit() { }
 }
@@ -542,10 +502,10 @@ Page page;
 page.AddLifecycleEvent(lifecycleEventImpl, -1);
 
 // 以下のように一部のライフサイクルイベントだけを登録することもできる
-IEnumerator OnWillPushEnter()
+async Awaitable OnWillPushEnter()
 {
     // 何かしらの処理
-    yield break;
+    await Awaitable.WaitForSecondsAsync(0.1f);
 }
 page.AddLifecycleEvent(onWillPushEnter: OnWillPushEnter);
 ```
@@ -574,29 +534,29 @@ public interface IPageContainerCallbackReceiver
 そのモーダルのライフサイクルに紐づく処理を記述することができます。
 
 ```cs
-using System.Collections;
+using UnityEngine;
 using UnityScreenNavigator.Runtime.Core.Modal;
 
 public class SomeModal : Modal
 {
     // このモーダルがロードされた直後に呼ばれる
-    public override IEnumerator Initialize() { yield break; }
+    public override async Awaitable Initialize() { await base.Initialize(); }
     // このモーダルがリリースされる直前に呼ばれる
-    public override IEnumerator Cleanup() { yield break; }
+    public override async Awaitable Cleanup() { await base.Cleanup(); }
     // Push遷移によりこのモーダルが表示される直前に呼ばれる
-    public override IEnumerator WillPushEnter() { yield break; }
+    public override async Awaitable WillPushEnter() { await base.WillPushEnter(); }
     // Push遷移によりこのモーダルが表示された直後に呼ばれる
     public override void DidPushEnter() { }
     // Push遷移によりこのモーダルが非表示になる直前に呼ばれる
-    public override IEnumerator WillPushExit() { yield break; }
+    public override async Awaitable WillPushExit() { await base.WillPushExit(); }
     // Push遷移によりこのモーダルが非表示になった直後に呼ばれる
     public override void DidPushExit() { }
     // Pop遷移によりこのモーダルが表示される直前に呼ばれる
-    public override IEnumerator WillPopEnter() { yield break; }
+    public override async Awaitable WillPopEnter() { await base.WillPopEnter(); }
     // Pop遷移によりこのモーダルが表示された直後に呼ばれる
     public override void DidPopEnter() { }
     // Pop遷移によりこのモーダルが非表示になる直前に呼ばれる
-    public override IEnumerator WillPopExit() { yield break; }
+    public override async Awaitable WillPopExit() { await base.WillPopExit(); }
     // Pop遷移によりこのモーダルが非表示になった直後に呼ばれる
     public override void DidPopExit() { }
 }
@@ -614,10 +574,10 @@ Modal modal;
 modal.AddLifecycleEvent(lifecycleEventImpl, -1);
 
 // 以下のように一部のライフサイクルイベントだけを登録することもできる
-IEnumerator OnWillPushEnter()
+async Awaitable OnWillPushEnter()
 {
     // 何かしらの処理
-    yield break;
+    await Awaitable.WaitForSecondsAsync(0.1f);
 }
 modal.AddLifecycleEvent(onWillPushEnter: OnWillPushEnter);
 ```
@@ -646,21 +606,21 @@ public interface IModalContainerCallbackReceiver
 そのシートのライフサイクルに紐づく処理を記述することができます。
 
 ```cs
-using System.Collections;
+using UnityEngine;
 using UnityScreenNavigator.Runtime.Core.Sheet;
 
 public class SomeSheet : Sheet
 {
     // このシートがロードされた直後に呼ばれる
-    public override IEnumerator Initialize() { yield break; }
+    public override async Awaitable Initialize() { await base.Initialize(); }
     // このシートがリリースされる直前に呼ばれる
-    public override IEnumerator Cleanup() { yield break; }
+    public override async Awaitable Cleanup() { await base.Cleanup(); }
     // このシートが表示される直前に呼ばれる
-    public override IEnumerator WillEnter() { yield break; }
+    public override async Awaitable WillEnter() { await base.WillEnter(); }
     // このシートが表示された直後に呼ばれる
     public override void DidEnter() { }
     // このシートが非表示になる直前に呼ばれる
-    public override IEnumerator WillExit() { yield break; }
+    public override async Awaitable WillExit() { await base.WillExit(); }
     // このシートが非表示になった直後に呼ばれる
     public override void DidExit() { }
 }
@@ -678,10 +638,10 @@ Sheet sheet;
 sheet.AddLifecycleEvent(lifecycleEventImpl, -1);
 
 // 以下のように一部のライフサイクルイベントだけを登録することもできる
-IEnumerator OnWillEnter()
+async Awaitable OnWillEnter()
 {
     // 何かしらの処理
-    yield break;
+    await Awaitable.WaitForSecondsAsync(0.1f);
 }
 modal.AddLifecycleEvent(onWillEnter: OnWillEnter);
 ```
@@ -704,30 +664,6 @@ public interface ISheetContainerCallbackReceiver
 
 なお`ISheetContainerCallbackReceiver`を`MonoBehaviour`に実装してコンテナのGameObjectにアタッチしておけば、  
 `SheetContainer.AddCallbackReceiver()`を呼ばなくても初期化時に`SheetContainer`に登録されます。
-
-#### コルーチンの代わりに非同期メソッドを使う
-以下のように、コルーチンの代わりに非同期メソッドを使用してライフサイクルイベントを定義することもできます。
-
-```cs
-using System.Threading.Tasks;
-using UnityScreenNavigator.Runtime.Core.Page;
-
-public class SomePage : Page
-{
-    // 非同期メソッドを使ってライフサイクルイベントを定義する
-    public override async Task Initialize()
-    {
-        await Task.Delay(100);
-    }
-}
-```
-
-非同期メソッドを使うには、以下の手順で`Scripting Define Symbols`を追加します。
-
-* Player Settings > Other Settingsを開く
-* Scripting Define Symbolsに`USN_USE_ASYNC_METHODS`を追加
-
-`Scripting Define Symbols`は全てのプラットフォームに対して設定する必要がある点に注意してください。
 
 ## 画面リソースのロード
 
@@ -773,11 +709,8 @@ Addressableアセットシステム用の`IAssetLoader`の実装は標準で用�
 ```cs
 PageContainer container;
 
-// 同期ロード
-var handle = container.Push("FooPage", true, loadAsync: false);
-
-// 遷移アニメーションの終了を待つ
-yield return handle;
+// 同期ロードし、遷移アニメーションの終了を待つ
+await container.Push("FooPage", true, loadAsync: false);
 ```
 
 さらに`onLoad`コールバックを併用すると、遷移メソッドのコールと同じフレームで初期化処理を行えます。
@@ -785,15 +718,12 @@ yield return handle;
 ```cs
 PageContainer container;
 
-// 同期ロード & ロード後のコールバック
-var handle = container.Push("FooPage", true, loadAsync: false, onLoad: x =>
+// 同期ロードしてロード後のコールバックを受け取り、遷移アニメーションの終了を待つ
+await container.Push("FooPage", true, loadAsync: false, onLoad: x =>
 {
     // ページの初期化処理（Pushと同フレームに呼ばれる）
     x.page.Setup();
 });
-
-// 遷移アニメーションの終了を待つ
-yield return handle;
 ```
 
 なお、`AddressableAssetLoader`を使う場合、同期ロードを行うにはAddressables 1.17.4以上が必要です。  
@@ -810,11 +740,8 @@ yield return handle;
 const string pageName = "FooPage";
 PageContainer container;
 
-// FooPageをプリロードする
-var preloadHandle = container.Preload(pageName);
-
-// プリロードの完了を待つ
-yield return preloadHandle;
+// FooPageをプリロードし、完了を待つ
+await container.Preload(pageName);
 
 // FooPageがプリロードされているのでスムーズに遷移できる
 container.Push(pageName, true);
@@ -881,13 +808,13 @@ modalContainer.Push("fooModal", true, modalId: "MyModalID");
 PageContainer container;
 
 // FooPageを履歴に積まずに遷移する
-yield return container.Push("FooPage", true, stack: false);
+await container.Push("FooPage", true, stack: false);
 
 // BarPageに遷移し、FooPageは破棄される
-yield return container.Push("BarPage", true);
+await container.Push("BarPage", true);
 
 // PopするとFooPageには戻らず、さらにその前のページに戻る
-yield return container.Pop(true);
+await container.Pop(true);
 ```
 
 具体的な使用例としては [DemoのTopPage](https://github.com/Haruma-K/UnityScreenNavigator/blob/master/Assets/Demo/Scripts/TopPage.cs) を参考にしてください。  

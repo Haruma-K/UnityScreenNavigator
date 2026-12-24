@@ -44,6 +44,47 @@ namespace UnityScreenNavigator
             }
         }
 
+        // A failed nested coroutine used to log its exception and leave its parent waiting forever.
+        internal static async Awaitable LogExceptionsAndStayPending(this Awaitable operation)
+        {
+            try
+            {
+                await operation;
+            }
+            catch (Exception exception)
+            {
+                Debug.LogException(exception);
+                await new AwaitableCompletionSource().Awaitable;
+            }
+        }
+
+        // Unity drops the exception of an Awaitable that nobody awaits, so log it before passing it to the caller.
+        internal static async Awaitable LogExceptionsAndRethrow(this Awaitable operation)
+        {
+            try
+            {
+                await operation;
+            }
+            catch (Exception exception)
+            {
+                Debug.LogException(exception);
+                throw;
+            }
+        }
+
+        internal static async Awaitable<T> LogExceptionsAndRethrow<T>(this Awaitable<T> operation)
+        {
+            try
+            {
+                return await operation;
+            }
+            catch (Exception exception)
+            {
+                Debug.LogException(exception);
+                throw;
+            }
+        }
+
         // Both Forget overloads consume their input. The callback may run inline or on the completion thread.
         internal static void Forget(this Awaitable awaitable, Action<Exception>? onException = null)
         {

@@ -3,14 +3,12 @@ using System.Collections;
 using System.Collections.Generic;
 using UnityEngine;
 using UnityScreenNavigator.Runtime.Foundation.Animation;
-using UnityScreenNavigator.Runtime.Foundation.Coroutine;
 using Object = UnityEngine.Object;
 
 namespace UnityScreenNavigator.Tests.PlayMode.Core.Shared
 {
     internal sealed class ScreenContainerTestScene
     {
-        private readonly CoroutineManager _existingCoroutineManager = Object.FindFirstObjectByType<CoroutineManager>();
         private readonly UpdateDispatcher _existingUpdateDispatcher = Object.FindFirstObjectByType<UpdateDispatcher>();
         private readonly List<GameObject> _prefabs = new();
 
@@ -42,7 +40,6 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Shared
         public IEnumerator Destroy()
         {
             DestroyTestService(_existingUpdateDispatcher);
-            DestroyTestService(_existingCoroutineManager);
             Object.Destroy(Canvas.gameObject);
 
             foreach (var prefab in _prefabs)

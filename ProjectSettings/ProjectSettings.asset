@@ -695,10 +695,7 @@ PlayerSettings:
   webGLThreadsSupport: 0
   webGLDecompressionFallback: 0
   webGLPowerPreference: 2
-  scriptingDefineSymbols:
-    Android: USN_USE_ASYNC_METHODS
-    Standalone: USN_USE_ASYNC_METHODS
-    iPhone: USN_USE_ASYNC_METHODS
+  scriptingDefineSymbols: {}
   additionalCompilerArguments: {}
   platformArchitecture: {}
   scriptingBackend: {}

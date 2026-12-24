@@ -1,10 +1,10 @@
-using System.Threading.Tasks;
 using Cysharp.Threading.Tasks;
 using Demo.Core.Scripts.Presentation.Shared;
 using Demo.Core.Scripts.UseCase.Setting;
 using Demo.Core.Scripts.View.Setting;
 using Demo.Subsystem.Misc;
 using R3;
+using UnityEngine;
 
 namespace Demo.Core.Scripts.Presentation.Setting
 {
@@ -19,7 +19,7 @@ namespace Demo.Core.Scripts.Presentation.Setting
             _useCase = useCase;
         }
 
-        protected override async Task ViewDidLoad(SettingsModal view, SettingsViewState viewState)
+        protected override async Awaitable ViewDidLoad(SettingsModal view, SettingsViewState viewState)
         {
             // Update models.
             await _useCase.FetchSoundSettingsAsync();
@@ -77,12 +77,12 @@ namespace Demo.Core.Scripts.Presentation.Setting
             viewState.SoundSettings.IsSeEnabled.Value = !isMuted;
         }
 
-        protected override async Task ViewWillPopExit(SettingsModal view, SettingsViewState viewState)
+        protected override async Awaitable ViewWillPopExit(SettingsModal view, SettingsViewState viewState)
         {
             await ViewWillExit(view, viewState);
         }
 
-        protected override async Task ViewWillPushExit(SettingsModal view, SettingsViewState viewState)
+        protected override async Awaitable ViewWillPushExit(SettingsModal view, SettingsViewState viewState)
         {
             await ViewWillExit(view, viewState);
         }
