@@ -1,4 +1,4 @@
-namespace UnityScreenNavigator.Runtime.Foundation.AssetLoader
+namespace UnityScreenNavigator
 {
     public enum AssetLoadStatus
     {

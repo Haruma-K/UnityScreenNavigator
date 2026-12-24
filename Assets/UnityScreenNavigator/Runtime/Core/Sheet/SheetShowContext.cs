@@ -1,6 +1,6 @@
 using System.Collections.Generic;
 
-namespace UnityScreenNavigator.Runtime.Core.Sheet
+namespace UnityScreenNavigator
 {
     internal readonly struct SheetShowContext
     {

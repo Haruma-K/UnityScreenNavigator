@@ -1,7 +1,7 @@
 ﻿using System;
 using UnityEngine;
 
-namespace UnityScreenNavigator.Runtime.Core.Modal
+namespace UnityScreenNavigator
 {
     public static class ModalExtensions
     {

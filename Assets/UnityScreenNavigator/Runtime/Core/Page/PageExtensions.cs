@@ -1,7 +1,7 @@
 ﻿using System;
 using UnityEngine;
 
-namespace UnityScreenNavigator.Runtime.Core.Page
+namespace UnityScreenNavigator
 {
     public static class PageExtensions
     {

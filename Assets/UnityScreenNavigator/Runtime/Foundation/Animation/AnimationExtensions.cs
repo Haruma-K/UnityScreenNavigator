@@ -1,7 +1,7 @@
 ﻿using System;
 using UnityEngine;
 
-namespace UnityScreenNavigator.Runtime.Foundation.Animation
+namespace UnityScreenNavigator
 {
     internal static class AnimationExtensions
     {

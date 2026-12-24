@@ -1,6 +1,6 @@
 using System.Collections.Generic;
 
-namespace UnityScreenNavigator.Runtime.Core.Page
+namespace UnityScreenNavigator
 {
     internal readonly struct PagePopContext
     {

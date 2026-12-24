@@ -1,4 +1,4 @@
-namespace UnityScreenNavigator.Runtime.Core.Modal
+namespace UnityScreenNavigator
 {
     public enum ModalBackdropStrategy
     {

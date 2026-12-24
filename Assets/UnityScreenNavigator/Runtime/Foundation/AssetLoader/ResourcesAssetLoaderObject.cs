@@ -1,6 +1,6 @@
 using UnityEngine;
 
-namespace UnityScreenNavigator.Runtime.Foundation.AssetLoader
+namespace UnityScreenNavigator
 {
     [CreateAssetMenu(fileName = "ResourcesAssetLoader", menuName = "Resource Loader/Resources Asset Loader")]
     public sealed class ResourcesAssetLoaderObject : AssetLoaderObject, IAssetLoader

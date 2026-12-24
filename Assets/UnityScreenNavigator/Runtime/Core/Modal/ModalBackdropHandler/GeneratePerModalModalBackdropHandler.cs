@@ -1,6 +1,6 @@
 using UnityEngine;
 
-namespace UnityScreenNavigator.Runtime.Core.Modal
+namespace UnityScreenNavigator
 {
     /// <summary>
     ///     Implementation of <see cref="IModalBackdropHandler" /> that generates a backdrop for each modal

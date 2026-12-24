@@ -1,7 +1,6 @@
 using System.Collections.Generic;
 using UnityEngine;
-using UnityScreenNavigator.Runtime.Core.Sheet;
-using RuntimeSheet = UnityScreenNavigator.Runtime.Core.Sheet.Sheet;
+using RuntimeSheet = UnityScreenNavigator.Sheet;
 
 namespace UnityScreenNavigator.Tests.PlayMode.Core.Sheet
 {

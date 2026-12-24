@@ -1,6 +1,6 @@
 ﻿using UnityEngine;
 
-namespace UnityScreenNavigator.Runtime.Core.Shared
+namespace UnityScreenNavigator
 {
     /// <summary>
     ///     Base class for transition animation with MonoBehaviour.

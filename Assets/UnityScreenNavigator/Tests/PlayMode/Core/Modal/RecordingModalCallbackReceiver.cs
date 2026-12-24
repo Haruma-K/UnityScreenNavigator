@@ -1,8 +1,7 @@
 using System.Collections.Generic;
 using System.Linq;
 using UnityEngine;
-using UnityScreenNavigator.Runtime.Core.Modal;
-using RuntimeModal = UnityScreenNavigator.Runtime.Core.Modal.Modal;
+using RuntimeModal = UnityScreenNavigator.Modal;
 
 namespace UnityScreenNavigator.Tests.PlayMode.Core.Modal
 {

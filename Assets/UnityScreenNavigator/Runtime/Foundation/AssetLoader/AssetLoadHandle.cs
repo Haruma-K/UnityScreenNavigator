@@ -3,7 +3,7 @@ using System.Threading.Tasks;
 using UnityEngine;
 using Object = UnityEngine.Object;
 
-namespace UnityScreenNavigator.Runtime.Foundation.AssetLoader
+namespace UnityScreenNavigator
 {
     public abstract class AssetLoadHandle
     {

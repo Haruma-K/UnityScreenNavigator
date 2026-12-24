@@ -11,7 +11,6 @@ using R3;
 using UnityEngine;
 using UnityEngine.UI;
 using UnityScreenNavigator;
-using UnityScreenNavigator.Runtime.Core.Sheet;
 
 namespace Demo.Core.Scripts.View.UnitTypeInformation
 {

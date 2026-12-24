@@ -1,6 +1,6 @@
-namespace UnityScreenNavigator.Runtime.Core.Sheet
+namespace UnityScreenNavigator
 {
-    public sealed class SheetRegisterContext
+    internal sealed class SheetRegisterContext
     {
         public string SheetId { get; }
         public Sheet Sheet { get; private set; }

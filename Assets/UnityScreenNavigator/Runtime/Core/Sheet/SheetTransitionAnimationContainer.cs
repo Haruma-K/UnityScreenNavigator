@@ -3,11 +3,9 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Text.RegularExpressions;
 using UnityEngine;
-using UnityScreenNavigator.Runtime.Core.Shared;
-using UnityScreenNavigator.Runtime.Foundation;
 using Object = UnityEngine.Object;
 
-namespace UnityScreenNavigator.Runtime.Core.Sheet
+namespace UnityScreenNavigator
 {
     [Serializable]
     public class SheetTransitionAnimationContainer

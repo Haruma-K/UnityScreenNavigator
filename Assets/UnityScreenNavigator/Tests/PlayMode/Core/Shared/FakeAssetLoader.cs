@@ -3,7 +3,6 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
 using UnityEngine;
-using UnityScreenNavigator.Runtime.Foundation.AssetLoader;
 using Object = UnityEngine.Object;
 
 namespace UnityScreenNavigator.Tests.PlayMode.Core.Shared

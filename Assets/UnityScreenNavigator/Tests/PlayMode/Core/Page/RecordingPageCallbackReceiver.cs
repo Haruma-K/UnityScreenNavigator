@@ -1,8 +1,7 @@
 using System.Collections.Generic;
 using System.Linq;
 using UnityEngine;
-using UnityScreenNavigator.Runtime.Core.Page;
-using RuntimePage = UnityScreenNavigator.Runtime.Core.Page.Page;
+using RuntimePage = UnityScreenNavigator.Page;
 
 namespace UnityScreenNavigator.Tests.PlayMode.Core.Page
 {

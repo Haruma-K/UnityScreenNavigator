@@ -2,7 +2,6 @@ using System;
 using System.Collections;
 using System.Collections.Generic;
 using UnityEngine;
-using UnityScreenNavigator.Runtime.Foundation.Animation;
 using Object = UnityEngine.Object;
 
 namespace UnityScreenNavigator.Tests.PlayMode.Core.Shared

@@ -1,4 +1,4 @@
-namespace UnityScreenNavigator.Runtime.Core.Sheet
+namespace UnityScreenNavigator
 {
     public interface ISheetContainerCallbackReceiver
     {

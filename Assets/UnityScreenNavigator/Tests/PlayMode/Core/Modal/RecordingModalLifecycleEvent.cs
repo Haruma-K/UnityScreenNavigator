@@ -1,7 +1,6 @@
 using System.Collections.Generic;
 using System.Threading.Tasks;
 using UnityEngine;
-using UnityScreenNavigator.Runtime.Core.Modal;
 
 namespace UnityScreenNavigator.Tests.PlayMode.Core.Modal
 {

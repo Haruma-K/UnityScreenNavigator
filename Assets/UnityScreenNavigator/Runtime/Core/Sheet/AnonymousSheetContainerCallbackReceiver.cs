@@ -1,6 +1,6 @@
 using System;
 
-namespace UnityScreenNavigator.Runtime.Core.Sheet
+namespace UnityScreenNavigator
 {
     public sealed class AnonymousSheetContainerCallbackReceiver : ISheetContainerCallbackReceiver
     {

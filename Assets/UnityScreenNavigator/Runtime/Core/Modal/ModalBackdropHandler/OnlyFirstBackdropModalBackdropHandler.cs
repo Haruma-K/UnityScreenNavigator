@@ -1,7 +1,7 @@
 using UnityEngine;
 using Object = UnityEngine.Object;
 
-namespace UnityScreenNavigator.Runtime.Core.Modal
+namespace UnityScreenNavigator
 {
     /// <summary>
     ///     Implementation of <see cref="IModalBackdropHandler" /> that generates a backdrop only for the first modal

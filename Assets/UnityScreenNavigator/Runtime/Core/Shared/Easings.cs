@@ -2,7 +2,7 @@
 
 using UnityEngine;
 
-namespace UnityScreenNavigator.Runtime.Core.Shared
+namespace UnityScreenNavigator
 {
     /// <summary>
     ///     Easing Functions enumeration

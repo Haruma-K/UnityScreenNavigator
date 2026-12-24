@@ -1,4 +1,4 @@
-﻿namespace UnityScreenNavigator.Runtime.Foundation.Animation
+﻿namespace UnityScreenNavigator
 {
     internal interface IUpdatable
     {

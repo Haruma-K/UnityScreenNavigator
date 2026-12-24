@@ -1,6 +1,6 @@
 using System;
 
-namespace UnityScreenNavigator.Runtime.Core.Modal
+namespace UnityScreenNavigator
 {
     public sealed class AnonymousModalContainerCallbackReceiver : IModalContainerCallbackReceiver
     {

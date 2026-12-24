@@ -1,5 +1,4 @@
 using System;
-using UnityScreenNavigator.Runtime.Core.Shared;
 
 namespace UnityScreenNavigator.Tests.PlayMode.Core.Shared
 {

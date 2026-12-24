@@ -22,8 +22,6 @@ using Demo.Subsystem.PresentationFramework.UnityScreenNavigatorExtensions;
 using R3;
 using UnityEngine;
 using UnityScreenNavigator;
-using UnityScreenNavigator.Runtime.Core.Modal;
-using UnityScreenNavigator.Runtime.Core.Page;
 
 namespace Demo.Core.Scripts.Composition
 {

@@ -1,6 +1,6 @@
 using UnityEngine;
 
-namespace UnityScreenNavigator.Runtime.Foundation.AssetLoader
+namespace UnityScreenNavigator
 {
     public abstract class AssetLoaderObject : ScriptableObject, IAssetLoader
     {

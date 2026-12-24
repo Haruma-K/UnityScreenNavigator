@@ -5,8 +5,6 @@ using NUnit.Framework;
 using UnityEngine;
 using UnityEngine.TestTools;
 using UnityEngine.UI;
-using UnityScreenNavigator.Runtime.Core.Modal;
-using UnityScreenNavigator.Runtime.Core.Shared;
 using UnityScreenNavigator.Tests.PlayMode.Core.Shared;
 
 namespace UnityScreenNavigator.Tests.PlayMode.Core.Modal
