@@ -1,4 +1,5 @@
 using UnityEngine;
+using UnityScreenNavigator;
 using UnityScreenNavigator.Runtime.Core.Page;
 
 namespace Demo.Subsystem.PresentationFramework.UnityScreenNavigatorExtensions
@@ -64,12 +65,12 @@ namespace Demo.Subsystem.PresentationFramework.UnityScreenNavigatorExtensions
 
         protected virtual Awaitable ViewDidLoad(TPage view)
         {
-            return CompletedAwaitable.Create();
+            return AwaitableUtility.Completed();
         }
 
         protected virtual Awaitable ViewWillPushEnter(TPage view)
         {
-            return CompletedAwaitable.Create();
+            return AwaitableUtility.Completed();
         }
 
         protected virtual void ViewDidPushEnter(TPage view)
@@ -78,7 +79,7 @@ namespace Demo.Subsystem.PresentationFramework.UnityScreenNavigatorExtensions
 
         protected virtual Awaitable ViewWillPushExit(TPage view)
         {
-            return CompletedAwaitable.Create();
+            return AwaitableUtility.Completed();
         }
 
         protected virtual void ViewDidPushExit(TPage view)
@@ -87,7 +88,7 @@ namespace Demo.Subsystem.PresentationFramework.UnityScreenNavigatorExtensions
 
         protected virtual Awaitable ViewWillPopEnter(TPage view)
         {
-            return CompletedAwaitable.Create();
+            return AwaitableUtility.Completed();
         }
 
         protected virtual void ViewDidPopEnter(TPage view)
@@ -96,7 +97,7 @@ namespace Demo.Subsystem.PresentationFramework.UnityScreenNavigatorExtensions
 
         protected virtual Awaitable ViewWillPopExit(TPage view)
         {
-            return CompletedAwaitable.Create();
+            return AwaitableUtility.Completed();
         }
 
         protected virtual void ViewDidPopExit(TPage view)
@@ -105,7 +106,7 @@ namespace Demo.Subsystem.PresentationFramework.UnityScreenNavigatorExtensions
 
         protected virtual Awaitable ViewWillDestroy(TPage view)
         {
-            return CompletedAwaitable.Create();
+            return AwaitableUtility.Completed();
         }
 
         protected override void Initialize(TPage view)

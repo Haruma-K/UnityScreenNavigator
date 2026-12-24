@@ -12,22 +12,6 @@ namespace UnityScreenNavigator.Tests.EditMode.Foundation.Awaitable
 {
     public sealed class AwaitableExtensionsTest
     {
-        public sealed class Completed
-        {
-            [Test]
-            public async Task 複数回呼ぶ_完了済みの別インスタンスを毎回返す()
-            {
-                var firstAwaitable = AwaitableExtensions.Completed();
-                var secondAwaitable = AwaitableExtensions.Completed();
-
-                Assert.That(firstAwaitable, Is.Not.SameAs(secondAwaitable));
-                Assert.That(firstAwaitable.IsCompleted, Is.True);
-                Assert.That(secondAwaitable.IsCompleted, Is.True);
-                await firstAwaitable;
-                await secondAwaitable;
-            }
-        }
-
         public sealed class WhenAll
         {
             [Test]

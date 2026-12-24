@@ -10,14 +10,6 @@ namespace UnityScreenNavigator
 {
     internal static class AwaitableExtensions
     {
-        // An Awaitable can be awaited only once, so every call returns a new instance.
-        internal static Awaitable Completed()
-        {
-            var completionSource = new AwaitableCompletionSource();
-            completionSource.SetResult();
-            return completionSource.Awaitable;
-        }
-
         // Each input must be a distinct, unconsumed Awaitable. The returned Awaitable is single-use too.
         internal static Awaitable WhenAll(params Awaitable[] awaitables)
         {

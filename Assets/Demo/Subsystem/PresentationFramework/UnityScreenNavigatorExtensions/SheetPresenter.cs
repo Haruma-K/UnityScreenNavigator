@@ -1,4 +1,5 @@
 using UnityEngine;
+using UnityScreenNavigator;
 using UnityScreenNavigator.Runtime.Core.Sheet;
 
 namespace Demo.Subsystem.PresentationFramework.UnityScreenNavigatorExtensions
@@ -45,12 +46,12 @@ namespace Demo.Subsystem.PresentationFramework.UnityScreenNavigatorExtensions
 
         protected virtual Awaitable ViewDidLoad(TSheet view)
         {
-            return CompletedAwaitable.Create();
+            return AwaitableUtility.Completed();
         }
 
         protected virtual Awaitable ViewWillEnter(TSheet view)
         {
-            return CompletedAwaitable.Create();
+            return AwaitableUtility.Completed();
         }
 
         protected virtual void ViewDidEnter(TSheet view)
@@ -59,7 +60,7 @@ namespace Demo.Subsystem.PresentationFramework.UnityScreenNavigatorExtensions
 
         protected virtual Awaitable ViewWillExit(TSheet view)
         {
-            return CompletedAwaitable.Create();
+            return AwaitableUtility.Completed();
         }
 
         protected virtual void ViewDidExit(TSheet view)
@@ -68,7 +69,7 @@ namespace Demo.Subsystem.PresentationFramework.UnityScreenNavigatorExtensions
 
         protected virtual Awaitable ViewWillDestroy(TSheet view)
         {
-            return CompletedAwaitable.Create();
+            return AwaitableUtility.Completed();
         }
 
         protected override void Initialize(TSheet view)

@@ -10,6 +10,7 @@ using TMPro;
 using R3;
 using UnityEngine;
 using UnityEngine.UI;
+using UnityScreenNavigator;
 using UnityScreenNavigator.Runtime.Core.Sheet;
 
 namespace Demo.Core.Scripts.View.UnitTypeInformation
@@ -60,7 +61,7 @@ namespace Demo.Core.Scripts.View.UnitTypeInformation
                     Awaitable WillEnter()
                     {
                         viewState.TabIndex.Value = x.Index;
-                        return CompletedAwaitable.Create();
+                        return AwaitableUtility.Completed();
                     }
 
                     var unitImageSheet = (UnitPortraitSheet)x.Sheet;

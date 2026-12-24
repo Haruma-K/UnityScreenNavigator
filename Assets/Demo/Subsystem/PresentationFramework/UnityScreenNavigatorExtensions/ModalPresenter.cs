@@ -1,4 +1,5 @@
 using UnityEngine;
+using UnityScreenNavigator;
 using UnityScreenNavigator.Runtime.Core.Modal;
 
 namespace Demo.Subsystem.PresentationFramework.UnityScreenNavigatorExtensions
@@ -64,13 +65,13 @@ namespace Demo.Subsystem.PresentationFramework.UnityScreenNavigatorExtensions
 
         protected virtual Awaitable ViewDidLoad(TModal view)
         {
-            return CompletedAwaitable.Create();
+            return AwaitableUtility.Completed();
         }
 
 
         protected virtual Awaitable ViewWillPushEnter(TModal view)
         {
-            return CompletedAwaitable.Create();
+            return AwaitableUtility.Completed();
         }
 
         protected virtual void ViewDidPushEnter(TModal view)
@@ -79,7 +80,7 @@ namespace Demo.Subsystem.PresentationFramework.UnityScreenNavigatorExtensions
 
         protected virtual Awaitable ViewWillPushExit(TModal view)
         {
-            return CompletedAwaitable.Create();
+            return AwaitableUtility.Completed();
         }
 
         protected virtual void ViewDidPushExit(TModal view)
@@ -88,7 +89,7 @@ namespace Demo.Subsystem.PresentationFramework.UnityScreenNavigatorExtensions
 
         protected virtual Awaitable ViewWillPopEnter(TModal view)
         {
-            return CompletedAwaitable.Create();
+            return AwaitableUtility.Completed();
         }
 
         protected virtual void ViewDidPopEnter(TModal view)
@@ -97,7 +98,7 @@ namespace Demo.Subsystem.PresentationFramework.UnityScreenNavigatorExtensions
 
         protected virtual Awaitable ViewWillPopExit(TModal view)
         {
-            return CompletedAwaitable.Create();
+            return AwaitableUtility.Completed();
         }
 
         protected virtual void ViewDidPopExit(TModal view)
@@ -106,7 +107,7 @@ namespace Demo.Subsystem.PresentationFramework.UnityScreenNavigatorExtensions
 
         protected virtual Awaitable ViewWillDestroy(TModal view)
         {
-            return CompletedAwaitable.Create();
+            return AwaitableUtility.Completed();
         }
 
         protected override void Initialize(TModal view)

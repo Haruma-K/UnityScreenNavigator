@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using Demo.Subsystem.Misc;
 using Demo.Subsystem.PresentationFramework.UnityScreenNavigatorExtensions;
 using UnityEngine;
+using UnityScreenNavigator;
 
 namespace Demo.Subsystem.PresentationFramework
 {
@@ -72,12 +73,12 @@ namespace Demo.Subsystem.PresentationFramework
 
         protected virtual Awaitable ViewDidLoad(TSheet view, TRootViewState viewState)
         {
-            return CompletedAwaitable.Create();
+            return AwaitableUtility.Completed();
         }
 
         protected virtual Awaitable ViewWillEnter(TSheet view, TRootViewState viewState)
         {
-            return CompletedAwaitable.Create();
+            return AwaitableUtility.Completed();
         }
 
         protected virtual void ViewDidEnter(TSheet view, TRootViewState viewState)
@@ -86,7 +87,7 @@ namespace Demo.Subsystem.PresentationFramework
 
         protected virtual Awaitable ViewWillExit(TSheet view, TRootViewState viewState)
         {
-            return CompletedAwaitable.Create();
+            return AwaitableUtility.Completed();
         }
 
         protected virtual void ViewDidExit(TSheet view, TRootViewState viewState)
@@ -95,7 +96,7 @@ namespace Demo.Subsystem.PresentationFramework
 
         protected virtual Awaitable ViewWillDestroy(TSheet view, TRootViewState viewState)
         {
-            return CompletedAwaitable.Create();
+            return AwaitableUtility.Completed();
         }
 
         protected sealed override void Dispose(TSheet view)

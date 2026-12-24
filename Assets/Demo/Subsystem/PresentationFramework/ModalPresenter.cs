@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using Demo.Subsystem.Misc;
 using Demo.Subsystem.PresentationFramework.UnityScreenNavigatorExtensions;
 using UnityEngine;
+using UnityScreenNavigator;
 
 namespace Demo.Subsystem.PresentationFramework
 {
@@ -96,12 +97,12 @@ namespace Demo.Subsystem.PresentationFramework
 
         protected virtual Awaitable ViewDidLoad(TModal view, TRootViewState viewState)
         {
-            return CompletedAwaitable.Create();
+            return AwaitableUtility.Completed();
         }
 
         protected virtual Awaitable ViewWillPushEnter(TModal view, TRootViewState viewState)
         {
-            return CompletedAwaitable.Create();
+            return AwaitableUtility.Completed();
         }
 
         protected virtual void ViewDidPushEnter(TModal view, TRootViewState viewState)
@@ -110,7 +111,7 @@ namespace Demo.Subsystem.PresentationFramework
 
         protected virtual Awaitable ViewWillPushExit(TModal view, TRootViewState viewState)
         {
-            return CompletedAwaitable.Create();
+            return AwaitableUtility.Completed();
         }
 
         protected virtual void ViewDidPushExit(TModal view, TRootViewState viewState)
@@ -119,7 +120,7 @@ namespace Demo.Subsystem.PresentationFramework
 
         protected virtual Awaitable ViewWillPopEnter(TModal view, TRootViewState viewState)
         {
-            return CompletedAwaitable.Create();
+            return AwaitableUtility.Completed();
         }
 
         protected virtual void ViewDidPopEnter(TModal view, TRootViewState viewState)
@@ -128,7 +129,7 @@ namespace Demo.Subsystem.PresentationFramework
 
         protected virtual Awaitable ViewWillPopExit(TModal view, TRootViewState viewState)
         {
-            return CompletedAwaitable.Create();
+            return AwaitableUtility.Completed();
         }
 
         protected virtual void ViewDidPopExit(TModal view, TRootViewState viewState)
@@ -137,7 +138,7 @@ namespace Demo.Subsystem.PresentationFramework
 
         protected virtual Awaitable ViewWillDestroy(TModal view, TRootViewState viewState)
         {
-            return CompletedAwaitable.Create();
+            return AwaitableUtility.Completed();
         }
 
         protected sealed override void Dispose(TModal view)

@@ -67,12 +67,12 @@ namespace UnityScreenNavigator.Runtime.Core.Sheet
 
         public virtual Awaitable Initialize()
         {
-            return AwaitableExtensions.Completed();
+            return AwaitableUtility.Completed();
         }
 
         public virtual Awaitable WillEnter()
         {
-            return AwaitableExtensions.Completed();
+            return AwaitableUtility.Completed();
         }
 
         public virtual void DidEnter()
@@ -81,7 +81,7 @@ namespace UnityScreenNavigator.Runtime.Core.Sheet
 
         public virtual Awaitable WillExit()
         {
-            return AwaitableExtensions.Completed();
+            return AwaitableUtility.Completed();
         }
 
         public virtual void DidExit()
@@ -90,7 +90,7 @@ namespace UnityScreenNavigator.Runtime.Core.Sheet
 
         public virtual Awaitable Cleanup()
         {
-            return AwaitableExtensions.Completed();
+            return AwaitableUtility.Completed();
         }
 
         public void AddLifecycleEvent(ISheetLifecycleEvent lifecycleEvent, int priority = 0)

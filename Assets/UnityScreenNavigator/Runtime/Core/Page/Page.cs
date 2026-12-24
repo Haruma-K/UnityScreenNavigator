@@ -75,12 +75,12 @@ namespace UnityScreenNavigator.Runtime.Core.Page
 
         public virtual Awaitable Initialize()
         {
-            return AwaitableExtensions.Completed();
+            return AwaitableUtility.Completed();
         }
 
         public virtual Awaitable WillPushEnter()
         {
-            return AwaitableExtensions.Completed();
+            return AwaitableUtility.Completed();
         }
 
         public virtual void DidPushEnter()
@@ -89,7 +89,7 @@ namespace UnityScreenNavigator.Runtime.Core.Page
 
         public virtual Awaitable WillPushExit()
         {
-            return AwaitableExtensions.Completed();
+            return AwaitableUtility.Completed();
         }
 
         public virtual void DidPushExit()
@@ -98,7 +98,7 @@ namespace UnityScreenNavigator.Runtime.Core.Page
 
         public virtual Awaitable WillPopEnter()
         {
-            return AwaitableExtensions.Completed();
+            return AwaitableUtility.Completed();
         }
 
         public virtual void DidPopEnter()
@@ -107,7 +107,7 @@ namespace UnityScreenNavigator.Runtime.Core.Page
 
         public virtual Awaitable WillPopExit()
         {
-            return AwaitableExtensions.Completed();
+            return AwaitableUtility.Completed();
         }
 
         public virtual void DidPopExit()
@@ -116,7 +116,7 @@ namespace UnityScreenNavigator.Runtime.Core.Page
 
         public virtual Awaitable Cleanup()
         {
-            return AwaitableExtensions.Completed();
+            return AwaitableUtility.Completed();
         }
 
         public void AddLifecycleEvent(IPageLifecycleEvent lifecycleEvent, int priority = 0)

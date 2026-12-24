@@ -18,10 +18,10 @@ using Demo.Core.Scripts.View.Top;
 using Demo.Core.Scripts.View.UnitPortraitViewer;
 using Demo.Core.Scripts.View.UnitShop;
 using Demo.Core.Scripts.View.UnitTypeInformation;
-using Demo.Subsystem.PresentationFramework;
 using Demo.Subsystem.PresentationFramework.UnityScreenNavigatorExtensions;
 using R3;
 using UnityEngine;
+using UnityScreenNavigator;
 using UnityScreenNavigator.Runtime.Core.Modal;
 using UnityScreenNavigator.Runtime.Core.Page;
 
@@ -102,7 +102,7 @@ namespace Demo.Core.Scripts.Composition
                     Awaitable WillPopExit()
                     {
                         MainPageContainer.ReleasePreloaded(ResourceKey.Prefabs.UnitShopPage);
-                        return CompletedAwaitable.Create();
+                        return AwaitableUtility.Completed();
                     }
 
                     page.AddLifecycleEvent(onWillPushEnter: WillPushEnter, onWillPopExit: WillPopExit);
