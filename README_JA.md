@@ -48,6 +48,16 @@ UnityのuGUIで画面遷移、画面遷移アニメーション、遷移履歴�
     - [Addressableアセットシステムを使って読み込む](#addressable%E3%82%A2%E3%82%BB%E3%83%83%E3%83%88%E3%82%B7%E3%82%B9%E3%83%86%E3%83%A0%E3%82%92%E4%BD%BF%E3%81%A3%E3%81%A6%E8%AA%AD%E3%81%BF%E8%BE%BC%E3%82%80)
     - [同期的にロードする](#%E5%90%8C%E6%9C%9F%E7%9A%84%E3%81%AB%E3%83%AD%E3%83%BC%E3%83%89%E3%81%99%E3%82%8B)
     - [プリロードする](#%E3%83%97%E3%83%AA%E3%83%AD%E3%83%BC%E3%83%89%E3%81%99%E3%82%8B)
+- [エラー処理](#%E3%82%A8%E3%83%A9%E3%83%BC%E5%87%A6%E7%90%86)
+    - [遷移中に発生した例外を受け取る](#%E9%81%B7%E7%A7%BB%E4%B8%AD%E3%81%AB%E7%99%BA%E7%94%9F%E3%81%97%E3%81%9F%E4%BE%8B%E5%A4%96%E3%82%92%E5%8F%97%E3%81%91%E5%8F%96%E3%82%8B)
+    - [遷移を開始できない場合の例外](#%E9%81%B7%E7%A7%BB%E3%82%92%E9%96%8B%E5%A7%8B%E3%81%A7%E3%81%8D%E3%81%AA%E3%81%84%E5%A0%B4%E5%90%88%E3%81%AE%E4%BE%8B%E5%A4%96)
+    - [画面の表示に失敗した場合](#%E7%94%BB%E9%9D%A2%E3%81%AE%E8%A1%A8%E7%A4%BA%E3%81%AB%E5%A4%B1%E6%95%97%E3%81%97%E3%81%9F%E5%A0%B4%E5%90%88)
+    - [画面を閉じる処理に失敗した場合](#%E7%94%BB%E9%9D%A2%E3%82%92%E9%96%89%E3%81%98%E3%82%8B%E5%87%A6%E7%90%86%E3%81%AB%E5%A4%B1%E6%95%97%E3%81%97%E3%81%9F%E5%A0%B4%E5%90%88)
+    - [遷移中にコンテナが破棄された場合](#%E9%81%B7%E7%A7%BB%E4%B8%AD%E3%81%AB%E3%82%B3%E3%83%B3%E3%83%86%E3%83%8A%E3%81%8C%E7%A0%B4%E6%A3%84%E3%81%95%E3%82%8C%E3%81%9F%E5%A0%B4%E5%90%88)
+    - [プリロードに失敗した場合](#%E3%83%97%E3%83%AA%E3%83%AD%E3%83%BC%E3%83%89%E3%81%AB%E5%A4%B1%E6%95%97%E3%81%97%E3%81%9F%E5%A0%B4%E5%90%88)
+    - [Cleanupやリソースの解放に失敗した場合](#cleanup%E3%82%84%E3%83%AA%E3%82%BD%E3%83%BC%E3%82%B9%E3%81%AE%E8%A7%A3%E6%94%BE%E3%81%AB%E5%A4%B1%E6%95%97%E3%81%97%E3%81%9F%E5%A0%B4%E5%90%88)
+    - [複数の例外が発生した場合](#%E8%A4%87%E6%95%B0%E3%81%AE%E4%BE%8B%E5%A4%96%E3%81%8C%E7%99%BA%E7%94%9F%E3%81%97%E3%81%9F%E5%A0%B4%E5%90%88)
+    - [ライフサイクルイベントを実装する際の注意点](#%E3%83%A9%E3%82%A4%E3%83%95%E3%82%B5%E3%82%A4%E3%82%AF%E3%83%AB%E3%82%A4%E3%83%99%E3%83%B3%E3%83%88%E3%82%92%E5%AE%9F%E8%A3%85%E3%81%99%E3%82%8B%E9%9A%9B%E3%81%AE%E6%B3%A8%E6%84%8F%E7%82%B9)
 - [その他の機能](#%E3%81%9D%E3%81%AE%E4%BB%96%E3%81%AE%E6%A9%9F%E8%83%BD)
     - [まとめて戻る](#%E3%81%BE%E3%81%A8%E3%82%81%E3%81%A6%E6%88%BB%E3%82%8B)
     - [ページを履歴にスタッキングしない](#%E3%83%9A%E3%83%BC%E3%82%B8%E3%82%92%E5%B1%A5%E6%AD%B4%E3%81%AB%E3%82%B9%E3%82%BF%E3%83%83%E3%82%AD%E3%83%B3%E3%82%B0%E3%81%97%E3%81%AA%E3%81%84)
@@ -752,6 +762,125 @@ container.ReleasePreloaded(pageName);
 
 具体的な使用例としては [DemoのHomePage](https://github.com/Haruma-K/UnityScreenNavigator/blob/master/Assets/Demo/Scripts/HomePage.cs) を参考にしてください。  
 `Home`ページの初期化時に`Shop`ページも同時に読み込み、破棄も同時に行っています。
+
+## エラー処理
+
+#### 遷移中に発生した例外を受け取る
+画面のロードやライフサイクルイベント、遷移アニメーションで発生した例外は、遷移メソッドが返す`Awaitable`をawaitすると受け取れます。
+
+```cs
+const string pageId = "ExamplePageId";
+PageContainer pageContainer;
+
+try
+{
+    await pageContainer.Push("ExamplePage", true, pageId: pageId);
+}
+catch (OperationCanceledException) when (pageContainer == null)
+{
+    // 遷移中にコンテナが破棄された
+}
+catch (Exception)
+{
+    // 例外が発生しても、ページの表示までは完了していることがある
+    var isPushed = pageContainer.Pages.ContainsKey(pageId);
+}
+```
+
+遷移、`Register()`、`Preload()`の例外は、呼び出し元に返される前に`Debug.LogException()`でログにも出力されます。  
+awaitしない場合、呼び出し元では例外を受け取れませんが、ログで確認できます。  
+ただし、コンテナの破棄による`OperationCanceledException`はログに出力されません。
+
+#### 遷移を開始できない場合の例外
+引数やコンテナの状態に問題がある場合は、遷移や登録を開始する前に失敗します。画面やコンテナの状態は変わりません。
+
+| メソッド | 条件 | 例外 |
+|-|-|-|
+| `Push()` / `Register()` | リソースキーがnull | `ArgumentNullException` |
+| `Push()` / `Register()` | 指定したIDがすでに使われている（登録中のシートを含む） | `ArgumentException` |
+| `Pop()` | 戻る画面数が1未満、または履歴にある画面数より多い | `ArgumentOutOfRangeException` |
+| `Pop()` | 指定した戻り先のIDが履歴にない | `Exception` |
+| `Pop()` | 指定した戻り先のIDが現在の画面のもの | `ArgumentOutOfRangeException` |
+| `Show()` / `ShowByResourceKey()` | シートIDやリソースキーがnull | `ArgumentNullException` |
+| `Show()` / `ShowByResourceKey()` | シートが登録されていない | `KeyNotFoundException` |
+| `Show()` / `ShowByResourceKey()` | シートがすでにアクティブ | `InvalidOperationException` |
+| `Hide()` | アクティブなシートがない | `InvalidOperationException` |
+| `Push()` / `Pop()` / `Show()` / `ShowByResourceKey()` / `Hide()` | コンテナが遷移中 | `InvalidOperationException` |
+| `Push()` / `Show()` / `ShowByResourceKey()` / `Hide()` | コンテナがすでに破棄されている | `InvalidOperationException` |
+
+これらの例外もawaitしたときに受け取れます。  
+ただし、`Pop()`に指定した戻り先のIDが履歴にない場合の`Exception`だけは、`Pop()`を呼び出した時点で投げられ、ログには出力されません。
+
+#### 画面の表示に失敗した場合
+`PageContainer.Push()`、`ModalContainer.Push()`、`SheetContainer.Show()`、`SheetContainer.ShowByResourceKey()`は、失敗したタイミングによって結果が変わります。
+
+| 失敗したタイミング | 結果 |
+|-|-|
+| 遷移アニメーションの開始前（ロード、`onLoad`、`Initialize`、コンテナの`BeforePush` / `BeforeShow`、画面の`Will～`） | 遷移前の状態に戻る |
+| 遷移アニメーションの開始以降（遷移アニメーション、画面の`Did～`、コンテナの`AfterPush` / `AfterShow`） | 遷移を最後まで進め、新しい画面が表示された状態になる |
+
+どちらの場合も、コンテナは次の遷移を開始できる状態になり、例外が呼び出し元に返されます。  
+この区分は、`playAnimation`にfalseを指定した場合も同じです。
+
+`Push()`が遷移前の状態に戻る場合、ロードした画面は破棄され、リソースも解放されます。  
+`Initialize`の開始後に失敗した場合は、破棄の前に`Cleanup`が呼ばれます。ロードや`onLoad`で失敗した場合、`Cleanup`は呼ばれません。  
+`Show()`が遷移前の状態に戻る場合、表示しようとしたシートは登録されたまま残ります。
+
+`SheetContainer.Register()`は遷移ではないため、コンテナの遷移中でも呼び出せます。  
+ロード、`onLoad`、`Initialize`のいずれかで失敗すると、登録を取り消してシートを破棄し、リソースを解放します。`Cleanup`が呼ばれる条件は`Push()`と同じです。  
+また、登録中に`UnregisterAll()`を呼ぶと、`Register()`は`OperationCanceledException`で失敗します。
+
+#### 画面を閉じる処理に失敗した場合
+`PageContainer.Pop()`、`ModalContainer.Pop()`、`SheetContainer.Hide()`は、どのタイミングで失敗しても最後まで進み、画面が閉じた状態になります。  
+その後、コンテナは次の遷移を開始できる状態になり、例外が呼び出し元に返されます。
+
+`Pop()`で閉じた画面は、失敗した場合も破棄され、リソースが解放されます。`Hide()`で非表示にしたシートは登録されたまま残ります。
+
+`WillPopExit`や`WillExit`で例外を投げても、`Pop()`や`Hide()`は中止できません。  
+保存に失敗したら画面を閉じないといった制御をしたい場合は、`Pop()`や`Hide()`を呼ぶ前に保存してください。
+
+#### 遷移中にコンテナが破棄された場合
+遷移中や`Register()`の実行中にコンテナが破棄されると、実行中のロードやライフサイクルイベントなどが終わった時点で`OperationCanceledException`が返されます。  
+それまでに別の例外が発生していた場合は、`InnerException`から取得できます。この例外もログには出力されないため、必要に応じて呼び出し元で出力してください。
+
+破棄されたコンテナの遷移によって他のコンテナのインタラクションが無効になっていた場合は、有効に戻ります。他にも遷移中のコンテナがある場合は、その遷移が終わったときに戻ります。
+
+#### プリロードに失敗した場合
+`Preload()`でロードに失敗すると、リソースは自動で解放されます。`ReleasePreloaded()`を呼ばずに、同じリソースキーでもう一度プリロードできます。
+
+* リソースキーがnullの場合は`ArgumentNullException`、すでにプリロードしている場合（ロード中を含む）は`InvalidOperationException`になります。先にプリロードしたリソースはそのまま残ります。
+* ロード中に`ReleasePreloaded()`を呼ぶか、コンテナが破棄されると、`Preload()`は`OperationCanceledException`で失敗します。
+* コンテナを破棄すると、残っているプリロード済みのリソースも自動で解放されます。
+* プリロードに失敗した後やコンテナの破棄後など、対象のリソースがない状態で`ReleasePreloaded()`を呼ぶと、その時点で`InvalidOperationException`が投げられます。プリロードされているか分からない場合は、`IsPreloadRequested()`で確認してください。
+
+#### Cleanupやリソースの解放に失敗した場合
+画面を破棄するときの`Cleanup`やリソースの解放で発生した例外は、呼び出し元に返されず、`Debug.LogException()`でログに出力されます。  
+例外が発生しても、残りの`Cleanup`、画面の破棄、リソースの解放は最後まで行われます。
+
+`Cleanup`の待ち方は、画面が破棄される理由によって異なります。
+
+* `Pop()`や遷移の失敗などで破棄される場合、`Cleanup`はバックグラウンドで実行され、終わってから画面が破棄されます。遷移メソッドは`Cleanup`の終了を待ちません。
+* コンテナの破棄や`UnregisterAll()`で破棄される場合、`Cleanup`の終了を待たずに画面が破棄されます。このとき`Cleanup`が投げた`OperationCanceledException`はログに出力されません。また、`UnityScreenNavigatorSettings`の`Call Cleanup When Destroy`をfalseにすると、`Cleanup`は呼ばれません。
+
+#### 複数の例外が発生した場合
+一回の遷移や登録で複数の例外が発生した場合は、次のように返されます。
+
+* 例外が一つだけの場合は、その例外がそのまま返されます。
+* 複数の場合は、一つの`AggregateException`にまとめられます。遷移の場合は入れ子にならないように平坦化されるので、`InnerExceptions`からすべての例外を取得できます。
+* `OperationCanceledException`は、他の例外が発生している場合には含まれません。`OperationCanceledException`だけの場合は、最初の一つが返されます。
+
+一つの画面に複数のライフサイクルイベントを登録している場合、例外が発生した後の動作はイベントの種類によって異なります。
+
+| イベント | 例外が発生した後の動作 |
+|-|-|
+| `Initialize` / `Will～` | 同じ優先度のイベントはすべて終了を待ち、それより後の優先度のイベントは呼ばれない |
+| `Did～` | 残りのイベントは呼ばれない |
+| `Cleanup` | 残りのイベントもすべて呼ばれる |
+
+#### ライフサイクルイベントを実装する際の注意点
+* `Cleanup`は、`Initialize`が途中で失敗した場合にも呼ばれます。後の優先度で登録したイベントでは、`Initialize`が一度も呼ばれずに`Cleanup`が呼ばれることもあります。初期化が終わっていない状態でも安全に動くように実装してください。
+* 遷移前の状態に戻るときに元に戻るのは、コンテナと画面の表示状態だけです。例外が発生する前にライフサイクルイベントで行ったデータの保存や通信などは、自動では取り消されません。
+* 遷移前の状態に戻るとき、すでに呼ばれた`WillPushExit`、`WillEnter`、`WillExit`、`BeforePush`、`BeforeShow`を打ち消すイベントは呼ばれません。これらのイベントで変更した内容を戻す必要がある場合は、遷移メソッドの例外を受け取った側で戻してください。
 
 ## その他の機能
 

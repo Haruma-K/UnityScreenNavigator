@@ -47,6 +47,16 @@ Library for screen transitions, transition animations, transition history stacki
     - [Use Addressable Asset System for the loading](#use-addressable-asset-system-for-the-loading)
     - [Load synchronously](#load-synchronously)
     - [Preloading](#preloading)
+- [Error Handling](#error-handling)
+    - [Receive exceptions thrown during transitions](#receive-exceptions-thrown-during-transitions)
+    - [Exceptions when a transition cannot be started](#exceptions-when-a-transition-cannot-be-started)
+    - [When displaying a screen fails](#when-displaying-a-screen-fails)
+    - [When closing a screen fails](#when-closing-a-screen-fails)
+    - [When the container is destroyed during a transition](#when-the-container-is-destroyed-during-a-transition)
+    - [When preloading fails](#when-preloading-fails)
+    - [When Cleanup or releasing resources fails](#when-cleanup-or-releasing-resources-fails)
+    - [When multiple exceptions are thrown](#when-multiple-exceptions-are-thrown)
+    - [Notes on implementing lifecycle events](#notes-on-implementing-lifecycle-events)
 - [Other Features](#other-features)
     - [Pop multiple screens at once](#pop-multiple-screens-at-once)
     - [Don't stack pages in history](#dont-stack-pages-in-history)
@@ -746,6 +756,125 @@ container.ReleasePreloaded(pageName);
 
 Please refer to [HomePage in demo](https://github.com/Haruma-K/UnityScreenNavigator/blob/master/Assets/Demo/Scripts/HomePage.cs) for the practical implementation.  
 When the `Home` page is initialized, the `Shop` page is also loaded and destroyed at the same time.
+
+## Error Handling
+
+#### Receive exceptions thrown during transitions
+Exceptions thrown while loading a screen, in lifecycle events, or in transition animations can be received by awaiting the `Awaitable` returned by the transition method.
+
+```cs
+const string pageId = "ExamplePageId";
+PageContainer pageContainer;
+
+try
+{
+    await pageContainer.Push("ExamplePage", true, pageId: pageId);
+}
+catch (OperationCanceledException) when (pageContainer == null)
+{
+    // The container was destroyed during the transition.
+}
+catch (Exception)
+{
+    // The page may have been displayed even if an exception is thrown.
+    var isPushed = pageContainer.Pages.ContainsKey(pageId);
+}
+```
+
+Exceptions from transitions, `Register()`, and `Preload()` are also logged with `Debug.LogException()` before they are returned to the caller.  
+If you do not await the method, the caller cannot receive the exception, but you can still find it in the log.  
+However, the `OperationCanceledException` caused by the destruction of the container is not logged.
+
+#### Exceptions when a transition cannot be started
+If there is a problem with the arguments or the state of the container, the method fails before starting the transition or the registration. The state of the screens and the container does not change.
+
+| Method | Condition | Exception |
+|-|-|-|
+| `Push()` / `Register()` | The resource key is null | `ArgumentNullException` |
+| `Push()` / `Register()` | The specified ID is already in use (including sheets being registered) | `ArgumentException` |
+| `Pop()` | The number of screens to pop is less than 1 or greater than the number of screens in the history | `ArgumentOutOfRangeException` |
+| `Pop()` | The specified destination ID is not in the history | `Exception` |
+| `Pop()` | The specified destination ID is that of the current screen | `ArgumentOutOfRangeException` |
+| `Show()` / `ShowByResourceKey()` | The sheet ID or the resource key is null | `ArgumentNullException` |
+| `Show()` / `ShowByResourceKey()` | The sheet is not registered | `KeyNotFoundException` |
+| `Show()` / `ShowByResourceKey()` | The sheet is already active | `InvalidOperationException` |
+| `Hide()` | There is no active sheet | `InvalidOperationException` |
+| `Push()` / `Pop()` / `Show()` / `ShowByResourceKey()` / `Hide()` | The container is in transition | `InvalidOperationException` |
+| `Push()` / `Show()` / `ShowByResourceKey()` / `Hide()` | The container has already been destroyed | `InvalidOperationException` |
+
+You also receive these exceptions when you await the method.  
+However, the `Exception` for a destination ID that is not in the history is thrown as soon as `Pop()` is called, and it is not logged.
+
+#### When displaying a screen fails
+The result of `PageContainer.Push()`, `ModalContainer.Push()`, `SheetContainer.Show()`, and `SheetContainer.ShowByResourceKey()` depends on when the failure occurs.
+
+| When it fails | Result |
+|-|-|
+| Before the transition animation starts (loading, `onLoad`, `Initialize`, `BeforePush` / `BeforeShow` of the container, `Will...` of the screens) | Returns to the state before the transition |
+| After the transition animation starts (transition animation, `Did...` of the screens, `AfterPush` / `AfterShow` of the container) | Proceeds to the end of the transition, and the new screen is displayed |
+
+In both cases, the container becomes ready to start the next transition, and the exception is returned to the caller.  
+The same applies when `playAnimation` is `false`.
+
+When `Push()` returns to the state before the transition, the loaded screen is destroyed and its resource is released.  
+If it fails after `Initialize` has started, `Cleanup` is called before the screen is destroyed. If loading or `onLoad` fails, `Cleanup` is not called.  
+When `Show()` returns to the state before the transition, the sheet that was about to be displayed remains registered.
+
+`SheetContainer.Register()` is not a transition, so you can call it even while the container is in transition.  
+If loading, `onLoad`, or `Initialize` fails, the registration is undone, the sheet is destroyed, and its resource is released. `Cleanup` is called under the same conditions as `Push()`.  
+If you call `UnregisterAll()` during the registration, `Register()` fails with an `OperationCanceledException`.
+
+#### When closing a screen fails
+`PageContainer.Pop()`, `ModalContainer.Pop()`, and `SheetContainer.Hide()` always proceed to the end no matter when they fail, and the screen is closed.  
+After that, the container becomes ready to start the next transition, and the exception is returned to the caller.
+
+The screens closed by `Pop()` are destroyed and their resources are released even if it fails. The sheet hidden by `Hide()` remains registered.
+
+You cannot cancel `Pop()` or `Hide()` by throwing an exception in `WillPopExit` or `WillExit`.  
+If you want to keep the screen open when saving fails, for example, save before calling `Pop()` or `Hide()`.
+
+#### When the container is destroyed during a transition
+If the container is destroyed during a transition or `Register()`, an `OperationCanceledException` is returned once the step in progress, such as loading or a lifecycle event, has finished.  
+If another exception was thrown before that, you can get it from `InnerException`. It is not logged either, so log it in the caller if necessary.
+
+If the transition of the destroyed container had disabled the interactions of other containers, they are enabled again. If another container is still in transition, they are enabled when that transition finishes.
+
+#### When preloading fails
+If loading fails in `Preload()`, the resource is released automatically. You can preload the same resource key again without calling `ReleasePreloaded()`.
+
+* If the resource key is null, it fails with an `ArgumentNullException`. If the resource has already been preloaded or is being preloaded, it fails with an `InvalidOperationException`, and the resource preloaded earlier is kept.
+* If you call `ReleasePreloaded()` or the container is destroyed during loading, `Preload()` fails with an `OperationCanceledException`.
+* When the container is destroyed, the remaining preloaded resources are also released automatically.
+* If you call `ReleasePreloaded()` when there is no such resource, such as after preloading has failed or the container has been destroyed, an `InvalidOperationException` is thrown immediately. If you are not sure whether the resource is preloaded, check it with `IsPreloadRequested()`.
+
+#### When Cleanup or releasing resources fails
+Exceptions thrown by `Cleanup` or by releasing resources when a screen is destroyed are not returned to the caller. They are logged with `Debug.LogException()`.  
+Even if an exception is thrown, the remaining `Cleanup` calls, the destruction of the screens, and the release of the resources are all carried out.
+
+Whether `Cleanup` is waited for depends on why the screen is destroyed.
+
+* If the screen is destroyed by `Pop()`, a failed transition, and so on, `Cleanup` runs in the background, and the screen is destroyed after it finishes. The transition method does not wait for `Cleanup` to finish.
+* If the screen is destroyed by the destruction of the container or `UnregisterAll()`, it is destroyed without waiting for `Cleanup` to finish. An `OperationCanceledException` thrown by `Cleanup` in this case is not logged. Also, `Cleanup` is not called if `Call Cleanup When Destroy` of `UnityScreenNavigatorSettings` is `false`.
+
+#### When multiple exceptions are thrown
+If multiple exceptions are thrown in a single transition or registration, they are returned as follows.
+
+* If there is only one exception, it is returned as is.
+* If there are multiple exceptions, they are combined into one `AggregateException`. For transitions, it is flattened so that it is not nested, and you can get all the exceptions from `InnerExceptions`.
+* An `OperationCanceledException` is not included if there are other exceptions. If there are only `OperationCanceledException`s, the first one is returned.
+
+If multiple lifecycle events are registered to one screen, what happens after an exception depends on the type of the event.
+
+| Event | After an exception is thrown |
+|-|-|
+| `Initialize` / `Will...` | All the events with the same priority are waited for, and the events with later priorities are not called |
+| `Did...` | The remaining events are not called |
+| `Cleanup` | All the remaining events are called |
+
+#### Notes on implementing lifecycle events
+* `Cleanup` is also called when `Initialize` fails partway. For events registered with a later priority, `Cleanup` may be called even though `Initialize` has never been called. Implement it so that it works safely even if the initialization has not finished.
+* When returning to the state before the transition, only the container and the display state of the screens are restored. Anything your lifecycle events did before the exception, such as saving data or network communication, is not undone automatically.
+* When returning to the state before the transition, no event is called to cancel out `WillPushExit`, `WillEnter`, `WillExit`, `BeforePush`, or `BeforeShow` that have already been called. If you need to revert what you changed in them, do so where you receive the exception of the transition method.
 
 ## Other Features
 
