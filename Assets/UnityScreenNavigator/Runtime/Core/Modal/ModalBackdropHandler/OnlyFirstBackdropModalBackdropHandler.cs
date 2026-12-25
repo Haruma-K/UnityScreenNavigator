@@ -9,48 +9,60 @@ namespace UnityScreenNavigator
     internal sealed class OnlyFirstBackdropModalBackdropHandler : IModalBackdropHandler
     {
         private readonly ModalBackdrop _prefab;
+        private ModalBackdrop _instance;
 
         public OnlyFirstBackdropModalBackdropHandler(ModalBackdrop prefab)
         {
             _prefab = prefab;
         }
 
-        public async Awaitable BeforeModalEnter(Modal modal, int modalIndex, bool playAnimation)
+        public void PrepareModalEnter(Modal modal, int modalIndex)
         {
-            var parent = (RectTransform)modal.transform.parent;
-
-            // Do not generate a backdrop for the first modal
+            // Generate a backdrop only for the first modal
             if (modalIndex != 0)
                 return;
 
-            var backdrop = Object.Instantiate(_prefab);
-            backdrop.Setup(parent, modalIndex);
-            backdrop.transform.SetSiblingIndex(0);
-            await backdrop.Enter(playAnimation).LogExceptionsAndContinue();
+            var parent = (RectTransform)modal.transform.parent;
+            _instance = Object.Instantiate(_prefab);
+            _instance.Setup(parent, modalIndex);
+            // This strategy keeps the backdrop at the very back of the container, not just behind the modal.
+            _instance.transform.SetAsFirstSibling();
+        }
+
+        public Awaitable PlayModalEnter(Modal modal, int modalIndex, bool playAnimation)
+        {
+            // The backdrop enters only with the first modal
+            if (modalIndex != 0)
+                return AwaitableUtility.Completed();
+
+            return _instance.Enter(playAnimation).LogExceptionsAndContinue();
         }
 
         public void AfterModalEnter(Modal modal, int modalIndex, bool playAnimation)
         {
         }
 
-        public async Awaitable BeforeModalExit(Modal modal, int modalIndex, bool playAnimation)
+        public void PrepareModalExit(Modal modal, int modalIndex, Modal partnerModal)
         {
-            // Do not remove the backdrop for the first modal
-            if (modalIndex != 0)
-                return;
-
-            var backdrop = modal.transform.parent.GetChild(0).GetComponent<ModalBackdrop>();
-            await backdrop.Exit(playAnimation).LogExceptionsAndContinue();
         }
 
-        public void AfterModalExit(Modal modal, int modalIndex, bool playAnimation)
+        public Awaitable PlayModalExit(Modal modal, int modalIndex, bool playAnimation)
         {
-            // Do not remove the backdrop for the first modal
+            // The backdrop exits only with the first modal
+            if (modalIndex != 0)
+                return AwaitableUtility.Completed();
+
+            return _instance.Exit(playAnimation).LogExceptionsAndContinue();
+        }
+
+        public void AfterModalExit(Modal modal, int modalIndex, Modal partnerModal, bool playAnimation)
+        {
+            // Remove the backdrop only with the first modal
             if (modalIndex != 0)
                 return;
 
-            var backdrop = modal.transform.parent.GetChild(0).GetComponent<ModalBackdrop>();
-            Object.Destroy(backdrop.gameObject);
+            Object.Destroy(_instance.gameObject);
+            _instance = null;
         }
     }
 }

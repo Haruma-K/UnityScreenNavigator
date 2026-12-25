@@ -26,61 +26,72 @@ namespace UnityScreenNavigator
             _changeTiming = changeTiming;
         }
 
-        public async Awaitable BeforeModalEnter(Modal modal, int modalIndex, bool playAnimation)
+        public void PrepareModalEnter(Modal modal, int modalIndex)
         {
-            var parent = (RectTransform)modal.transform.parent;
-
             // If it is the first modal, generate a new backdrop
             if (modalIndex == 0)
             {
-                var backdrop = Object.Instantiate(_prefab);
-                backdrop.Setup(parent, modalIndex);
-                backdrop.transform.SetSiblingIndex(0);
-                _instance = backdrop;
-                await backdrop.Enter(playAnimation).LogExceptionsAndContinue();
+                var parent = (RectTransform)modal.transform.parent;
+                _instance = Object.Instantiate(_prefab);
+                _instance.Setup(parent, modalIndex);
+                _instance.PlaceDirectlyBehind(modal);
                 return;
             }
 
             // For the second and subsequent modals, change the drawing order of the backdrop
-            var backdropSiblingIndex = modalIndex;
             if (_changeTiming == ChangeTiming.BeforeAnimation)
-                _instance.transform.SetSiblingIndex(backdropSiblingIndex);
+                _instance.PlaceDirectlyBehind(modal);
+        }
+
+        public Awaitable PlayModalEnter(Modal modal, int modalIndex, bool playAnimation)
+        {
+            // The backdrop enters only with the first modal
+            if (modalIndex != 0)
+                return AwaitableUtility.Completed();
+
+            return _instance.Enter(playAnimation).LogExceptionsAndContinue();
         }
 
         public void AfterModalEnter(Modal modal, int modalIndex, bool playAnimation)
         {
-            var backdropSiblingIndex = modalIndex;
             // For the second and subsequent modals, change the drawing order of the backdrop
             if (_changeTiming == ChangeTiming.AfterAnimation)
-                _instance.transform.SetSiblingIndex(backdropSiblingIndex);
+                _instance.PlaceDirectlyBehind(modal);
         }
 
-        public async Awaitable BeforeModalExit(Modal modal, int modalIndex, bool playAnimation)
+        public void PrepareModalExit(Modal modal, int modalIndex, Modal partnerModal)
         {
-            // If it is the first modal, play the backdrop animation
+            // The first modal has no modal below it to move the backdrop to
             if (modalIndex == 0)
-            {
-                await _instance.Exit(playAnimation).LogExceptionsAndContinue();
                 return;
-            }
 
             // For the second and subsequent modals, change the drawing order of the backdrop
             if (_changeTiming == ChangeTiming.BeforeAnimation)
-                _instance.transform.SetSiblingIndex(modalIndex - 1);
+                _instance.PlaceDirectlyBehind(partnerModal);
         }
 
-        public void AfterModalExit(Modal modal, int modalIndex, bool playAnimation)
+        public Awaitable PlayModalExit(Modal modal, int modalIndex, bool playAnimation)
+        {
+            // The backdrop exits only with the first modal
+            if (modalIndex != 0)
+                return AwaitableUtility.Completed();
+
+            return _instance.Exit(playAnimation).LogExceptionsAndContinue();
+        }
+
+        public void AfterModalExit(Modal modal, int modalIndex, Modal partnerModal, bool playAnimation)
         {
             // If it is the first modal, remove the backdrop
             if (modalIndex == 0)
             {
                 Object.Destroy(_instance.gameObject);
+                _instance = null;
                 return;
             }
 
             // For the second and subsequent modals, change the drawing order of the backdrop
             if (_changeTiming == ChangeTiming.AfterAnimation)
-                _instance.transform.SetSiblingIndex(modalIndex - 1);
+                _instance.PlaceDirectlyBehind(partnerModal);
         }
     }
 }
