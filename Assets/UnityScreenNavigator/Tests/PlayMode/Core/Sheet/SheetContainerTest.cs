@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Reflection;
 using System.Text.RegularExpressions;
+using System.Threading;
 using System.Threading.Tasks;
 using NUnit.Framework;
 using UnityEngine;
@@ -32,7 +33,7 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Sheet
         public sealed class Register : SheetContainerTest
         {
             [Test]
-            public async Task IDを指定して同期ロードする_非表示で初期化し同じフレームで登録を完了する()
+            public async Task IDを指定する_非表示で初期化し同じフレームで登録を完了する()
             {
                 var container = CreateContainer();
                 var prefab = _scene.CreatePrefab("home").AddComponent<RuntimeSheet>();
@@ -41,7 +42,7 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Sheet
                 var loadedSheets = new List<(string sheetId, RuntimeSheet sheet)>();
                 RuntimeSheet registeredAtLoad = null;
 
-                var registration = container.Register("home", sheetId: "initial", loadAsync: false, onLoad: loaded =>
+                var registration = container.Register("home", sheetId: "initial", onLoad: loaded =>
                 {
                     loadedSheets.Add(loaded);
                     registeredAtLoad = container.Sheets[loaded.sheetId];
@@ -51,8 +52,7 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Sheet
                 Assert.That(registration.IsCompleted, Is.True);
                 await TransitionWaiter.WaitAsync(registration);
 
-                Assert.That(_scene.AssetLoader.SyncLoadCount("home"), Is.EqualTo(1));
-                Assert.That(_scene.AssetLoader.AsyncLoadCount("home"), Is.Zero);
+                Assert.That(_scene.AssetLoader.LoadCount("home"), Is.EqualTo(1));
                 Assert.That(registration.Result, Is.EqualTo("initial"));
                 Assert.That(container.Sheets.Keys, Is.EquivalentTo(new[] { "initial" }));
                 var home = container.Sheets["initial"];
@@ -73,23 +73,23 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Sheet
             }
 
             [Test]
-            public async Task ジェネリック版でIDを省略する_非同期ロード完了後に指定型のシートを生成してIDを返す()
+            public async Task ジェネリック版でIDを省略する_ロード完了後に指定型のシートを生成してIDを返す()
             {
                 var container = CreateContainer();
                 _scene.CreatePrefab("home");
                 var loadedSheets = new List<(string sheetId, TestSheet sheet)>();
 
+                _scene.AssetLoader.CompletesImmediately = false;
                 var registration = container.Register<TestSheet>("home", onLoad: loadedSheets.Add).AsTask();
                 Assert.That(container.IsInTransition, Is.False);
                 Assert.That(container.Sheets, Is.Empty);
                 Assert.That(loadedSheets, Is.Empty);
                 Assert.That(registration.IsCompleted, Is.False);
 
-                _scene.AssetLoader.CompleteAsyncLoad("home");
+                _scene.AssetLoader.CompleteLoad("home");
                 await TransitionWaiter.WaitAsync(registration);
 
-                Assert.That(_scene.AssetLoader.AsyncLoadCount("home"), Is.EqualTo(1));
-                Assert.That(_scene.AssetLoader.SyncLoadCount("home"), Is.Zero);
+                Assert.That(_scene.AssetLoader.LoadCount("home"), Is.EqualTo(1));
                 Assert.That(loadedSheets, Has.Count.EqualTo(1));
                 var (sheetId, home) = loadedSheets[0];
                 Assert.That(Guid.TryParse(sheetId, out _), Is.True);
@@ -108,13 +108,14 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Sheet
                 var loadedHome = new List<(string sheetId, RuntimeSheet sheet)>();
                 var loadedDetails = new List<(string sheetId, RuntimeSheet sheet)>();
 
+                _scene.AssetLoader.CompletesImmediately = false;
                 var homeRegistration = container.Register("home", sheetId: "first", onLoad: loadedHome.Add).AsTask();
                 var detailsRegistration = container.Register("details", sheetId: "second", onLoad: loadedDetails.Add)
                     .AsTask();
-                Assert.That(_scene.AssetLoader.AsyncLoadCount("home"), Is.EqualTo(1));
-                Assert.That(_scene.AssetLoader.AsyncLoadCount("details"), Is.EqualTo(1));
+                Assert.That(_scene.AssetLoader.LoadCount("home"), Is.EqualTo(1));
+                Assert.That(_scene.AssetLoader.LoadCount("details"), Is.EqualTo(1));
 
-                _scene.AssetLoader.CompleteAsyncLoad("details");
+                _scene.AssetLoader.CompleteLoad("details");
                 await TransitionWaiter.WaitAsync(detailsRegistration);
 
                 Assert.That(homeRegistration.IsCompleted, Is.False);
@@ -125,7 +126,7 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Sheet
                 Assert.That(detailsRegistration.Result, Is.EqualTo("second"));
                 Assert.That(loadedDetails, Is.EqualTo(new[] { ("second", details) }));
 
-                _scene.AssetLoader.CompleteAsyncLoad("home");
+                _scene.AssetLoader.CompleteLoad("home");
                 await TransitionWaiter.WaitAsync(homeRegistration);
 
                 Assert.That(container.Sheets.Keys, Is.EquivalentTo(new[] { "first", "second" }));
@@ -144,7 +145,7 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Sheet
                 _scene.CreatePrefab("home");
 
                 await TransitionWaiter.WaitAsync(container.Register(typeof(TestSheet), "home",
-                    sheetId: "initial", loadAsync: false));
+                    sheetId: "initial"));
                 Assert.That(container.Sheets["initial"], Is.TypeOf<TestSheet>());
                 var home = (TestSheet)container.Sheets["initial"];
                 await TransitionWaiter.WaitAsync(container.Show("initial", playAnimation: false));
@@ -168,7 +169,7 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Sheet
                     InitializeCompletion = initialize.Task
                 };
 
-                var registration = container.Register("home", sheetId: "home", loadAsync: false,
+                var registration = container.Register("home", sheetId: "home",
                     onLoad: loaded => loaded.sheet.AddLifecycleEvent(listener)).AsTask();
                 await TransitionWaiter.WaitUntilAsync(() => eventLog.Contains("home.Initialize"),
                     "Initialize to start");
@@ -183,24 +184,25 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Sheet
             }
 
             [Test]
-            public async Task 非同期ロードに失敗する_アセットを解放して例外を返し同じIDで再び登録できる()
+            public async Task ロードに失敗する_例外を返し同じIDで再び登録できる()
             {
                 var container = CreateContainer();
                 _scene.CreatePrefab("home");
                 var loadedSheets = new List<(string sheetId, RuntimeSheet sheet)>();
                 var loadException = new TimeoutException("Load failed.");
 
+                _scene.AssetLoader.CompletesImmediately = false;
                 LogAssert.Expect(LogType.Exception, "TimeoutException: Load failed.");
                 var registration = container.Register("home", sheetId: "home", onLoad: loadedSheets.Add);
-                _scene.AssetLoader.FailAsyncLoad("home", loadException);
+                _scene.AssetLoader.FailLoad("home", loadException);
                 var exception = await WaitForExceptionAsync(registration);
 
                 Assert.That(exception, Is.SameAs(loadException));
                 Assert.That(loadedSheets, Is.Empty);
                 Assert.That(container.Sheets, Is.Empty);
-                Assert.That(_scene.AssetLoader.ReleaseCount("home"), Is.EqualTo(1));
 
-                await TransitionWaiter.WaitAsync(container.Register("home", sheetId: "home", loadAsync: false));
+                _scene.AssetLoader.CompletesImmediately = true;
+                await TransitionWaiter.WaitAsync(container.Register("home", sheetId: "home"));
                 Assert.That(container.Sheets.Keys, Is.EquivalentTo(new[] { "home" }));
             }
 
@@ -211,7 +213,7 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Sheet
                 _scene.CreatePrefab("home");
 
                 await TransitionWaiter.WaitForFailureAsync<InvalidCastException>(
-                    async () => await container.Register(typeof(CanvasGroup), "home", loadAsync: false));
+                    async () => await container.Register(typeof(CanvasGroup), "home"));
                 await TransitionWaiter.WaitUntilAsync(() => Object
                     .FindObjectsByType<CanvasGroup>(FindObjectsInactive.Include, FindObjectsSortMode.None)
                     .All(canvasGroup => canvasGroup.name != "home(Clone)"), "the instantiated object to be destroyed");
@@ -229,9 +231,9 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Sheet
                 _scene.CreatePrefab("details");
 
                 await TransitionWaiter.WaitForFailureAsync<ArgumentException>(
-                    async () => await container.Register("details", sheetId: "home", loadAsync: false));
+                    async () => await container.Register("details", sheetId: "home"));
 
-                Assert.That(_scene.AssetLoader.SyncLoadCount("details"), Is.Zero);
+                Assert.That(_scene.AssetLoader.LoadCount("details"), Is.Zero);
                 Assert.That(container.Sheets.Keys, Is.EquivalentTo(new[] { "home" }));
                 Assert.That(container.Sheets["home"], Is.SameAs(home));
                 await TransitionWaiter.WaitAsync(container.ShowByResourceKey("home", playAnimation: false));
@@ -245,16 +247,17 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Sheet
                 var container = CreateContainer();
                 _scene.CreatePrefab("home").AddComponent<RuntimeSheet>().Identifier = "home";
                 _scene.CreatePrefab("details");
+                _scene.AssetLoader.CompletesImmediately = false;
                 var homeRegistration = container.Register("home", sheetId: "shared").AsTask();
 
                 LogAssert.Expect(LogType.Exception, new Regex(nameof(ArgumentException)));
                 var exception = await WaitForExceptionAsync(
-                    container.Register("details", sheetId: "shared", loadAsync: false));
+                    container.Register("details", sheetId: "shared"));
                 Assert.That(exception, Is.TypeOf<ArgumentException>());
                 Assert.That(exception.Message, Does.StartWith("The sheet with id 'shared' already exists."));
-                Assert.That(_scene.AssetLoader.SyncLoadCount("details"), Is.Zero);
+                Assert.That(_scene.AssetLoader.LoadCount("details"), Is.Zero);
 
-                _scene.AssetLoader.CompleteAsyncLoad("home");
+                _scene.AssetLoader.CompleteLoad("home");
                 await TransitionWaiter.WaitAsync(homeRegistration);
 
                 Assert.That(homeRegistration.Result, Is.EqualTo("shared"));
@@ -272,7 +275,7 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Sheet
                 GameObject homeObject = null;
 
                 LogAssert.Expect(LogType.Exception, "InvalidOperationException: OnLoad failed.");
-                var exception = await WaitForExceptionAsync(container.Register("home", loadAsync: false, onLoad: loaded =>
+                var exception = await WaitForExceptionAsync(container.Register("home", onLoad: loaded =>
                 {
                     homeObject = loaded.sheet.gameObject;
                     loaded.sheet.AddLifecycleEvent(new RecordingSheetLifecycleEvent(eventLog, "home"));
@@ -296,7 +299,7 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Sheet
                 GameObject homeObject = null;
 
                 LogAssert.Expect(LogType.Exception, "InvalidOperationException: home.Initialize failed.");
-                var exception = await WaitForExceptionAsync(container.Register("home", loadAsync: false, onLoad: loaded =>
+                var exception = await WaitForExceptionAsync(container.Register("home", onLoad: loaded =>
                 {
                     homeObject = loaded.sheet.gameObject;
                     loaded.sheet.AddLifecycleEvent(new RecordingSheetLifecycleEvent(eventLog, "home")
@@ -330,7 +333,7 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Sheet
 
                 LogAssert.Expect(LogType.Exception, "InvalidOperationException: cleanup.Cleanup failed.");
                 LogAssert.Expect(LogType.Exception, "InvalidOperationException: initialize.Initialize failed.");
-                var exception = await WaitForExceptionAsync(container.Register("home", loadAsync: false, onLoad: loaded =>
+                var exception = await WaitForExceptionAsync(container.Register("home", onLoad: loaded =>
                 {
                     homeObject = loaded.sheet.gameObject;
                     loaded.sheet.AddLifecycleEvent(new RecordingSheetLifecycleEvent(eventLog, "initialize")
@@ -356,7 +359,7 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Sheet
                 _scene.CreatePrefab("home");
                 var initialize = new TaskCompletionSource<bool>();
                 var cleanup = new TaskCompletionSource<bool>();
-                var registration = container.Register("home", sheetId: "home", loadAsync: false, onLoad: loaded =>
+                var registration = container.Register("home", sheetId: "home", onLoad: loaded =>
                     loaded.sheet.AddLifecycleEvent(new RecordingSheetLifecycleEvent(new List<string>(), "home")
                     {
                         InitializeCompletion = initialize.Task,
@@ -409,7 +412,7 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Sheet
                 _scene.CreatePrefab("profile");
                 var firstInitialize = new TaskCompletionSource<bool>();
                 var first = RegisterWithInitializeCompletion(container, "profile", "first", firstInitialize.Task);
-                await TransitionWaiter.WaitAsync(container.Register("profile", sheetId: "second", loadAsync: false));
+                await TransitionWaiter.WaitAsync(container.Register("profile", sheetId: "second"));
 
                 LogAssert.Expect(LogType.Exception, "InvalidOperationException: First failed.");
                 firstInitialize.SetException(new InvalidOperationException("First failed."));
@@ -422,22 +425,74 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Sheet
             }
 
             [Test]
-            public async Task ロード中にコンテナを破棄する_ロード完了後にシートを生成せずアセットを解放する()
+            public async Task ロード中にコンテナを破棄する_ロードをキャンセルしてシートを生成しない()
             {
                 var container = CreateContainer();
                 _scene.CreatePrefab("home");
                 var loadedSheets = new List<(string sheetId, RuntimeSheet sheet)>();
+                _scene.AssetLoader.CompletesImmediately = false;
                 var registration = container.Register("home", onLoad: loadedSheets.Add);
-                await DestroyContainerAsync(container);
 
-                _scene.AssetLoader.CompleteAsyncLoad("home");
+                await DestroyContainerAsync(container);
                 var exception = await WaitForExceptionAsync(registration);
 
                 Assert.That(exception, Is.InstanceOf<OperationCanceledException>());
                 Assert.That(exception.InnerException, Is.Null);
                 Assert.That(loadedSheets, Is.Empty);
+                Assert.That(_scene.AssetLoader.PendingLoadCount("home"), Is.Zero);
+                LogAssert.NoUnexpectedReceived();
+            }
+
+            [Test]
+            public async Task キャンセルに応じないロード中にコンテナを破棄する_完了を待たず終了し遅れて届いたアセットを解放する()
+            {
+                var container = CreateContainer();
+                _scene.CreatePrefab("home");
+                var loadedSheets = new List<(string sheetId, RuntimeSheet sheet)>();
+                _scene.AssetLoader.CompletesImmediately = false;
+                _scene.AssetLoader.IgnoresCancellation = true;
+                var registration = container.Register("home", onLoad: loadedSheets.Add);
+
+                await DestroyContainerAsync(container);
+                var exception = await WaitForExceptionAsync(registration);
+                Assert.That(exception, Is.InstanceOf<OperationCanceledException>());
+
+                _scene.AssetLoader.CompleteLoad("home");
+                Assert.That(loadedSheets, Is.Empty);
                 Assert.That(_scene.AssetLoader.ReleaseCount("home"), Is.EqualTo(1));
                 LogAssert.NoUnexpectedReceived();
+            }
+
+            [Test]
+            public async Task ロード中にコンテナを破棄する_キャンセルを受けた呼び出し元は破棄されたコンテナを取得できない()
+            {
+                var containerName = Guid.NewGuid().ToString();
+                var container = CreateContainer(containerName);
+                _scene.CreatePrefab("home");
+                _scene.AssetLoader.CompletesImmediately = false;
+                var foundContainer = container;
+                var instancesContainDestroyedContainer = true;
+                var registration = FindContainerAfterCancellationAsync();
+
+                await DestroyContainerAsync(container);
+                await TransitionWaiter.WaitAsync(registration);
+
+                Assert.That(ReferenceEquals(foundContainer, null), Is.True);
+                Assert.That(instancesContainDestroyedContainer, Is.False);
+
+                async Awaitable FindContainerAfterCancellationAsync()
+                {
+                    try
+                    {
+                        await container.Register("home");
+                    }
+                    catch (OperationCanceledException)
+                    {
+                        foundContainer = SheetContainer.Find(containerName);
+                        instancesContainDestroyedContainer =
+                            SheetContainer.Instances.Exists(instance => ReferenceEquals(instance, container));
+                    }
+                }
             }
 
             [Test]
@@ -557,9 +612,9 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Sheet
                 _scene.CreatePrefab("back").AddComponent<RuntimeSheet>().RenderingOrder = -1;
                 _scene.CreatePrefab("middle").AddComponent<RuntimeSheet>().RenderingOrder = -1;
 
-                await TransitionWaiter.WaitAsync(container.Register("front", sheetId: "front", loadAsync: false));
-                await TransitionWaiter.WaitAsync(container.Register("back", sheetId: "back", loadAsync: false));
-                await TransitionWaiter.WaitAsync(container.Register("middle", sheetId: "middle", loadAsync: false));
+                await TransitionWaiter.WaitAsync(container.Register("front", sheetId: "front"));
+                await TransitionWaiter.WaitAsync(container.Register("back", sheetId: "back"));
+                await TransitionWaiter.WaitAsync(container.Register("middle", sheetId: "middle"));
 
                 Assert.That(container.Sheets["back"].transform.GetSiblingIndex(), Is.Zero);
                 Assert.That(container.Sheets["middle"].transform.GetSiblingIndex(), Is.EqualTo(1));
@@ -613,7 +668,7 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Sheet
                 var container = CreateContainer();
                 _scene.CreatePrefab("home");
                 await TransitionWaiter.WaitAsync(container.Register<TestSheet>("home",
-                    sheetId: "home", loadAsync: false));
+                    sheetId: "home"));
                 await RegisterSheetsAsync(container, "details");
                 var home = (TestSheet)container.Sheets["home"];
                 var details = container.Sheets["details"];
@@ -634,10 +689,8 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Sheet
                 Assert.That(home.gameObject.activeInHierarchy, Is.True);
                 Assert.That(home.GetComponent<CanvasGroup>().alpha, Is.EqualTo(1f));
                 Assert.That(details.gameObject.activeInHierarchy, Is.False);
-                Assert.That(_scene.AssetLoader.SyncLoadCount("home"), Is.EqualTo(1));
-                Assert.That(_scene.AssetLoader.AsyncLoadCount("home"), Is.Zero);
-                Assert.That(_scene.AssetLoader.SyncLoadCount("details"), Is.EqualTo(1));
-                Assert.That(_scene.AssetLoader.AsyncLoadCount("details"), Is.Zero);
+                Assert.That(_scene.AssetLoader.LoadCount("home"), Is.EqualTo(1));
+                Assert.That(_scene.AssetLoader.LoadCount("details"), Is.EqualTo(1));
                 Assert.That(_scene.AssetLoader.ReleasedKeys, Is.Empty);
             }
 
@@ -1103,7 +1156,7 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Sheet
                 await RegisterSheetsAsync(container, "home");
                 _scene.CreatePrefab("details");
                 await TransitionWaiter.WaitAsync(container.Register<TestSheet>("details",
-                    sheetId: "details", loadAsync: false));
+                    sheetId: "details"));
                 await TransitionWaiter.WaitAsync(container.Show("home", playAnimation: false));
                 var details = (TestSheet)container.Sheets["details"];
                 var eventLog = details.EventLog;
@@ -1276,7 +1329,7 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Sheet
                 var transition = container.Show("home", playAnimation: false);
 
                 container.UnregisterAll();
-                await TransitionWaiter.WaitAsync(container.Register("home", sheetId: "home", loadAsync: false));
+                await TransitionWaiter.WaitAsync(container.Register("home", sheetId: "home"));
                 await WaitForResumeTimingAsync(oldHome, resumesAfterDestroy);
                 willEnter.SetResult(true);
                 await TransitionWaiter.WaitAsync(transition);
@@ -1384,7 +1437,7 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Sheet
                 var transition = container.Show("details", playAnimation: false);
 
                 container.UnregisterAll();
-                await TransitionWaiter.WaitAsync(container.Register("home", sheetId: "home", loadAsync: false));
+                await TransitionWaiter.WaitAsync(container.Register("home", sheetId: "home"));
                 willEnter.SetException(new InvalidOperationException("WillEnter failed."));
                 await TransitionWaiter.WaitAsync(transition);
 
@@ -1547,9 +1600,9 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Sheet
             {
                 var container = CreateContainer();
                 _scene.CreatePrefab("profile");
-                var first = container.Register("profile", loadAsync: false).AsTask();
+                var first = container.Register("profile").AsTask();
                 await TransitionWaiter.WaitAsync(first);
-                var second = container.Register("profile", loadAsync: false).AsTask();
+                var second = container.Register("profile").AsTask();
                 await TransitionWaiter.WaitAsync(second);
                 var firstId = first.Result;
                 var secondId = second.Result;
@@ -1567,7 +1620,7 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Sheet
                 Assert.That(outgoing.gameObject.activeInHierarchy, Is.False);
                 Assert.That(incoming.gameObject.activeInHierarchy, Is.True);
                 Assert.That(enter.SetupCalled, Is.False);
-                Assert.That(_scene.AssetLoader.SyncLoadCount("profile"), Is.EqualTo(2));
+                Assert.That(_scene.AssetLoader.LoadCount("profile"), Is.EqualTo(2));
             }
 
             [Test]
@@ -1575,7 +1628,7 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Sheet
             {
                 var container = CreateContainer();
                 _scene.CreatePrefab("home");
-                await TransitionWaiter.WaitAsync(container.Register("home", sheetId: "initial", loadAsync: false));
+                await TransitionWaiter.WaitAsync(container.Register("home", sheetId: "initial"));
                 var home = container.Sheets["initial"];
                 await TransitionWaiter.WaitAsync(container.Show("initial", playAnimation: false));
                 await TransitionWaiter.WaitAsync(container.Hide(playAnimation: false));
@@ -1590,8 +1643,7 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Sheet
                 Assert.That(enter.SetupCalled, Is.True);
                 Assert.That(enter.LastTime, Is.EqualTo(enter.Duration));
                 Assert.That(enter.PartnerRectTransform, Is.Null);
-                Assert.That(_scene.AssetLoader.SyncLoadCount("home"), Is.EqualTo(1));
-                Assert.That(_scene.AssetLoader.AsyncLoadCount("home"), Is.Zero);
+                Assert.That(_scene.AssetLoader.LoadCount("home"), Is.EqualTo(1));
                 Assert.That(_scene.AssetLoader.ReleasedKeys, Is.Empty);
             }
 
@@ -1600,7 +1652,7 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Sheet
             {
                 var container = CreateContainer();
                 _scene.CreatePrefab("home");
-                await TransitionWaiter.WaitAsync(container.Register("home", sheetId: "initial", loadAsync: false));
+                await TransitionWaiter.WaitAsync(container.Register("home", sheetId: "initial"));
 
                 await TransitionWaiter.WaitForFailureAsync<KeyNotFoundException>(
                     () => container.ShowByResourceKey("initial", playAnimation: false));
@@ -1806,7 +1858,7 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Sheet
                 var transition = container.Hide(playAnimation: false);
 
                 container.UnregisterAll();
-                await TransitionWaiter.WaitAsync(container.Register("home", sheetId: "home", loadAsync: false));
+                await TransitionWaiter.WaitAsync(container.Register("home", sheetId: "home"));
                 var newHome = container.Sheets["home"];
                 await WaitForResumeTimingAsync(oldHome, resumesAfterDestroy);
                 willExit.SetResult(true);
@@ -1992,7 +2044,7 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Sheet
                 await TransitionWaiter.WaitAsync(container.Show("home", playAnimation: false));
 
                 container.UnregisterAll();
-                await TransitionWaiter.WaitAsync(container.Register("home", sheetId: "home", loadAsync: false));
+                await TransitionWaiter.WaitAsync(container.Register("home", sheetId: "home"));
                 await TransitionWaiter.WaitAsync(container.ShowByResourceKey("home", playAnimation: false));
 
                 Assert.That(container.ActiveSheetId, Is.EqualTo("home"));
@@ -2035,31 +2087,80 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Sheet
             }
 
             [Test]
-            public async Task ロード中の登録がある_その登録をキャンセルし同じIDで始めた新しい登録を維持する()
+            public async Task ロード中の登録がある_ロードをキャンセルして登録を終了する()
+            {
+                var container = CreateContainer();
+                _scene.CreatePrefab("home");
+                _scene.AssetLoader.CompletesImmediately = false;
+                LogAssert.Expect(LogType.Exception, new Regex(nameof(OperationCanceledException)));
+                var registration = container.Register("home", sheetId: "home");
+
+                container.UnregisterAll();
+                var exception = await WaitForExceptionAsync(registration);
+
+                Assert.That(exception, Is.InstanceOf<OperationCanceledException>());
+                Assert.That(container.Sheets, Is.Empty);
+                Assert.That(_scene.AssetLoader.PendingLoadCount("home"), Is.Zero);
+            }
+
+            [Test]
+            public async Task キャンセルに応じないロード中の登録がある_その登録を終了し同じIDで始めた新しい登録を維持する()
             {
                 var container = CreateContainer();
                 _scene.CreatePrefab("home");
                 _scene.CreatePrefab("details").AddComponent<RuntimeSheet>().Identifier = "details";
                 var loadedSheets = new List<(string sheetId, RuntimeSheet sheet)>();
+                _scene.AssetLoader.CompletesImmediately = false;
+                _scene.AssetLoader.IgnoresCancellation = true;
+                LogAssert.Expect(LogType.Exception, new Regex(nameof(OperationCanceledException)));
                 var canceledRegistration = container.Register("home", sheetId: "shared", onLoad: loadedSheets.Add);
 
                 container.UnregisterAll();
                 var newRegistration = container.Register("details", sheetId: "shared");
-                LogAssert.Expect(LogType.Exception, new Regex(nameof(OperationCanceledException)));
-                _scene.AssetLoader.CompleteAsyncLoad("home");
                 var exception = await WaitForExceptionAsync(canceledRegistration);
-
                 Assert.That(exception, Is.InstanceOf<OperationCanceledException>());
+
+                _scene.AssetLoader.CompleteLoad("home");
                 Assert.That(loadedSheets, Is.Empty);
                 Assert.That(_scene.AssetLoader.ReleasedKeys, Is.EqualTo(new[] { "home" }));
                 // The ID is still reserved by the new registration.
                 await TransitionWaiter.WaitForFailureAsync<ArgumentException>(
-                    async () => await container.Register("home", sheetId: "shared", loadAsync: false));
+                    async () => await container.Register("home", sheetId: "shared"));
 
-                _scene.AssetLoader.CompleteAsyncLoad("details");
+                _scene.AssetLoader.CompleteLoad("details");
                 await TransitionWaiter.WaitAsync(newRegistration);
                 Assert.That(container.Sheets["shared"].Identifier, Is.EqualTo("details"));
                 Assert.That(_scene.AssetLoader.ReleasedKeys, Is.EqualTo(new[] { "home" }));
+            }
+
+            [Test]
+            public async Task キャンセルを受けた呼び出し元がすぐに同じIDで登録する_新しい登録を保持する()
+            {
+                var container = CreateContainer();
+                await RegisterSheetsAsync(container, "home");
+                _scene.CreatePrefab("details");
+                _scene.AssetLoader.CompletesImmediately = false;
+                LogAssert.Expect(LogType.Exception, new Regex(nameof(OperationCanceledException)));
+                var registration = RegisterAgainAfterCancellationAsync();
+
+                _scene.AssetLoader.CompletesImmediately = true;
+                container.UnregisterAll();
+                await TransitionWaiter.WaitAsync(registration);
+
+                Assert.That(container.Sheets.Keys, Is.EquivalentTo(new[] { "details" }));
+                Assert.That(_scene.AssetLoader.ReleasedKeys, Is.EqualTo(new[] { "home" }));
+
+                async Awaitable RegisterAgainAfterCancellationAsync()
+                {
+                    try
+                    {
+                        await container.Register("details", sheetId: "details");
+                    }
+                    catch (OperationCanceledException)
+                    {
+                        await container.Register("details", sheetId: "details");
+                    }
+                }
             }
 
             [Test]
@@ -2074,7 +2175,7 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Sheet
                 container.UnregisterAll();
                 Assert.That(container.Sheets, Is.Empty);
                 Assert.That(_scene.AssetLoader.ReleaseCount("home"), Is.EqualTo(1));
-                await TransitionWaiter.WaitAsync(container.Register("home", sheetId: "home", loadAsync: false));
+                await TransitionWaiter.WaitAsync(container.Register("home", sheetId: "home"));
                 var home = container.Sheets["home"];
                 LogAssert.Expect(LogType.Exception, new Regex(nameof(OperationCanceledException)));
                 initialize.SetResult(true);
@@ -2101,7 +2202,7 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Sheet
                 {
                     settings.CallCleanupWhenDestroy = true;
                     LogAssert.Expect(LogType.Exception, new Regex(nameof(OperationCanceledException)));
-                    exception = await WaitForExceptionAsync(container.Register("home", loadAsync: false, onLoad: loaded =>
+                    exception = await WaitForExceptionAsync(container.Register("home", onLoad: loaded =>
                     {
                         loaded.sheet.AddLifecycleEvent(new RecordingSheetLifecycleEvent(eventLog, "home"));
                         container.UnregisterAll();
@@ -2127,7 +2228,7 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Sheet
                 var cleanup = new TaskCompletionSource<bool>();
                 GameObject homeObject = null;
                 LogAssert.Expect(LogType.Exception, "InvalidOperationException: home.Initialize failed.");
-                await WaitForExceptionAsync(container.Register("home", loadAsync: false, onLoad: loaded =>
+                await WaitForExceptionAsync(container.Register("home", onLoad: loaded =>
                 {
                     homeObject = loaded.sheet.gameObject;
                     loaded.sheet.AddLifecycleEvent(new RecordingSheetLifecycleEvent(new List<string>(), "home")
@@ -2160,7 +2261,7 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Sheet
                 await RegisterSheetsAsync(container, "home");
                 _scene.CreatePrefab("details");
                 await TransitionWaiter.WaitAsync(container.Register<TestSheet>("details",
-                    sheetId: "details", loadAsync: false));
+                    sheetId: "details"));
                 await TransitionWaiter.WaitAsync(container.Show("home", playAnimation: false));
                 var home = container.Sheets["home"];
                 var details = (TestSheet)container.Sheets["details"];
@@ -2272,14 +2373,14 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Sheet
             {
                 _scene.CreatePrefab(resourceKey);
                 await TransitionWaiter.WaitAsync(container.Register(resourceKey,
-                    sheetId: resourceKey, loadAsync: false));
+                    sheetId: resourceKey));
             }
         }
 
         private static Awaitable<string> RegisterWithInitializeCompletion(SheetContainer container, string resourceKey,
             string sheetId, Task initializeCompletion)
         {
-            return container.Register(resourceKey, sheetId: sheetId, loadAsync: false, onLoad: loaded =>
+            return container.Register(resourceKey, sheetId: sheetId, onLoad: loaded =>
                 loaded.sheet.AddLifecycleEvent(new RecordingSheetLifecycleEvent(new List<string>(), sheetId)
                 {
                     InitializeCompletion = initializeCompletion
@@ -2382,18 +2483,19 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Sheet
                 _assetLoader = assetLoader;
             }
 
-            public AssetLoadHandle<T> Load<T>(string key) where T : Object => _assetLoader.Load<T>(key);
-
-            public AssetLoadHandle<T> LoadAsync<T>(string key) where T : Object => _assetLoader.LoadAsync<T>(key);
-
-            public void Release(AssetLoadHandle handle)
+            public async Awaitable<AssetHandle<T>> LoadAsync<T>(string key,
+                CancellationToken cancellationToken = default) where T : Object
             {
-                _assetLoader.Release(handle);
-                if (_hasFailed)
-                    return;
+                var assetHandle = await _assetLoader.LoadAsync<T>(key, cancellationToken);
+                return new AssetHandle<T>(assetHandle.Asset, () =>
+                {
+                    assetHandle.Dispose();
+                    if (_hasFailed)
+                        return;
 
-                _hasFailed = true;
-                throw new InvalidOperationException("Release failed.");
+                    _hasFailed = true;
+                    throw new InvalidOperationException("Release failed.");
+                });
             }
         }
     }

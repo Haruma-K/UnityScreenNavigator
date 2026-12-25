@@ -1,5 +1,6 @@
 ﻿using System;
 using System.Collections.Generic;
+using System.Threading;
 using UnityEngine;
 using Object = UnityEngine.Object;
 
@@ -33,19 +34,10 @@ namespace UnityScreenNavigator
             _loader?.PreloadedObjects.Clear();
         }
 
-        public override AssetLoadHandle<T> Load<T>(string key)
+        public override Awaitable<AssetHandle<T>> LoadAsync<T>(string key,
+            CancellationToken cancellationToken = default)
         {
-            return _loader.Load<T>(key);
-        }
-
-        public override AssetLoadHandle<T> LoadAsync<T>(string key)
-        {
-            return _loader.LoadAsync<T>(key);
-        }
-
-        public override void Release(AssetLoadHandle handle)
-        {
-            _loader.Release(handle);
+            return _loader.LoadAsync<T>(key, cancellationToken);
         }
 
         [Serializable]

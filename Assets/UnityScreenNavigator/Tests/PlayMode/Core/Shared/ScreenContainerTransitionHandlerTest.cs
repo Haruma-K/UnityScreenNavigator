@@ -180,14 +180,13 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Shared
                     settings.ControlInteractionsOfAllContainers = true;
                     var container = await CreateContainerInTransitionAsync(ContainerKind.Page,
                         Guid.NewGuid().ToString());
-                    var remainingTransition = remainingContainer.Push("remaining", playAnimation: false,
-                        loadAsync: true);
+                    var remainingTransition = remainingContainer.Push("remaining", playAnimation: false);
 
                     await DestroyContainerAsync(container);
                     Assert.That(remainingContainer.Interactable, Is.False);
                     Assert.That(idleContainers.Select(idleContainer => idleContainer.Interactable), Is.All.False);
 
-                    _scene.AssetLoader.CompleteAsyncLoad("remaining");
+                    _scene.AssetLoader.CompleteLoad("remaining");
                     await TransitionWaiter.WaitAsync(remainingTransition);
                     Assert.That(remainingContainer.Interactable, Is.True);
                     Assert.That(idleContainers.Select(idleContainer => idleContainer.Interactable), Is.All.True);
@@ -266,18 +265,19 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Shared
                 case ContainerKind.Page:
                     var pageContainer = CreateContainer<PageContainer>(containerName);
                     pageContainer.AssetLoader = _scene.AssetLoader;
-                    _ = pageContainer.Push("in-transition", playAnimation: false, loadAsync: true);
+                    _scene.AssetLoader.CompletesImmediately = false;
+                    _ = pageContainer.Push("in-transition", playAnimation: false);
                     return pageContainer;
                 case ContainerKind.Modal:
                     var modalContainer = CreateContainer<ModalContainer>(containerName);
                     modalContainer.AssetLoader = _scene.AssetLoader;
-                    _ = modalContainer.Push("in-transition", playAnimation: false, loadAsync: true);
+                    _scene.AssetLoader.CompletesImmediately = false;
+                    _ = modalContainer.Push("in-transition", playAnimation: false);
                     return modalContainer;
                 case ContainerKind.Sheet:
                     var sheetContainer = CreateContainer<SheetContainer>(containerName);
                     sheetContainer.AssetLoader = _scene.AssetLoader;
-                    await TransitionWaiter.WaitAsync(sheetContainer.Register("in-transition", sheetId: "in-transition",
-                        loadAsync: false));
+                    await TransitionWaiter.WaitAsync(sheetContainer.Register("in-transition", sheetId: "in-transition"));
                     // Show does not load the asset, so keep the transition pending in WillEnter.
                     var willEnter = new TaskCompletionSource<bool>();
                     sheetContainer.Sheets["in-transition"].AddLifecycleEvent(

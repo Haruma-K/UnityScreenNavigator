@@ -1,6 +1,7 @@
 ﻿using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Threading;
 using UnityEngine;
 using UnityEngine.UI;
 
@@ -106,6 +107,7 @@ namespace UnityScreenNavigator
         private void OnDestroy()
         {
             _isDestroyed = true;
+            var canceledRegistrations = RemoveRegistrationsInProgress();
 
             try
             {
@@ -119,6 +121,8 @@ namespace UnityScreenNavigator
             finally
             {
                 Instances.Remove(this);
+
+                CancelLoads(canceledRegistrations);
 
                 // Null if Awake failed before creating it.
                 _transitionHandler?.End();
@@ -242,15 +246,14 @@ namespace UnityScreenNavigator
         /// </summary>
         /// <param name="resourceKey"></param>
         /// <param name="onLoad"></param>
-        /// <param name="loadAsync"></param>
         /// <param name="sheetId"></param>
         /// <returns>The ID of the registered sheet.</returns>
         /// <exception cref="ArgumentNullException"></exception>
         public Awaitable<string> Register(string resourceKey,
-            Action<(string sheetId, Sheet sheet)> onLoad = null, bool loadAsync = true, string sheetId = null)
+            Action<(string sheetId, Sheet sheet)> onLoad = null, string sheetId = null)
         {
             return LogRegistrationExceptionsAndRethrow(
-                RegisterAsync(typeof(Sheet), resourceKey, onLoad, loadAsync, sheetId));
+                RegisterAsync(typeof(Sheet), resourceKey, onLoad, sheetId));
         }
 
         /// <summary>
@@ -259,15 +262,14 @@ namespace UnityScreenNavigator
         /// <param name="sheetType"></param>
         /// <param name="resourceKey"></param>
         /// <param name="onLoad"></param>
-        /// <param name="loadAsync"></param>
         /// <param name="sheetId"></param>
         /// <returns>The ID of the registered sheet.</returns>
         /// <exception cref="ArgumentNullException"></exception>
         public Awaitable<string> Register(Type sheetType, string resourceKey,
-            Action<(string sheetId, Sheet sheet)> onLoad = null, bool loadAsync = true, string sheetId = null)
+            Action<(string sheetId, Sheet sheet)> onLoad = null, string sheetId = null)
         {
             return LogRegistrationExceptionsAndRethrow(
-                RegisterAsync(sheetType, resourceKey, onLoad, loadAsync, sheetId));
+                RegisterAsync(sheetType, resourceKey, onLoad, sheetId));
         }
 
         /// <summary>
@@ -275,20 +277,19 @@ namespace UnityScreenNavigator
         /// </summary>
         /// <param name="resourceKey"></param>
         /// <param name="onLoad"></param>
-        /// <param name="loadAsync"></param>
         /// <param name="sheetId"></param>
         /// <returns>The ID of the registered sheet.</returns>
         /// <exception cref="ArgumentNullException"></exception>
         public Awaitable<string> Register<TSheet>(string resourceKey,
-            Action<(string sheetId, TSheet sheet)> onLoad = null, bool loadAsync = true, string sheetId = null)
+            Action<(string sheetId, TSheet sheet)> onLoad = null, string sheetId = null)
             where TSheet : Sheet
         {
             return LogRegistrationExceptionsAndRethrow(RegisterAsync(typeof(TSheet), resourceKey,
-                x => onLoad?.Invoke((x.sheetId, (TSheet)x.sheet)), loadAsync, sheetId));
+                x => onLoad?.Invoke((x.sheetId, (TSheet)x.sheet)), sheetId));
         }
 
         private async Awaitable<string> RegisterAsync(Type sheetType, string resourceKey,
-            Action<(string sheetId, Sheet sheet)> onLoad = null, bool loadAsync = true, string sheetId = null)
+            Action<(string sheetId, Sheet sheet)> onLoad = null, string sheetId = null)
         {
             if (resourceKey == null)
                 throw new ArgumentNullException(nameof(resourceKey));
@@ -303,7 +304,7 @@ namespace UnityScreenNavigator
             _registrationsInProgress.Add(sheetId, registration);
             try
             {
-                var sheet = await LoadSheetAsync(sheetType, resourceKey, loadAsync, registration);
+                var sheet = await LoadSheetAsync(sheetType, resourceKey, registration);
                 var context = new SheetRegisterContext(resourceKey, sheetId, sheet);
                 await AddAndInitializeSheetAsync(context, registration, onLoad);
                 return sheetId;
@@ -317,7 +318,10 @@ namespace UnityScreenNavigator
             {
                 // If canceled, it has already been removed and another registration may be using the same ID.
                 if (!registration.IsCanceled)
+                {
                     _registrationsInProgress.Remove(sheetId);
+                    registration.LoadCancellation.Dispose();
+                }
             }
         }
 
@@ -605,19 +609,40 @@ namespace UnityScreenNavigator
             _sheets.Clear();
             _sheetNameToIds.Clear();
             ActiveSheetId = null;
+            var canceledRegistrations = RemoveRegistrationsInProgress();
 
             ReleaseAllSheets();
+            CancelLoads(canceledRegistrations);
         }
 
         /// <summary>
-        ///     Cancels the registrations in progress, and destroys all the loaded sheets without waiting for their Cleanup.
+        ///     Marks the registrations in progress as canceled. Call <see cref="CancelLoads" /> after updating the state of the container.
+        /// </summary>
+        private IReadOnlyList<SheetRegistration> RemoveRegistrationsInProgress()
+        {
+            var registrations = _registrationsInProgress.Values.ToArray();
+            _registrationsInProgress.Clear();
+
+            foreach (var registration in registrations)
+                registration.IsCanceled = true;
+
+            return registrations;
+        }
+
+        /// <summary>
+        ///     Resumes the registrations synchronously, and their callers may access the container or register a sheet again.
+        /// </summary>
+        private static void CancelLoads(IReadOnlyList<SheetRegistration> canceledRegistrations)
+        {
+            foreach (var registration in canceledRegistrations)
+                registration.LoadCancellation.CancelAndLogException();
+        }
+
+        /// <summary>
+        ///     Destroys all the loaded sheets without waiting for their Cleanup.
         /// </summary>
         private void ReleaseAllSheets()
         {
-            foreach (var registration in _registrationsInProgress.Values)
-                registration.IsCanceled = true;
-            _registrationsInProgress.Clear();
-
             // Enumerate a copy because Cleanup may register a sheet or complete the release of another sheet.
             var loadedSheets = _loadedSheets.Values.ToArray();
 
@@ -673,20 +698,7 @@ namespace UnityScreenNavigator
 
             if (sheet != null)
                 Destroy(sheet.gameObject);
-            ReleaseAsset(loadedSheet.AssetLoader, loadedSheet.AssetLoadHandle);
-        }
-
-        private static void ReleaseAsset(IAssetLoader assetLoader, AssetLoadHandle<GameObject> assetLoadHandle)
-        {
-            try
-            {
-                assetLoader.Release(assetLoadHandle);
-            }
-            catch (Exception exception)
-            {
-                // Log it here so that it neither replaces the exception of the registration nor stops releasing the other sheets.
-                Debug.LogException(exception);
-            }
+            loadedSheet.AssetHandle.DisposeAndLogException();
         }
 
         /// <summary>
@@ -696,23 +708,21 @@ namespace UnityScreenNavigator
         private async Awaitable<Sheet> LoadSheetAsync(
             Type sheetType,
             string resourceKey,
-            bool loadAsync,
             SheetRegistration registration
         )
         {
-            // AssetLoader may be replaced before the release, so keep the one that loads the asset.
-            var assetLoader = AssetLoader;
-            var assetLoadHandle = loadAsync
-                ? assetLoader.LoadAsync<GameObject>(resourceKey)
-                : assetLoader.Load<GameObject>(resourceKey);
+            ThrowIfRegistrationCanceled(registration);
+
+            var assetHandle = await AssetLoader.LoadUntilCanceledAsync<GameObject>(resourceKey,
+                registration.LoadCancellation.Token);
 
             GameObject instance = null;
             try
             {
-                await assetLoadHandle.WaitForCompletionAsync();
+                // The load may finish after the registration is canceled but before its load is canceled.
                 ThrowIfRegistrationCanceled(registration);
 
-                instance = Instantiate(assetLoadHandle.Result);
+                instance = Instantiate(assetHandle.Asset);
                 if (!instance.TryGetComponent(sheetType, out var c))
                     c = instance.AddComponent(sheetType);
 
@@ -724,14 +734,14 @@ namespace UnityScreenNavigator
                 // Awake of the sheet may cancel the registration.
                 ThrowIfRegistrationCanceled(registration);
 
-                _loadedSheets.Add(sheet, new LoadedSheet(sheet, assetLoader, assetLoadHandle));
+                _loadedSheets.Add(sheet, new LoadedSheet(sheet, assetHandle));
                 return sheet;
             }
             catch
             {
                 if (instance != null)
                     Destroy(instance);
-                ReleaseAsset(assetLoader, assetLoadHandle);
+                assetHandle.DisposeAndLogException();
                 throw;
             }
         }
@@ -742,20 +752,23 @@ namespace UnityScreenNavigator
             ///     True if all the sheets are unregistered or the container is destroyed before the registration finishes.
             /// </summary>
             public bool IsCanceled { get; set; }
+
+            /// <summary>
+            ///     Canceled after <see cref="IsCanceled" /> becomes true and the loaded sheets are released.
+            /// </summary>
+            public CancellationTokenSource LoadCancellation { get; } = new();
         }
 
         private sealed class LoadedSheet
         {
-            public LoadedSheet(Sheet sheet, IAssetLoader assetLoader, AssetLoadHandle<GameObject> assetLoadHandle)
+            public LoadedSheet(Sheet sheet, AssetHandle<GameObject> assetHandle)
             {
                 Sheet = sheet;
-                AssetLoader = assetLoader;
-                AssetLoadHandle = assetLoadHandle;
+                AssetHandle = assetHandle;
             }
 
             public Sheet Sheet { get; }
-            public IAssetLoader AssetLoader { get; }
-            public AssetLoadHandle<GameObject> AssetLoadHandle { get; }
+            public AssetHandle<GameObject> AssetHandle { get; }
 
             /// <summary>
             ///     True from the start of the initialization until the start of Cleanup.

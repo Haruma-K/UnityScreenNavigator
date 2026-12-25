@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Reflection;
 using System.Text.RegularExpressions;
+using System.Threading;
 using System.Threading.Tasks;
 using NUnit.Framework;
 using UnityEngine;
@@ -44,7 +45,7 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Page
             };
 
             [Test]
-            public async Task 空のコンテナにIDを指定してアニメーションなしで同期ロードする_指定IDのページを初期化して表示する()
+            public async Task 空のコンテナにIDを指定してアニメーションなしで遷移する_指定IDのページを初期化して表示する()
             {
                 var container = CreateContainer();
                 var prefab = RegisterPage("home");
@@ -52,13 +53,12 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Page
                 var eventLog = new List<string>();
                 var loadedPages = new List<(string pageId, RuntimePage page)>();
 
-                var transition = container.Push("home", playAnimation: false, pageId: "initial",
-                    loadAsync: false, onLoad: loadedPage =>
-                    {
-                        loadedPages.Add(loadedPage);
-                        eventLog.Add("OnLoad");
-                        loadedPage.page.AddLifecycleEvent(new RecordingPageLifecycleEvent(eventLog, "home"));
-                    });
+                var transition = container.Push("home", playAnimation: false, pageId: "initial", onLoad: loadedPage =>
+                {
+                    loadedPages.Add(loadedPage);
+                    eventLog.Add("OnLoad");
+                    loadedPage.page.AddLifecycleEvent(new RecordingPageLifecycleEvent(eventLog, "home"));
+                });
                 Assert.That(loadedPages, Has.Count.EqualTo(1));
                 await TransitionWaiter.WaitAsync(transition);
 
@@ -75,8 +75,7 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Page
                 Assert.That(rect.offsetMax, Is.EqualTo(Vector2.zero));
                 Assert.That(container.IsInTransition, Is.False);
                 Assert.That(page.GetComponent<RecordingTransitionAnimation>().SetupCalled, Is.False);
-                Assert.That(_scene.AssetLoader.SyncLoadCount("home"), Is.EqualTo(1));
-                Assert.That(_scene.AssetLoader.AsyncLoadCount("home"), Is.Zero);
+                Assert.That(_scene.AssetLoader.LoadCount("home"), Is.EqualTo(1));
                 Assert.That(loadedPages, Is.EqualTo(new[] { ("initial", page) }));
                 Assert.That(eventLog, Is.EqualTo(new[]
                 {
@@ -85,12 +84,12 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Page
             }
 
             [Test]
-            public async Task 履歴のあるコンテナにIDを省略して非同期ロードする_ロードとアニメーションの完了後に新しいページを表示する()
+            public async Task 履歴のあるコンテナにIDを省略して遷移する_ロードとアニメーションの完了後に新しいページを表示する()
             {
                 var container = CreateContainer();
                 var homePrefab = RegisterPage("home");
                 AddAnimation(homePrefab, homePrefab.AnimationContainer.PushExitAnimations);
-                await TransitionWaiter.WaitAsync(container.Push("home", playAnimation: false, loadAsync: false));
+                await TransitionWaiter.WaitAsync(container.Push("home", playAnimation: false));
                 var homeId = container.OrderedPagesIds[0];
                 var home = container.Pages[homeId];
 
@@ -103,7 +102,8 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Page
 
                 async Awaitable PushDetailsAsync()
                 {
-                    await container.Push("details", playAnimation: true, loadAsync: true, onLoad: loadedPages.Add);
+                    _scene.AssetLoader.CompletesImmediately = false;
+                    await container.Push("details", playAnimation: true, onLoad: loadedPages.Add);
                     stateOnCompletion = (container.OrderedPagesIds.ToArray(), container.IsInTransition);
                 }
 
@@ -112,11 +112,10 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Page
                 Assert.That(container.OrderedPagesIds, Is.EqualTo(new[] { homeId }));
                 Assert.That(home.gameObject.activeInHierarchy, Is.True);
 
-                _scene.AssetLoader.CompleteAsyncLoad("details");
+                _scene.AssetLoader.CompleteLoad("details");
                 await TransitionWaiter.WaitAsync(transition);
 
-                Assert.That(_scene.AssetLoader.AsyncLoadCount("details"), Is.EqualTo(1));
-                Assert.That(_scene.AssetLoader.SyncLoadCount("details"), Is.Zero);
+                Assert.That(_scene.AssetLoader.LoadCount("details"), Is.EqualTo(1));
                 Assert.That(loadedPages, Has.Count.EqualTo(1));
                 var (detailsId, details) = loadedPages[0];
                 Assert.That(detailsId, Is.Not.Null.And.Not.Empty);
@@ -138,7 +137,7 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Page
             }
 
             [Test]
-            public async Task 非同期ロードに失敗する_アセットを解放して例外を返し再び遷移できる()
+            public async Task ロードに失敗する_例外を返し再び遷移できる()
             {
                 var container = CreateContainer();
                 await PushPagesAsync(container, "home");
@@ -147,8 +146,9 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Page
                 var loadException = new TimeoutException("Load failed.");
 
                 LogAssert.Expect(LogType.Exception, "TimeoutException: Load failed.");
-                var transition = container.Push("details", playAnimation: false, loadAsync: true, onLoad: loadedPages.Add);
-                _scene.AssetLoader.FailAsyncLoad("details", loadException);
+                _scene.AssetLoader.CompletesImmediately = false;
+                var transition = container.Push("details", playAnimation: false, onLoad: loadedPages.Add);
+                _scene.AssetLoader.FailLoad("details", loadException);
                 var (exception, isInTransition) = await WaitForExceptionAsync(container, transition);
 
                 Assert.That(exception, Is.SameAs(loadException));
@@ -157,25 +157,11 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Page
                 Assert.That(container.OrderedPagesIds, Is.EqualTo(new[] { "home" }));
                 Assert.That(container.Pages.Keys, Is.EquivalentTo(new[] { "home" }));
                 Assert.That(container.Pages["home"].gameObject.activeInHierarchy, Is.True);
-                Assert.That(_scene.AssetLoader.ReleaseCount("details"), Is.EqualTo(1));
 
+                _scene.AssetLoader.CompletesImmediately = true;
                 await TransitionWaiter.WaitAsync(container.Push("details", playAnimation: false,
-                    pageId: "details", loadAsync: false));
+                    pageId: "details"));
                 Assert.That(container.OrderedPagesIds, Is.EqualTo(new[] { "home", "details" }));
-            }
-
-            [Test]
-            public async Task アセットローダーが例外を設定せずに失敗する_アセットを解放して例外を返す()
-            {
-                var assetLoader = new AssetLoaderFailingWithoutException();
-                var container = CreateContainer();
-                container.AssetLoader = assetLoader;
-
-                await TransitionWaiter.WaitForFailureAsync<InvalidOperationException>(
-                    () => container.Push("home", playAnimation: false, loadAsync: false));
-
-                Assert.That(container.IsInTransition, Is.False);
-                Assert.That(assetLoader.ReleaseCount, Is.EqualTo(1));
             }
 
             [Test]
@@ -185,7 +171,7 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Page
                 _scene.CreatePrefab("home");
 
                 await TransitionWaiter.WaitForFailureAsync<InvalidCastException>(
-                    () => container.Push(typeof(CanvasGroup), "home", playAnimation: false, loadAsync: false));
+                    () => container.Push(typeof(CanvasGroup), "home", playAnimation: false));
                 await TransitionWaiter.WaitUntilAsync(() => Object
                     .FindObjectsByType<CanvasGroup>(FindObjectsInactive.Include, FindObjectsSortMode.None)
                     .All(canvasGroup => canvasGroup.name != "home(Clone)"), "the instantiated object to be destroyed");
@@ -203,12 +189,12 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Page
                 var home = container.Pages["home"];
 
                 await TransitionWaiter.WaitForFailureAsync<ArgumentException>(
-                    () => container.Push("home", playAnimation: false, pageId: "home", loadAsync: false));
+                    () => container.Push("home", playAnimation: false, pageId: "home"));
 
                 Assert.That(container.IsInTransition, Is.False);
                 Assert.That(container.Pages["home"], Is.SameAs(home));
                 Assert.That(home.gameObject.activeInHierarchy, Is.True);
-                Assert.That(_scene.AssetLoader.SyncLoadCount("home"), Is.EqualTo(1));
+                Assert.That(_scene.AssetLoader.LoadCount("home"), Is.EqualTo(1));
 
                 await TransitionWaiter.WaitAsync(container.Pop(playAnimation: false));
                 await TransitionWaiter.WaitUntilAsync(() => home == null, "the existing page to be destroyed");
@@ -236,7 +222,7 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Page
 
                 LogAssert.Expect(LogType.Exception, $"InvalidOperationException: {failingEvent} failed.");
                 var (exception, isInTransition) = await WaitForExceptionAsync(container, container.Push("details",
-                    playAnimation: true, pageId: "details", loadAsync: false, onLoad: loaded =>
+                    playAnimation: true, pageId: "details", onLoad: loaded =>
                     {
                         detailsObject = loaded.page.gameObject;
                         loaded.page.AddLifecycleEvent(
@@ -264,7 +250,7 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Page
                 homeListener.FailingEvent = null;
                 receiver.FailingEvent = null;
                 await TransitionWaiter.WaitAsync(container.Push("details", playAnimation: false,
-                    pageId: "details", loadAsync: false));
+                    pageId: "details"));
                 Assert.That(container.OrderedPagesIds, Is.EqualTo(new[] { "home", "details" }));
             }
 
@@ -283,7 +269,7 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Page
 
                 LogAssert.Expect(LogType.Exception, new Regex("failed."));
                 var (exception, _) = await WaitForExceptionAsync(container, container.Push("details",
-                    playAnimation: false, loadAsync: false, onLoad: loaded => loaded.page.AddLifecycleEvent(
+                    playAnimation: false, onLoad: loaded => loaded.page.AddLifecycleEvent(
                         new RecordingPageLifecycleEvent(eventLog, "details") { FailingEvent = "details.WillPushEnter" })));
 
                 Assert.That(exception, Is.TypeOf<AggregateException>());
@@ -304,7 +290,7 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Page
                 GameObject homeObject = null;
 
                 LogAssert.Expect(LogType.Exception, "InvalidOperationException: home.WillPushEnter failed.");
-                await WaitForExceptionAsync(container, container.Push("home", playAnimation: false, loadAsync: false,
+                await WaitForExceptionAsync(container, container.Push("home", playAnimation: false,
                     onLoad: loaded =>
                     {
                         homeObject = loaded.page.gameObject;
@@ -335,7 +321,7 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Page
                 LogAssert.Expect(LogType.Exception, "InvalidOperationException: cleanup.Cleanup failed.");
                 LogAssert.Expect(LogType.Exception, "InvalidOperationException: enter.WillPushEnter failed.");
                 var (exception, _) = await WaitForExceptionAsync(container, container.Push("home",
-                    playAnimation: false, loadAsync: false, onLoad: loaded =>
+                    playAnimation: false, onLoad: loaded =>
                     {
                         homeObject = loaded.page.gameObject;
                         loaded.page.AddLifecycleEvent(
@@ -358,7 +344,7 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Page
                 RegisterPage("details");
                 RuntimePage details = null;
                 var willPushEnter = new TaskCompletionSource<bool>();
-                var transition = container.Push("details", playAnimation: false, loadAsync: false, onLoad: loaded =>
+                var transition = container.Push("details", playAnimation: false, onLoad: loaded =>
                 {
                     details = loaded.page;
                     details.AddLifecycleEvent(new RecordingPageLifecycleEvent(new List<string>(), "details")
@@ -389,7 +375,7 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Page
                 var eventLog = new List<string>();
 
                 LogAssert.Expect(LogType.Exception, "InvalidOperationException: OnLoad failed.");
-                await WaitForExceptionAsync(container, container.Push("home", playAnimation: false, loadAsync: false,
+                await WaitForExceptionAsync(container, container.Push("home", playAnimation: false,
                     onLoad: loaded =>
                     {
                         loaded.page.AddLifecycleEvent(new RecordingPageLifecycleEvent(eventLog, "home"));
@@ -405,13 +391,13 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Page
             {
                 var container = CreateContainer();
                 RegisterPage("home");
-                await TransitionWaiter.WaitAsync(container.Preload("home", loadAsync: false));
+                await TransitionWaiter.WaitAsync(container.Preload("home"));
 
                 await TransitionWaiter.WaitForFailureAsync<InvalidOperationException>(() => container.Push("home",
-                    playAnimation: false, loadAsync: false, onLoad: _ => throw new InvalidOperationException()));
+                    playAnimation: false, onLoad: _ => throw new InvalidOperationException()));
 
                 // Push loads its own handle even if the resource is preloaded, so only that handle is released.
-                Assert.That(_scene.AssetLoader.SyncLoadCount("home"), Is.EqualTo(2));
+                Assert.That(_scene.AssetLoader.LoadCount("home"), Is.EqualTo(2));
                 Assert.That(_scene.AssetLoader.ReleaseCount("home"), Is.EqualTo(1));
                 Assert.That(container.IsPreloaded("home"), Is.True);
 
@@ -426,7 +412,7 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Page
                 var container = CreateContainer();
                 RegisterPage("loading");
                 await TransitionWaiter.WaitAsync(container.Push("loading", playAnimation: false, stack: false,
-                    pageId: "loading", loadAsync: false));
+                    pageId: "loading"));
                 var loadingObject = container.Pages["loading"].gameObject;
                 var eventLog = new List<string>();
                 container.Pages["loading"].AddLifecycleEvent(
@@ -437,7 +423,7 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Page
 
                 LogAssert.Expect(LogType.Exception, $"InvalidOperationException: {failingEvent} failed.");
                 var (exception, isInTransition) = await WaitForExceptionAsync(container, container.Push("details",
-                    playAnimation: false, pageId: "details", loadAsync: false,
+                    playAnimation: false, pageId: "details",
                     onLoad: loaded => loaded.page.AddLifecycleEvent(
                         new RecordingPageLifecycleEvent(eventLog, "details") { FailingEvent = failingEvent })));
 
@@ -465,7 +451,7 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Page
                 var container = CreateContainer();
                 RegisterPage("loading");
                 await TransitionWaiter.WaitAsync(container.Push("loading", playAnimation: false, stack: false,
-                    pageId: "loading", loadAsync: false));
+                    pageId: "loading"));
                 var loadingObject = container.Pages["loading"].gameObject;
                 container.Pages["loading"].AddLifecycleEvent(
                     new RecordingPageLifecycleEvent(new List<string>(), "loading") { FailingEvent = "loading.Cleanup" });
@@ -489,7 +475,7 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Page
                 await TransitionWaiter.WaitAsync(container.Pop(playAnimation: false));
 
                 await TransitionWaiter.WaitAsync(container.Push("home", playAnimation: false,
-                    pageId: "home", loadAsync: false));
+                    pageId: "home"));
                 cleanup.SetResult(true);
                 await TransitionWaiter.WaitUntilAsync(() => oldPageObject == null, "the old page to be destroyed");
 
@@ -512,11 +498,12 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Page
                     settings.EnableInteractionInTransition = false;
                     settings.ControlInteractionsOfAllContainers = controlAllContainers;
 
-                    var transition = container.Push("home", playAnimation: false, loadAsync: true);
+                    _scene.AssetLoader.CompletesImmediately = false;
+                    var transition = container.Push("home", playAnimation: false);
                     Assert.That(container.Interactable, Is.False);
                     Assert.That(other.Interactable, Is.EqualTo(!controlAllContainers));
 
-                    _scene.AssetLoader.CompleteAsyncLoad("home");
+                    _scene.AssetLoader.CompleteLoad("home");
                     await TransitionWaiter.WaitAsync(transition);
                     Assert.That(container.Interactable, Is.True);
                     Assert.That(other.Interactable, Is.True);
@@ -535,10 +522,11 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Page
                 await PushPagesAsync(container, "home");
                 RegisterPage("details");
                 RegisterPage("extra");
-                var transition = container.Push("details", playAnimation: false, pageId: "details", loadAsync: true);
+                _scene.AssetLoader.CompletesImmediately = false;
+                var transition = container.Push("details", playAnimation: false, pageId: "details");
 
                 await TransitionWaiter.WaitForFailureAsync<InvalidOperationException>(
-                    () => container.Push("extra", playAnimation: false, loadAsync: false));
+                    () => container.Push("extra", playAnimation: false));
                 await TransitionWaiter.WaitForFailureAsync<InvalidOperationException>(
                     () => container.Pop(playAnimation: false));
 
@@ -546,7 +534,7 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Page
                 Assert.That(container.OrderedPagesIds, Is.EqualTo(new[] { "home" }));
                 Assert.That(container.Pages.Keys, Is.EquivalentTo(new[] { "home" }));
 
-                _scene.AssetLoader.CompleteAsyncLoad("details");
+                _scene.AssetLoader.CompleteLoad("details");
                 await TransitionWaiter.WaitAsync(transition);
                 Assert.That(container.OrderedPagesIds, Is.EqualTo(new[] { "home", "details" }));
                 Assert.That(container.IsInTransition, Is.False);
@@ -573,7 +561,7 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Page
                 await PushPagesAsync(container, "home");
                 RegisterPage("loading");
                 await TransitionWaiter.WaitAsync(container.Push("loading", playAnimation: false, stack: false,
-                    pageId: "loading", loadAsync: false));
+                    pageId: "loading"));
                 var loadingPage = container.Pages["loading"];
                 var loadingObject = loadingPage.gameObject;
                 Assert.That(loadingObject.activeInHierarchy, Is.True);
@@ -597,7 +585,7 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Page
                 TestPage loadedPage = null;
 
                 await TransitionWaiter.WaitAsync(container.Push<TestPage>("home", playAnimation: false,
-                    pageId: "home", loadAsync: false, onLoad: loaded => loadedPage = loaded.page));
+                    pageId: "home", onLoad: loaded => loadedPage = loaded.page));
 
                 Assert.That(loadedPage, Is.Not.Null);
                 Assert.That(container.Pages["home"], Is.SameAs(loadedPage));
@@ -611,7 +599,7 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Page
                 _scene.CreatePrefab("home");
 
                 await TransitionWaiter.WaitAsync(container.Push(typeof(TestPage), "home", playAnimation: false,
-                    pageId: "home", loadAsync: false));
+                    pageId: "home"));
 
                 Assert.That(container.Pages["home"], Is.TypeOf<TestPage>());
                 Assert.That(container.Pages["home"].gameObject.activeInHierarchy, Is.True);
@@ -630,7 +618,7 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Page
 
                 LogAssert.Expect(LogType.Exception, new Regex($"{failurePoint} failed."));
                 var (exception, isInTransition) = await WaitForExceptionAsync(container, container.Push("details",
-                    playAnimation: true, pageId: "details", loadAsync: false, onLoad: loaded => AddFailingAnimation(
+                    playAnimation: true, pageId: "details", onLoad: loaded => AddFailingAnimation(
                         loaded.page, loaded.page.AnimationContainer.PushEnterAnimations, failurePoint)));
 
                 Assert.That(exception, Is.TypeOf<AggregateException>());
@@ -669,7 +657,7 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Page
                 LogAssert.Expect(LogType.Exception, "InvalidOperationException: Progress listener failed.");
                 LogAssert.Expect(LogType.Exception, "InvalidOperationException: Setup failed.");
                 var (exception, isInTransition) = await WaitForExceptionAsync(container, container.Push("home",
-                    playAnimation: true, pageId: "home", loadAsync: false, onLoad: loaded =>
+                    playAnimation: true, pageId: "home", onLoad: loaded =>
                     {
                         AddFailingAnimation(loaded.page, loaded.page.AnimationContainer.PushEnterAnimations,
                             TransitionAnimationFailurePoint.Setup);
@@ -693,7 +681,7 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Page
                 var eventLog = new List<string>();
 
                 var (exception, isInTransition) = await WaitForExceptionAsync(container, container.Push("home",
-                    playAnimation: true, pageId: "home", loadAsync: false, onLoad: loaded =>
+                    playAnimation: true, pageId: "home", onLoad: loaded =>
                     {
                         loaded.page.AddLifecycleEvent(new RecordingPageLifecycleEvent(eventLog, "home"));
                         AddAnimation(loaded.page, loaded.page.AnimationContainer.PushEnterAnimations);
@@ -722,7 +710,7 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Page
                     TransitionAnimationFailurePoint.SetTime);
                 RegisterPage("details");
                 RuntimePage details = null;
-                var transition = container.Push("details", playAnimation: true, loadAsync: false, onLoad: loaded =>
+                var transition = container.Push("details", playAnimation: true, onLoad: loaded =>
                 {
                     details = loaded.page;
                     AddFailingAnimation(details, details.AnimationContainer.PushEnterAnimations,
@@ -741,22 +729,76 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Page
             }
 
             [Test]
-            public async Task ロード中にコンテナを破棄する_ロード完了後にページを生成せずアセットを解放する()
+            public async Task ロード中にコンテナを破棄する_ロードをキャンセルしてページを生成しない()
             {
                 var container = CreateContainer();
                 RegisterPage("home");
                 var loadedPages = new List<(string pageId, RuntimePage page)>();
-                var transition = container.Push("home", playAnimation: false, loadAsync: true, onLoad: loadedPages.Add);
-                await DestroyContainerAsync(container);
+                _scene.AssetLoader.CompletesImmediately = false;
+                var transition = container.Push("home", playAnimation: false, onLoad: loadedPages.Add);
 
-                _scene.AssetLoader.CompleteAsyncLoad("home");
+                await DestroyContainerAsync(container);
                 var (exception, isInTransition) = await WaitForExceptionAsync(container, transition);
 
                 Assert.That(exception, Is.InstanceOf<OperationCanceledException>());
+                Assert.That(exception.InnerException, Is.Null);
                 Assert.That(isInTransition, Is.False);
+                Assert.That(loadedPages, Is.Empty);
+                Assert.That(_scene.AssetLoader.PendingLoadCount("home"), Is.Zero);
+                LogAssert.NoUnexpectedReceived();
+            }
+
+            [Test]
+            public async Task キャンセルに応じないロード中にコンテナを破棄する_完了を待たず終了し遅れて届いたアセットを解放する()
+            {
+                var container = CreateContainer();
+                RegisterPage("home");
+                var loadedPages = new List<(string pageId, RuntimePage page)>();
+                _scene.AssetLoader.CompletesImmediately = false;
+                _scene.AssetLoader.IgnoresCancellation = true;
+                var transition = container.Push("home", playAnimation: false, onLoad: loadedPages.Add);
+
+                await DestroyContainerAsync(container);
+                var (exception, isInTransition) = await WaitForExceptionAsync(container, transition);
+                Assert.That(exception, Is.InstanceOf<OperationCanceledException>());
+                Assert.That(isInTransition, Is.False);
+
+                _scene.AssetLoader.CompleteLoad("home");
                 Assert.That(loadedPages, Is.Empty);
                 Assert.That(_scene.AssetLoader.ReleaseCount("home"), Is.EqualTo(1));
                 LogAssert.NoUnexpectedReceived();
+            }
+
+            [Test]
+            public async Task ロード中にコンテナを破棄する_キャンセルを受けた呼び出し元は破棄されたコンテナを取得できない()
+            {
+                var containerName = Guid.NewGuid().ToString();
+                var container = CreateContainer(containerName);
+                RegisterPage("home");
+                _scene.AssetLoader.CompletesImmediately = false;
+                var foundContainer = container;
+                var instancesContainDestroyedContainer = true;
+                var transition = FindContainerAfterCancellationAsync();
+
+                await DestroyContainerAsync(container);
+                await TransitionWaiter.WaitAsync(transition);
+
+                Assert.That(ReferenceEquals(foundContainer, null), Is.True);
+                Assert.That(instancesContainDestroyedContainer, Is.False);
+
+                async Awaitable FindContainerAfterCancellationAsync()
+                {
+                    try
+                    {
+                        await container.Push("home", playAnimation: false);
+                    }
+                    catch (OperationCanceledException)
+                    {
+                        foundContainer = PageContainer.Find(containerName);
+                        instancesContainDestroyedContainer =
+                            PageContainer.Instances.Exists(instance => ReferenceEquals(instance, container));
+                    }
+                }
             }
 
             [Test]
@@ -767,7 +809,7 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Page
                 RegisterPage("details");
                 var eventLog = new List<string>();
                 var willPushEnter = new TaskCompletionSource<bool>();
-                var transition = container.Push("details", playAnimation: false, loadAsync: false,
+                var transition = container.Push("details", playAnimation: false,
                     onLoad: loaded => loaded.page.AddLifecycleEvent(new RecordingPageLifecycleEvent(eventLog, "details")
                     {
                         WillPushEnterCompletion = willPushEnter.Task
@@ -807,9 +849,9 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Page
                 var detailsPrefab = RegisterPage("details");
                 AddAnimation(detailsPrefab, detailsPrefab.AnimationContainer.PopExitAnimations);
                 await TransitionWaiter.WaitAsync(container.Push("home", playAnimation: false,
-                    pageId: "home", loadAsync: false));
+                    pageId: "home"));
                 await TransitionWaiter.WaitAsync(container.Push("details", playAnimation: false,
-                    pageId: "details", loadAsync: false));
+                    pageId: "details"));
                 var home = container.Pages["home"];
                 var homeRect = (RectTransform)home.transform;
                 homeRect.anchoredPosition = Vector2.left * 100f;
@@ -844,11 +886,11 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Page
                 var topPrefab = RegisterPage("top");
                 AddAnimation(topPrefab, topPrefab.AnimationContainer.PopExitAnimations);
                 await TransitionWaiter.WaitAsync(container.Push("home", playAnimation: false,
-                    pageId: "home", loadAsync: false));
+                    pageId: "home"));
                 await TransitionWaiter.WaitAsync(container.Push("middle", playAnimation: false,
-                    pageId: "middle", loadAsync: false));
+                    pageId: "middle"));
                 await TransitionWaiter.WaitAsync(container.Push("top", playAnimation: false,
-                    pageId: "top", loadAsync: false));
+                    pageId: "top"));
                 var home = container.Pages["home"];
                 var middleObject = container.Pages["middle"].gameObject;
                 var topObject = container.Pages["top"].gameObject;
@@ -1114,7 +1156,7 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Page
                 };
                 container.AddCallbackReceiver(onBeforePush: _ => eventLog.Add("BeforePush"));
 
-                var transition = container.Push("home", playAnimation: false, loadAsync: false,
+                var transition = container.Push("home", playAnimation: false,
                     onLoad: loaded => loaded.page.AddLifecycleEvent(listener));
                 await TransitionWaiter.WaitUntilAsync(() => eventLog.Contains("home.Initialize"), "Initialize to start");
                 await Awaitable.NextFrameAsync();
@@ -1138,7 +1180,7 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Page
                     WillPushExitCompletion = willPushExit.Task
                 });
 
-                var transition = container.Push("details", playAnimation: false, loadAsync: false,
+                var transition = container.Push("details", playAnimation: false,
                     onLoad: loaded => loaded.page.AddLifecycleEvent(new RecordingPageLifecycleEvent(eventLog, "details")))
                     .AsTask();
                 await TransitionWaiter.WaitUntilAsync(() => eventLog.Contains("home.WillPushExit"),
@@ -1189,7 +1231,7 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Page
                 var firstCompletion = new TaskCompletionSource<bool>();
                 var secondCompletion = new TaskCompletionSource<bool>();
 
-                var transition = container.Push<TestPage>("home", playAnimation: false, loadAsync: false, onLoad: loaded =>
+                var transition = container.Push<TestPage>("home", playAnimation: false, onLoad: loaded =>
                 {
                     loaded.page.EventLog = eventLog;
                     loaded.page.AddLifecycleEvent(new RecordingPageLifecycleEvent(eventLog, "later"), priority: 1);
@@ -1261,7 +1303,7 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Page
                     await secondCompletion.Task;
                 });
 
-                var transition = container.Push("home", playAnimation: false, loadAsync: false,
+                var transition = container.Push("home", playAnimation: false,
                     onLoad: loaded => loaded.page.AddLifecycleEvent(lifecycleEvent)).AsTask();
                 await TransitionWaiter.WaitUntilAsync(() => startedHandlers.Contains("first"),
                     "the first handler to start");
@@ -1289,7 +1331,7 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Page
                 receiver.ObservedContainer = container;
                 container.AddCallbackReceiver(receiver);
                 await TransitionWaiter.WaitAsync(container.Push("home", playAnimation: false,
-                    pageId: "home", loadAsync: false,
+                    pageId: "home",
                     onLoad: loaded => loaded.page.AddLifecycleEvent(new RecordingPageLifecycleEvent(eventLog, "home"))));
                 var home = container.Pages["home"];
 
@@ -1301,7 +1343,7 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Page
                 eventLog.Clear();
 
                 await TransitionWaiter.WaitAsync(container.Push("details", playAnimation: false,
-                    pageId: "details", loadAsync: false,
+                    pageId: "details",
                     onLoad: loaded => loaded.page.AddLifecycleEvent(new RecordingPageLifecycleEvent(eventLog, "details"))));
                 Assert.That(receiver.PageIdsAtCallback, Is.EquivalentTo(new[] { "home" }));
                 Assert.That(receiver.OrderedPageIdsAtCallback, Is.EqualTo(new[] { "home" }));
@@ -1375,97 +1417,50 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Page
             private static readonly bool[] LoadResults = { true, false };
 
             [Test]
-            public async Task 非同期ロードを要求する_要求とロード完了を区別して取得できる()
+            public async Task ロードを要求する_要求とロード完了を区別して取得できる()
             {
                 var container = CreateContainer();
                 RegisterPage("home");
                 Assert.That(container.IsPreloadRequested("home"), Is.False);
                 Assert.That(container.IsPreloaded("home"), Is.False);
 
-                var preload = container.Preload("home", loadAsync: true).AsTask();
+                _scene.AssetLoader.CompletesImmediately = false;
+                var preload = container.Preload("home").AsTask();
 
                 Assert.That(container.IsPreloadRequested("home"), Is.True);
                 Assert.That(container.IsPreloaded("home"), Is.False);
                 Assert.That(preload.IsCompleted, Is.False);
 
-                _scene.AssetLoader.CompleteAsyncLoad("home");
+                _scene.AssetLoader.CompleteLoad("home");
                 await TransitionWaiter.WaitAsync(preload);
 
                 Assert.That(container.IsPreloadRequested("home"), Is.True);
                 Assert.That(container.IsPreloaded("home"), Is.True);
                 Assert.That(container.Pages, Is.Empty);
-                Assert.That(_scene.AssetLoader.AsyncLoadCount("home"), Is.EqualTo(1));
-                Assert.That(_scene.AssetLoader.SyncLoadCount("home"), Is.Zero);
+                Assert.That(_scene.AssetLoader.LoadCount("home"), Is.EqualTo(1));
                 container.ReleasePreloaded("home");
             }
 
             [Test]
-            public async Task 非同期ロードに失敗する_アセットを解放して例外を返し同じキーを再び先読みできる()
+            public async Task ロードに失敗する_例外を返し同じキーを再び先読みできる()
             {
                 var container = CreateContainer();
                 RegisterPage("home");
                 var loadException = new TimeoutException("Load failed.");
 
                 LogAssert.Expect(LogType.Exception, "TimeoutException: Load failed.");
-                var preload = container.Preload("home", loadAsync: true);
-                _scene.AssetLoader.FailAsyncLoad("home", loadException);
+                _scene.AssetLoader.CompletesImmediately = false;
+                var preload = container.Preload("home");
+                _scene.AssetLoader.FailLoad("home", loadException);
                 var (exception, _) = await WaitForExceptionAsync(container, preload);
 
                 Assert.That(exception, Is.SameAs(loadException));
                 Assert.That(container.IsPreloadRequested("home"), Is.False);
                 Assert.That(container.IsPreloaded("home"), Is.False);
-                Assert.That(_scene.AssetLoader.ReleaseCount("home"), Is.EqualTo(1));
 
-                await TransitionWaiter.WaitAsync(container.Preload("home", loadAsync: false));
+                _scene.AssetLoader.CompletesImmediately = true;
+                await TransitionWaiter.WaitAsync(container.Preload("home"));
                 Assert.That(container.IsPreloaded("home"), Is.True);
-            }
-
-            [Test]
-            public async Task 同期ロードに失敗する_アセットを解放して例外を返し同じキーを再び先読みできる()
-            {
-                var container = CreateContainer();
-
-                // The asset loader fails because the prefab has not been registered yet.
-                await TransitionWaiter.WaitForFailureAsync<InvalidOperationException>(
-                    () => container.Preload("home", loadAsync: false));
-
-                Assert.That(container.IsPreloadRequested("home"), Is.False);
-                Assert.That(_scene.AssetLoader.ReleaseCount("home"), Is.EqualTo(1));
-
-                RegisterPage("home");
-                await TransitionWaiter.WaitAsync(container.Preload("home", loadAsync: false));
-                Assert.That(container.IsPreloaded("home"), Is.True);
-            }
-
-            [Test]
-            public async Task アセットローダーが例外を設定せずに失敗する_アセットを解放して例外を返す()
-            {
-                var assetLoader = new AssetLoaderFailingWithoutException();
-                var container = CreateContainer();
-                container.AssetLoader = assetLoader;
-
-                await TransitionWaiter.WaitForFailureAsync<InvalidOperationException>(
-                    () => container.Preload("home", loadAsync: false));
-
-                Assert.That(container.IsPreloadRequested("home"), Is.False);
-                Assert.That(assetLoader.ReleaseCount, Is.EqualTo(1));
-            }
-
-            [Test]
-            public async Task ロード中にAssetLoaderを差し替えて失敗する_ロードに使ったAssetLoaderで解放する()
-            {
-                var container = CreateContainer();
-                RegisterPage("home");
-
-                await TransitionWaiter.WaitForFailureAsync<TimeoutException>(() =>
-                {
-                    var preload = container.Preload("home", loadAsync: true);
-                    container.AssetLoader = new FakeAssetLoader();
-                    _scene.AssetLoader.FailAsyncLoad("home", new TimeoutException());
-                    return preload;
-                });
-
-                Assert.That(_scene.AssetLoader.ReleaseCount("home"), Is.EqualTo(1));
             }
 
             [Test]
@@ -1474,36 +1469,84 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Page
             {
                 var container = CreateContainer();
                 RegisterPage("home");
+                _scene.AssetLoader.CompletesImmediately = false;
+                _scene.AssetLoader.IgnoresCancellation = true;
                 LogAssert.Expect(LogType.Exception, new Regex(nameof(OperationCanceledException)));
-                var releasedPreload = container.Preload("home", loadAsync: true);
+                var releasedPreload = container.Preload("home");
                 container.ReleasePreloaded("home");
+                var latestPreload = container.Preload("home").AsTask();
 
-                var latestPreload = container.Preload("home", loadAsync: false);
                 if (loadSucceeds)
-                    _scene.AssetLoader.CompleteAsyncLoad("home");
+                    _scene.AssetLoader.CompleteLoad("home");
                 else
-                    _scene.AssetLoader.FailAsyncLoad("home", new TimeoutException());
+                    _scene.AssetLoader.FailLoad("home", new TimeoutException());
                 var (exception, _) = await WaitForExceptionAsync(container, releasedPreload);
-                await TransitionWaiter.WaitAsync(latestPreload);
 
                 Assert.That(exception, Is.InstanceOf<OperationCanceledException>());
-                Assert.That(container.IsPreloaded("home"), Is.True);
+                Assert.That(container.IsPreloadRequested("home"), Is.True);
+                Assert.That(container.IsPreloaded("home"), Is.False);
+                Assert.That(latestPreload.IsCompleted, Is.False);
+                // The failed load returns no handle, so there is nothing to release.
+                var expectedReleaseCount = Convert.ToInt32(loadSucceeds);
+                Assert.That(_scene.AssetLoader.ReleaseCount("home"), Is.EqualTo(expectedReleaseCount));
 
-                // Only the handle of the released preload has been released.
-                Assert.That(_scene.AssetLoader.ReleaseCount("home"), Is.EqualTo(1));
+                _scene.AssetLoader.CompleteLoad("home");
+                await TransitionWaiter.WaitAsync(latestPreload);
+                Assert.That(container.IsPreloaded("home"), Is.True);
+                Assert.That(_scene.AssetLoader.ReleaseCount("home"), Is.EqualTo(expectedReleaseCount));
             }
 
             [Test]
-            public async Task ロード中にコンテナを破棄する_ロードの完了を待たずアセットを一度だけ解放してキャンセルを返す()
+            public async Task ロード中にコンテナを破棄する_ロードをキャンセルして先読みを終了する()
             {
                 var container = CreateContainer();
                 RegisterPage("home");
-                var preload = container.Preload("home", loadAsync: true);
+                _scene.AssetLoader.CompletesImmediately = false;
+                var preload = container.Preload("home");
 
                 await DestroyContainerAsync(container);
                 var (exception, _) = await WaitForExceptionAsync(container, preload);
 
                 Assert.That(exception, Is.InstanceOf<OperationCanceledException>());
+                Assert.That(_scene.AssetLoader.PendingLoadCount("home"), Is.Zero);
+                LogAssert.NoUnexpectedReceived();
+            }
+
+            [Test]
+            public async Task キャンセルに応じないロード中にコンテナを破棄する_完了を待たず終了し遅れて届いたアセットを解放する()
+            {
+                var container = CreateContainer();
+                RegisterPage("home");
+                _scene.AssetLoader.CompletesImmediately = false;
+                _scene.AssetLoader.IgnoresCancellation = true;
+                var preload = container.Preload("home");
+
+                await DestroyContainerAsync(container);
+                var (exception, _) = await WaitForExceptionAsync(container, preload);
+                Assert.That(exception, Is.InstanceOf<OperationCanceledException>());
+
+                _scene.AssetLoader.CompleteLoad("home");
+                Assert.That(_scene.AssetLoader.ReleaseCount("home"), Is.EqualTo(1));
+                LogAssert.NoUnexpectedReceived();
+            }
+
+            // Unity does not call OnDestroy of a container that has never been active, so the load is not canceled there.
+            [Test]
+            public async Task 一度もアクティブになっていないコンテナをロード中に破棄する_届いたアセットを解放してキャンセルを返す()
+            {
+                var containerObject = new GameObject("PageContainer", typeof(RectTransform));
+                containerObject.SetActive(false);
+                var container = containerObject.AddComponent<PageContainer>();
+                container.AssetLoader = _scene.AssetLoader;
+                RegisterPage("home");
+                _scene.AssetLoader.CompletesImmediately = false;
+                var preload = container.Preload("home").AsTask();
+
+                await DestroyContainerAsync(container);
+                _scene.AssetLoader.CompleteLoad("home");
+                await TransitionWaiter.WaitUntilAsync(() => preload.IsCompleted, "the preload to be canceled");
+
+                Assert.That(preload.IsCanceled, Is.True);
                 Assert.That(_scene.AssetLoader.ReleaseCount("home"), Is.EqualTo(1));
                 LogAssert.NoUnexpectedReceived();
             }
@@ -1515,26 +1558,25 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Page
                 RegisterPage("home");
                 await DestroyContainerAsync(container);
 
-                var (exception, _) = await WaitForExceptionAsync(container, container.Preload("home", loadAsync: false));
+                var (exception, _) = await WaitForExceptionAsync(container, container.Preload("home"));
 
                 Assert.That(exception, Is.InstanceOf<OperationCanceledException>());
-                Assert.That(_scene.AssetLoader.SyncLoadCount("home"), Is.Zero);
+                Assert.That(_scene.AssetLoader.LoadCount("home"), Is.Zero);
                 LogAssert.NoUnexpectedReceived();
             }
 
             [Test]
-            public async Task 同期ロードを指定する_ロード済みとして取得できる()
+            public async Task ロードがすぐに完了する_ロード済みとして取得できる()
             {
                 var container = CreateContainer();
                 RegisterPage("home");
 
-                await TransitionWaiter.WaitAsync(container.Preload("home", loadAsync: false));
+                await TransitionWaiter.WaitAsync(container.Preload("home"));
 
                 Assert.That(container.IsPreloadRequested("home"), Is.True);
                 Assert.That(container.IsPreloaded("home"), Is.True);
                 Assert.That(container.Pages, Is.Empty);
-                Assert.That(_scene.AssetLoader.SyncLoadCount("home"), Is.EqualTo(1));
-                Assert.That(_scene.AssetLoader.AsyncLoadCount("home"), Is.Zero);
+                Assert.That(_scene.AssetLoader.LoadCount("home"), Is.EqualTo(1));
                 container.ReleasePreloaded("home");
             }
 
@@ -1543,14 +1585,14 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Page
             {
                 var container = CreateContainer();
                 RegisterPage("home");
-                await TransitionWaiter.WaitAsync(container.Preload("home", loadAsync: false));
+                await TransitionWaiter.WaitAsync(container.Preload("home"));
 
                 await TransitionWaiter.WaitForFailureAsync<InvalidOperationException>(
-                    () => container.Preload("home", loadAsync: false));
+                    () => container.Preload("home"));
 
                 Assert.That(container.IsPreloadRequested("home"), Is.True);
                 Assert.That(container.IsPreloaded("home"), Is.True);
-                Assert.That(_scene.AssetLoader.SyncLoadCount("home"), Is.EqualTo(1));
+                Assert.That(_scene.AssetLoader.LoadCount("home"), Is.EqualTo(1));
                 Assert.That(_scene.AssetLoader.ReleaseCount("home"), Is.Zero);
                 container.ReleasePreloaded("home");
             }
@@ -1563,7 +1605,7 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Page
             {
                 var container = CreateContainer();
                 RegisterPage("home");
-                await TransitionWaiter.WaitAsync(container.Preload("home", loadAsync: false));
+                await TransitionWaiter.WaitAsync(container.Preload("home"));
 
                 container.ReleasePreloaded("home");
 
@@ -1571,7 +1613,7 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Page
                 Assert.That(container.IsPreloaded("home"), Is.False);
                 Assert.That(_scene.AssetLoader.ReleaseCount("home"), Is.EqualTo(1));
 
-                await TransitionWaiter.WaitAsync(container.Preload("home", loadAsync: false));
+                await TransitionWaiter.WaitAsync(container.Preload("home"));
                 Assert.That(container.IsPreloaded("home"), Is.True);
             }
 
@@ -1580,7 +1622,7 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Page
             {
                 var container = CreateContainer();
                 RegisterPage("home");
-                await TransitionWaiter.WaitAsync(container.Preload("home", loadAsync: false));
+                await TransitionWaiter.WaitAsync(container.Preload("home"));
                 container.ReleasePreloaded("home");
 
                 Assert.That(() => container.ReleasePreloaded("home"), Throws.InvalidOperationException);
@@ -1588,19 +1630,68 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Page
             }
 
             [Test]
-            public async Task ロード中のキーを指定する_ロードの完了を待たず先読みをキャンセルする()
+            public async Task ロード中のキーを指定する_ロードをキャンセルして先読みを終了する()
             {
                 var container = CreateContainer();
                 RegisterPage("home");
+                _scene.AssetLoader.CompletesImmediately = false;
                 LogAssert.Expect(LogType.Exception, new Regex(nameof(OperationCanceledException)));
-                var preload = container.Preload("home", loadAsync: true);
+                var preload = container.Preload("home");
 
                 container.ReleasePreloaded("home");
                 var (exception, _) = await WaitForExceptionAsync(container, preload);
 
                 Assert.That(exception, Is.InstanceOf<OperationCanceledException>());
                 Assert.That(container.IsPreloadRequested("home"), Is.False);
+                Assert.That(_scene.AssetLoader.PendingLoadCount("home"), Is.Zero);
+            }
+
+            [Test]
+            public async Task キャンセルに応じないロード中のキーを指定する_完了を待たず終了し遅れて届いたアセットを解放する()
+            {
+                var container = CreateContainer();
+                RegisterPage("home");
+                _scene.AssetLoader.CompletesImmediately = false;
+                _scene.AssetLoader.IgnoresCancellation = true;
+                LogAssert.Expect(LogType.Exception, new Regex(nameof(OperationCanceledException)));
+                var preload = container.Preload("home");
+
+                container.ReleasePreloaded("home");
+                var (exception, _) = await WaitForExceptionAsync(container, preload);
+                Assert.That(exception, Is.InstanceOf<OperationCanceledException>());
+
+                _scene.AssetLoader.CompleteLoad("home");
+                Assert.That(container.IsPreloadRequested("home"), Is.False);
                 Assert.That(_scene.AssetLoader.ReleaseCount("home"), Is.EqualTo(1));
+            }
+
+            [Test]
+            public async Task キャンセルを受けた呼び出し元がすぐに同じキーを先読みする_新しい先読みを保持する()
+            {
+                var container = CreateContainer();
+                RegisterPage("home");
+                _scene.AssetLoader.CompletesImmediately = false;
+                LogAssert.Expect(LogType.Exception, new Regex(nameof(OperationCanceledException)));
+                var preload = PreloadAgainAfterCancellationAsync();
+
+                _scene.AssetLoader.CompletesImmediately = true;
+                container.ReleasePreloaded("home");
+                await TransitionWaiter.WaitAsync(preload);
+
+                Assert.That(container.IsPreloaded("home"), Is.True);
+                Assert.That(_scene.AssetLoader.ReleaseCount("home"), Is.Zero);
+
+                async Awaitable PreloadAgainAfterCancellationAsync()
+                {
+                    try
+                    {
+                        await container.Preload("home");
+                    }
+                    catch (OperationCanceledException)
+                    {
+                        await container.Preload("home");
+                    }
+                }
             }
 
             [Test]
@@ -1608,7 +1699,7 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Page
             {
                 var container = CreateContainer();
                 RegisterPage("home");
-                await TransitionWaiter.WaitAsync(container.Preload("home", loadAsync: false));
+                await TransitionWaiter.WaitAsync(container.Preload("home"));
                 container.AssetLoader = new FakeAssetLoader();
 
                 container.ReleasePreloaded("home");
@@ -1634,8 +1725,7 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Page
                 var container = CreateContainer();
                 // Remove the first loaded page so that the order of loading does not simply match the order of the history.
                 RegisterPage("loading");
-                await TransitionWaiter.WaitAsync(container.Push("loading", playAnimation: false, stack: false,
-                    loadAsync: false));
+                await TransitionWaiter.WaitAsync(container.Push("loading", playAnimation: false, stack: false));
                 await PushPagesAsync(container, "home", "details");
                 var eventLog = new List<string>();
                 container.Pages["home"].AddLifecycleEvent(new RecordingPageLifecycleEvent(eventLog, "home"));
@@ -1698,13 +1788,13 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Page
             {
                 var container = CreateContainer();
                 await PushPagesAsync(container, "home");
-                var replacedAssetLoader = new AssetLoaderFailingWithoutException();
+                var replacedAssetLoader = new FakeAssetLoader();
                 container.AssetLoader = replacedAssetLoader;
 
                 await DestroyContainerAsync(container);
 
                 Assert.That(_scene.AssetLoader.ReleaseCount("home"), Is.EqualTo(1));
-                Assert.That(replacedAssetLoader.ReleaseCount, Is.Zero);
+                Assert.That(replacedAssetLoader.ReleasedKeys, Is.Empty);
             }
 
             [Test]
@@ -1725,7 +1815,7 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Page
             {
                 var container = CreateContainer();
                 RegisterPage("home");
-                await TransitionWaiter.WaitAsync(container.Preload("home", loadAsync: false));
+                await TransitionWaiter.WaitAsync(container.Preload("home"));
                 container.AssetLoader = new FakeAssetLoader();
 
                 await DestroyContainerAsync(container);
@@ -1740,8 +1830,8 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Page
                 container.AssetLoader = new AssetLoaderFailingInFirstRelease(_scene.AssetLoader);
                 RegisterPage("home");
                 RegisterPage("details");
-                await TransitionWaiter.WaitAsync(container.Preload("home", loadAsync: false));
-                await TransitionWaiter.WaitAsync(container.Preload("details", loadAsync: false));
+                await TransitionWaiter.WaitAsync(container.Preload("home"));
+                await TransitionWaiter.WaitAsync(container.Preload("details"));
 
                 LogAssert.Expect(LogType.Exception, "InvalidOperationException: Release failed.");
                 await DestroyContainerAsync(container);
@@ -1756,7 +1846,7 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Page
                 var container = CreateContainer();
                 await PushPagesAsync(container, "home");
                 RegisterPage("details");
-                await TransitionWaiter.WaitAsync(container.Preload("details", loadAsync: false));
+                await TransitionWaiter.WaitAsync(container.Preload("details"));
                 container.Pages["home"].AddLifecycleEvent(onCleanup: () =>
                 {
                     container.ReleasePreloaded("details");
@@ -1834,7 +1924,7 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Page
             {
                 RegisterPage(resourceKey);
                 await TransitionWaiter.WaitAsync(container.Push(resourceKey, playAnimation: false,
-                    pageId: resourceKey, loadAsync: false));
+                    pageId: resourceKey));
             }
         }
 
@@ -1907,22 +1997,6 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Page
             });
         }
 
-        private sealed class AssetLoaderFailingWithoutException : IAssetLoader
-        {
-            public int ReleaseCount { get; private set; }
-
-            public AssetLoadHandle<T> Load<T>(string key) where T : Object
-            {
-                var handle = new AssetLoadHandle<T>(0);
-                ((IAssetLoadHandleSetter<T>)handle).SetStatus(AssetLoadStatus.Failed);
-                return handle;
-            }
-
-            public AssetLoadHandle<T> LoadAsync<T>(string key) where T : Object => Load<T>(key);
-
-            public void Release(AssetLoadHandle handle) => ReleaseCount++;
-        }
-
         private sealed class AssetLoaderFailingInFirstRelease : IAssetLoader
         {
             private readonly IAssetLoader _assetLoader;
@@ -1933,18 +2007,19 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Page
                 _assetLoader = assetLoader;
             }
 
-            public AssetLoadHandle<T> Load<T>(string key) where T : Object => _assetLoader.Load<T>(key);
-
-            public AssetLoadHandle<T> LoadAsync<T>(string key) where T : Object => _assetLoader.LoadAsync<T>(key);
-
-            public void Release(AssetLoadHandle handle)
+            public async Awaitable<AssetHandle<T>> LoadAsync<T>(string key,
+                CancellationToken cancellationToken = default) where T : Object
             {
-                _assetLoader.Release(handle);
-                if (_hasFailed)
-                    return;
+                var assetHandle = await _assetLoader.LoadAsync<T>(key, cancellationToken);
+                return new AssetHandle<T>(assetHandle.Asset, () =>
+                {
+                    assetHandle.Dispose();
+                    if (_hasFailed)
+                        return;
 
-                _hasFailed = true;
-                throw new InvalidOperationException("Release failed.");
+                    _hasFailed = true;
+                    throw new InvalidOperationException("Release failed.");
+                });
             }
         }
     }
