@@ -107,6 +107,7 @@ namespace UnityScreenNavigator
         private void OnDestroy()
         {
             _isDestroyed = true;
+            var canceledRegistrations = RemoveRegistrationsInProgress();
 
             try
             {
@@ -120,6 +121,8 @@ namespace UnityScreenNavigator
             finally
             {
                 Instances.Remove(this);
+
+                CancelLoads(canceledRegistrations);
 
                 // Null if Awake failed before creating it.
                 _transitionHandler?.End();
@@ -606,20 +609,40 @@ namespace UnityScreenNavigator
             _sheets.Clear();
             _sheetNameToIds.Clear();
             ActiveSheetId = null;
+            var canceledRegistrations = RemoveRegistrationsInProgress();
 
             ReleaseAllSheets();
+            CancelLoads(canceledRegistrations);
         }
 
         /// <summary>
-        ///     Cancels the registrations in progress, and destroys all the loaded sheets without waiting for their Cleanup.
+        ///     Marks the registrations in progress as canceled. Call <see cref="CancelLoads" /> after updating the state of the container.
+        /// </summary>
+        private IReadOnlyList<SheetRegistration> RemoveRegistrationsInProgress()
+        {
+            var registrations = _registrationsInProgress.Values.ToArray();
+            _registrationsInProgress.Clear();
+
+            foreach (var registration in registrations)
+                registration.IsCanceled = true;
+
+            return registrations;
+        }
+
+        /// <summary>
+        ///     Resumes the registrations synchronously, and their callers may access the container or register a sheet again.
+        /// </summary>
+        private static void CancelLoads(IReadOnlyList<SheetRegistration> canceledRegistrations)
+        {
+            foreach (var registration in canceledRegistrations)
+                registration.LoadCancellation.CancelAndLogException();
+        }
+
+        /// <summary>
+        ///     Destroys all the loaded sheets without waiting for their Cleanup.
         /// </summary>
         private void ReleaseAllSheets()
         {
-            var canceledRegistrations = _registrationsInProgress.Values.ToArray();
-            foreach (var registration in canceledRegistrations)
-                registration.IsCanceled = true;
-            _registrationsInProgress.Clear();
-
             // Enumerate a copy because Cleanup may register a sheet or complete the release of another sheet.
             var loadedSheets = _loadedSheets.Values.ToArray();
 
@@ -632,10 +655,6 @@ namespace UnityScreenNavigator
 
             foreach (var loadedSheet in loadedSheets)
                 DestroySheetAndReleaseAsset(loadedSheet.Sheet);
-
-            // Cancel them last because it resumes the registrations synchronously, and their callers may register a sheet again.
-            foreach (var registration in canceledRegistrations)
-                registration.LoadCancellation.CancelAndLogException();
         }
 
         /// <summary>

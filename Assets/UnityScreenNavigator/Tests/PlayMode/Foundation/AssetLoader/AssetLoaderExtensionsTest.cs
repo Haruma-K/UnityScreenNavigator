@@ -1,8 +1,10 @@
 using System;
+using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
 using NUnit.Framework;
 using UnityEngine;
+using UnityEngine.TestTools;
 using UnityScreenNavigator.Tests.PlayMode.Core.Shared;
 using Object = UnityEngine.Object;
 
@@ -10,6 +12,24 @@ namespace UnityScreenNavigator.Tests.PlayMode.Foundation.AssetLoader
 {
     public sealed class AssetLoaderExtensionsTest
     {
+        public sealed class CancelAndLogException
+        {
+            [Test]
+            public void 登録されたコールバックが例外を投げる_例外をログに出して残りのコールバックも呼ぶ()
+            {
+                var cancellation = new CancellationTokenSource();
+                var isCallbackCalled = false;
+                // The callbacks are called in the reverse order of the registration.
+                cancellation.Token.Register(() => isCallbackCalled = true);
+                cancellation.Token.Register(() => throw new InvalidOperationException("Cancel failed."));
+
+                LogAssert.Expect(LogType.Exception, new Regex("Cancel failed\\."));
+                cancellation.CancelAndLogException();
+
+                Assert.That(isCallbackCalled, Is.True);
+            }
+        }
+
         public sealed class LoadUntilCanceledAsync
         {
             [Test]

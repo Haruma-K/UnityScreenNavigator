@@ -464,6 +464,38 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Sheet
             }
 
             [Test]
+            public async Task ロード中にコンテナを破棄する_キャンセルを受けた呼び出し元は破棄されたコンテナを取得できない()
+            {
+                var containerName = Guid.NewGuid().ToString();
+                var container = CreateContainer(containerName);
+                _scene.CreatePrefab("home");
+                _scene.AssetLoader.CompletesImmediately = false;
+                var foundContainer = container;
+                var instancesContainDestroyedContainer = true;
+                var registration = FindContainerAfterCancellationAsync();
+
+                await DestroyContainerAsync(container);
+                await TransitionWaiter.WaitAsync(registration);
+
+                Assert.That(ReferenceEquals(foundContainer, null), Is.True);
+                Assert.That(instancesContainDestroyedContainer, Is.False);
+
+                async Awaitable FindContainerAfterCancellationAsync()
+                {
+                    try
+                    {
+                        await container.Register("home");
+                    }
+                    catch (OperationCanceledException)
+                    {
+                        foundContainer = SheetContainer.Find(containerName);
+                        instancesContainDestroyedContainer =
+                            SheetContainer.Instances.Exists(instance => ReferenceEquals(instance, container));
+                    }
+                }
+            }
+
+            [Test]
             public async Task Initializeの待機中にコンテナを破棄する_待機の完了を待たず全アセットを一度だけ解放する()
             {
                 var container = CreateContainer();

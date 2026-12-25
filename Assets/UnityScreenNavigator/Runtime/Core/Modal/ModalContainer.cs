@@ -644,8 +644,18 @@ namespace UnityScreenNavigator
 
             try
             {
-                preloadedResource.AssetHandle = await AssetLoader.LoadUntilCanceledAsync<GameObject>(resourceKey,
+                var assetHandle = await AssetLoader.LoadUntilCanceledAsync<GameObject>(resourceKey,
                     preloadedResource.LoadCancellation.Token);
+
+                // The load is not canceled if it finishes in OnDestroy,
+                // or if Unity does not call OnDestroy because the container has never been active.
+                if (IsDestroyed)
+                {
+                    assetHandle.DisposeAndLogException();
+                    throw CreatePreloadCanceledException();
+                }
+
+                preloadedResource.AssetHandle = assetHandle;
             }
             catch when (preloadedResource.LoadCancellation.IsCancellationRequested)
             {
@@ -789,10 +799,14 @@ namespace UnityScreenNavigator
             public void Dispose()
             {
                 if (AssetHandle == null)
-                    LoadCancellation.Cancel();
-
-                LoadCancellation.Dispose();
-                AssetHandle?.Dispose();
+                {
+                    LoadCancellation.CancelAndLogException();
+                }
+                else
+                {
+                    LoadCancellation.Dispose();
+                    AssetHandle.Dispose();
+                }
             }
         }
     }

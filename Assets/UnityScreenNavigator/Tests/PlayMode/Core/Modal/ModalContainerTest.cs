@@ -699,6 +699,38 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Modal
             }
 
             [Test]
+            public async Task ロード中にコンテナを破棄する_キャンセルを受けた呼び出し元は破棄されたコンテナを取得できない()
+            {
+                var containerName = Guid.NewGuid().ToString();
+                var container = CreateContainer(containerName);
+                RegisterModal("home");
+                _scene.AssetLoader.CompletesImmediately = false;
+                var foundContainer = container;
+                var instancesContainDestroyedContainer = true;
+                var transition = FindContainerAfterCancellationAsync();
+
+                await DestroyContainerAsync(container);
+                await TransitionWaiter.WaitAsync(transition);
+
+                Assert.That(ReferenceEquals(foundContainer, null), Is.True);
+                Assert.That(instancesContainDestroyedContainer, Is.False);
+
+                async Awaitable FindContainerAfterCancellationAsync()
+                {
+                    try
+                    {
+                        await container.Push("home", playAnimation: false);
+                    }
+                    catch (OperationCanceledException)
+                    {
+                        foundContainer = ModalContainer.Find(containerName);
+                        instancesContainDestroyedContainer =
+                            ModalContainer.Instances.Exists(instance => ReferenceEquals(instance, container));
+                    }
+                }
+            }
+
+            [Test]
             public async Task WillPushEnterの待機中にコンテナを破棄する_待機の完了を待たず全アセットを一度だけ解放する()
             {
                 var container = CreateContainer();
@@ -1622,6 +1654,27 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Modal
                 Assert.That(exception, Is.InstanceOf<OperationCanceledException>());
 
                 _scene.AssetLoader.CompleteLoad("home");
+                Assert.That(_scene.AssetLoader.ReleaseCount("home"), Is.EqualTo(1));
+                LogAssert.NoUnexpectedReceived();
+            }
+
+            // Unity does not call OnDestroy of a container that has never been active, so the load is not canceled there.
+            [Test]
+            public async Task 一度もアクティブになっていないコンテナをロード中に破棄する_届いたアセットを解放してキャンセルを返す()
+            {
+                var containerObject = new GameObject("ModalContainer", typeof(RectTransform));
+                containerObject.SetActive(false);
+                var container = containerObject.AddComponent<ModalContainer>();
+                container.AssetLoader = _scene.AssetLoader;
+                RegisterModal("home");
+                _scene.AssetLoader.CompletesImmediately = false;
+                var preload = container.Preload("home").AsTask();
+
+                await DestroyContainerAsync(container);
+                _scene.AssetLoader.CompleteLoad("home");
+                await TransitionWaiter.WaitUntilAsync(() => preload.IsCompleted, "the preload to be canceled");
+
+                Assert.That(preload.IsCanceled, Is.True);
                 Assert.That(_scene.AssetLoader.ReleaseCount("home"), Is.EqualTo(1));
                 LogAssert.NoUnexpectedReceived();
             }
