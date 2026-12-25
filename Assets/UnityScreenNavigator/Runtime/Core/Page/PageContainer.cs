@@ -1,5 +1,6 @@
 ﻿using System;
 using System.Collections.Generic;
+using System.Linq;
 using UnityEngine;
 using UnityEngine.UI;
 
@@ -18,9 +19,11 @@ namespace UnityScreenNavigator
 
         [SerializeField] private string _name;
 
-        private readonly Dictionary<string, AssetLoadHandle<GameObject>> _assetLoadHandles = new();
-
         private readonly List<IPageContainerCallbackReceiver> _callbackReceivers = new();
+
+        // All the pages that the container has to destroy. In addition to the pages in the history,
+        // this includes the page being pushed and the pages waiting for Cleanup after leaving the history.
+        private readonly Dictionary<Page, LoadedPage> _loadedPages = new();
 
         private readonly List<string> _orderedPageIds = new();
 
@@ -75,18 +78,22 @@ namespace UnityScreenNavigator
         {
             try
             {
-                foreach (var pageId in _orderedPageIds)
-                {
-                    var page = _pages[pageId];
-                    var assetLoadHandle = _assetLoadHandles[pageId];
+                // Release the pages in the history first, in the order they are stacked.
+                var loadedPagesInHistory = _orderedPageIds.Select(pageId => _loadedPages[_pages[pageId]]).ToArray();
+                var remainingLoadedPages = _loadedPages.Values.Except(loadedPagesInHistory);
 
-                    if (UnityScreenNavigatorSettings.Instance.CallCleanupWhenDestroy)
-                        page.BeforeReleaseAndForget();
-                    Destroy(page.gameObject);
-                    AssetLoader.Release(assetLoadHandle);
+                // Enumerate a copy because Cleanup may complete the release of another page.
+                foreach (var loadedPage in loadedPagesInHistory.Concat(remainingLoadedPages).ToArray())
+                {
+                    if (UnityScreenNavigatorSettings.Instance.CallCleanupWhenDestroy && loadedPage.NeedsCleanup)
+                    {
+                        loadedPage.NeedsCleanup = false;
+                        loadedPage.Page.BeforeReleaseAndForget();
+                    }
+
+                    DestroyPageAndReleaseAsset(loadedPage.Page);
                 }
 
-                _assetLoadHandles.Clear();
                 _pages.Clear();
                 _orderedPageIds.Clear();
 
@@ -212,13 +219,13 @@ namespace UnityScreenNavigator
             Action<(string pageId, Page page)> onLoad = null
         )
         {
-            return PushAsync(typeof(Page),
+            return LogTransitionExceptionsAndRethrow(PushAsync(typeof(Page),
                 resourceKey,
                 playAnimation,
                 stack,
                 onLoad,
                 loadAsync,
-                pageId).LogExceptionsAndRethrow();
+                pageId));
         }
 
         /// <summary>
@@ -242,13 +249,13 @@ namespace UnityScreenNavigator
             Action<(string pageId, Page page)> onLoad = null
         )
         {
-            return PushAsync(pageType,
+            return LogTransitionExceptionsAndRethrow(PushAsync(pageType,
                 resourceKey,
                 playAnimation,
                 stack,
                 onLoad,
                 loadAsync,
-                pageId).LogExceptionsAndRethrow();
+                pageId));
         }
 
         /// <summary>
@@ -272,13 +279,13 @@ namespace UnityScreenNavigator
         )
             where TPage : Page
         {
-            return PushAsync(typeof(TPage),
+            return LogTransitionExceptionsAndRethrow(PushAsync(typeof(TPage),
                 resourceKey,
                 playAnimation,
                 stack,
                 x => onLoad?.Invoke((x.pageId, (TPage)x.page)),
                 loadAsync,
-                pageId).LogExceptionsAndRethrow();
+                pageId));
         }
 
         /// <summary>
@@ -289,7 +296,7 @@ namespace UnityScreenNavigator
         /// <returns></returns>
         public Awaitable Pop(bool playAnimation, int popCount = 1)
         {
-            return PopAsync(playAnimation, popCount).LogExceptionsAndRethrow();
+            return LogTransitionExceptionsAndRethrow(PopAsync(playAnimation, popCount));
         }
 
         /// <summary>
@@ -313,7 +320,7 @@ namespace UnityScreenNavigator
             if (popCount == _orderedPageIds.Count)
                 throw new Exception($"The page with id '{destinationPageId}' is not found.");
 
-            return PopAsync(playAnimation, popCount).LogExceptionsAndRethrow();
+            return LogTransitionExceptionsAndRethrow(PopAsync(playAnimation, popCount));
         }
 
         private async Awaitable PushAsync(
@@ -333,58 +340,89 @@ namespace UnityScreenNavigator
                 throw new InvalidOperationException(
                     "Cannot transition because the screen is already in transition.");
 
+            if (pageId != null && _pages.ContainsKey(pageId))
+                throw new ArgumentException($"The page with id '{pageId}' already exists.", nameof(pageId));
+
             _transitionHandler.Begin();
 
-            pageId ??= Guid.NewGuid().ToString();
-
-            Page page = null;
-            await LoadPageAsync(pageType,
-                resourceKey,
-                loadAsync,
-                (p, lh) =>
-                {
-                    page = p;
-                    _assetLoadHandles.Add(pageId, lh);
-                    onLoad?.Invoke((pageId, p));
-                }).LogExceptionsAndStayPending();
-
-            var context = PagePushContext.Create(pageId, page, _orderedPageIds, _pages, stack, _isActivePageStacked);
-
-            await _lifecycleHandler.AfterLoad(context).LogExceptionsAndStayPending();
-
-            await _lifecycleHandler.BeforePush(context).LogExceptionsAndStayPending();
-
-            await _lifecycleHandler.Push(context, playAnimation).LogExceptionsAndStayPending();
-
-            _lifecycleHandler.AfterPush(context);
-
-            if (context.ShouldRemoveExitPage)
+            var transitionExceptions = new List<Exception>();
+            var removedPages = new List<Page>();
+            try
             {
-                context.ExitPage.gameObject.SetActive(false);
-                _pages.Remove(context.ExitPageId);
-                _orderedPageIds.Remove(context.ExitPageId);
+                pageId ??= Guid.NewGuid().ToString();
+
+                var enterPage = await LoadPageAsync(pageType, resourceKey, loadAsync);
+                var context = PagePushContext.Create(pageId, enterPage, _orderedPageIds, _pages, stack,
+                    _isActivePageStacked);
+                await PreparePushAsync(context, onLoad);
+
+                // The transition is committed here. Even if the subsequent steps fail, it proceeds to the final state.
+                transitionExceptions.AddRange(
+                    await _lifecycleHandler.PushAndCollectExceptions(context, playAnimation));
+                if (this != null)
+                    transitionExceptions.AddRange(_lifecycleHandler.AfterPushAndCollectExceptions(context));
+
+                if (this != null)
+                {
+                    if (context.ShouldRemoveExitPage)
+                    {
+                        RemoveFromHistory(context.ExitPageId);
+                        removedPages.Add(context.ExitPage);
+                    }
+
+                    _pages.Add(context.EnterPageId, context.EnterPage);
+                    _orderedPageIds.Add(context.EnterPageId);
+                    _isActivePageStacked = stack;
+                }
+            }
+            catch (Exception exception)
+            {
+                transitionExceptions.Add(exception);
+            }
+            finally
+            {
+                _transitionHandler.End();
             }
 
-            _pages.Add(context.EnterPageId, context.EnterPage);
-            _orderedPageIds.Add(context.EnterPageId);
-            _isActivePageStacked = stack;
-
-            _transitionHandler.End();
+            if (this == null)
+                throw await CreateContainerDestroyedExceptionAsync(transitionExceptions);
 
             // Resource cleanup isn't tied to the transition itself, so it should be handled asynchronously in the background.
-            AfterPushAsync(context).LogExceptionsAndContinue().Forget();
+            CleanupAndReleaseAsync(removedPages).Forget();
+
+            await ThrowFlattenedExceptions(transitionExceptions);
         }
 
-        private async Awaitable AfterPushAsync(
-            PagePushContext context
+        /// <summary>
+        ///     Executes the steps before the transition is committed.
+        ///     If any of them fail, the page being pushed is discarded and the exception is passed to the caller.
+        /// </summary>
+        private async Awaitable PreparePushAsync(
+            PagePushContext context,
+            Action<(string pageId, Page page)> onLoad
         )
         {
-            await _lifecycleHandler.AfterPushAsync(context);
-            if (this == null)
-                return;
+            try
+            {
+                onLoad?.Invoke((context.EnterPageId, context.EnterPage));
+                ThrowIfContainerDestroyed();
 
-            if (context.ShouldRemoveExitPage)
-                DestroyPageAndReleaseAsset(context.ExitPageId, context.ExitPage);
+                _loadedPages[context.EnterPage].NeedsCleanup = true;
+                await _lifecycleHandler.AfterLoad(context);
+                ThrowIfContainerDestroyed();
+
+                await _lifecycleHandler.BeforePush(context);
+                ThrowIfContainerDestroyed();
+            }
+            catch
+            {
+                // Hide it now because it is not destroyed until Cleanup finishes.
+                if (context.EnterPage != null)
+                    context.EnterPage.gameObject.SetActive(false);
+
+                CleanupAndReleaseAsync(new[] { context.EnterPage }).Forget();
+                throw;
+            }
         }
 
         private async Awaitable PopAsync(bool playAnimation, int popCount = 1)
@@ -403,47 +441,177 @@ namespace UnityScreenNavigator
 
             _transitionHandler.Begin();
 
-            var context = PagePopContext.Create(_orderedPageIds, _pages, popCount);
-
-            await _lifecycleHandler.BeforePop(context).LogExceptionsAndStayPending();
-
-            await _lifecycleHandler.Pop(context, playAnimation).LogExceptionsAndStayPending();
-
-            _lifecycleHandler.AfterPop(context);
-
-            for (var i = 0; i < context.ExitPageIds.Count; i++)
+            var transitionExceptions = new List<Exception>();
+            var removedPages = new List<Page>();
+            try
             {
-                var exitPage = context.ExitPages[i];
-                var exitPageId = context.ExitPageIds[i];
-                exitPage.gameObject.SetActive(false);
-                _pages.Remove(exitPageId);
-                _orderedPageIds.RemoveAt(_orderedPageIds.Count - 1);
+                var context = PagePopContext.Create(_orderedPageIds, _pages, popCount);
+
+                // Pop is never rolled back. Even if any of the steps fail, it proceeds to the final state.
+                transitionExceptions.AddRange(await _lifecycleHandler.BeforePopAndCollectExceptions(context));
+                if (this != null)
+                    transitionExceptions.AddRange(
+                        await _lifecycleHandler.PopAndCollectExceptions(context, playAnimation));
+                if (this != null)
+                    transitionExceptions.AddRange(_lifecycleHandler.AfterPopAndCollectExceptions(context));
+
+                if (this != null)
+                {
+                    foreach (var exitPageId in context.ExitPageIds)
+                        RemoveFromHistory(exitPageId);
+
+                    removedPages.AddRange(context.ExitPages);
+                    _isActivePageStacked = true;
+                }
+            }
+            finally
+            {
+                _transitionHandler.End();
             }
 
-            _isActivePageStacked = true;
-
-            _transitionHandler.End();
+            if (this == null)
+                throw await CreateContainerDestroyedExceptionAsync(transitionExceptions);
 
             // Resource cleanup isn't tied to the transition itself, so it should be handled asynchronously in the background.
-            AfterPopAsync(context).LogExceptionsAndContinue().Forget();
+            CleanupAndReleaseAsync(removedPages).Forget();
+
+            await ThrowFlattenedExceptions(transitionExceptions);
         }
 
-        private async Awaitable AfterPopAsync(PagePopContext context)
+        /// <summary>
+        ///     Unity drops the exception of an <see cref="Awaitable" /> that nobody awaits, so log it before passing it to the caller.
+        ///     The cancellation by the destruction of the container is not logged because it also happens
+        ///     when the scene is unloaded normally.
+        /// </summary>
+        private async Awaitable LogTransitionExceptionsAndRethrow(Awaitable transition)
         {
-            await _lifecycleHandler.AfterPopAsync(context);
-            if (this == null)
+            try
+            {
+                await transition;
+            }
+            catch (OperationCanceledException) when (this == null)
+            {
+                throw;
+            }
+            catch (Exception exception)
+            {
+                Debug.LogException(exception);
+                throw;
+            }
+        }
+
+        /// <summary>
+        ///     Throws the exceptions by the same rules as <see cref="LifecycleEventExecutor.ThrowCollectedExceptions" />,
+        ///     but does not nest <see cref="AggregateException" /> even if multiple lifecycle events of a page fail.
+        /// </summary>
+        private static async Awaitable ThrowFlattenedExceptions(IReadOnlyList<Exception> exceptions)
+        {
+            try
+            {
+                await LifecycleEventExecutor.ThrowCollectedExceptions(exceptions);
+            }
+            catch (AggregateException aggregateException)
+            {
+                throw aggregateException.Flatten();
+            }
+        }
+
+        /// <summary>
+        ///     Creates the only exception that is passed to the caller when the container is destroyed during the transition.
+        ///     The exceptions collected until then are set to <see cref="Exception.InnerException" />.
+        /// </summary>
+        private static async Awaitable<OperationCanceledException> CreateContainerDestroyedExceptionAsync(
+            IReadOnlyList<Exception> transitionExceptions
+        )
+        {
+            try
+            {
+                await ThrowFlattenedExceptions(transitionExceptions);
+            }
+            catch (OperationCanceledException)
+            {
+                // The exception created below represents the cancellation, so there is no failure to add.
+            }
+            catch (Exception exception)
+            {
+                return CreateContainerDestroyedException(exception);
+            }
+
+            return CreateContainerDestroyedException();
+        }
+
+        private void RemoveFromHistory(string pageId)
+        {
+            _pages.Remove(pageId);
+            _orderedPageIds.Remove(pageId);
+        }
+
+        /// <summary>
+        ///     Executes Cleanup of the pages in order, and destroys each page after its Cleanup finishes.
+        ///     The exceptions are logged so that the remaining pages are always released.
+        /// </summary>
+        private async Awaitable CleanupAndReleaseAsync(IReadOnlyList<Page> pages)
+        {
+            foreach (var page in pages)
+            {
+                // If the container is destroyed while waiting for Cleanup, OnDestroy releases the remaining pages.
+                if (!_loadedPages.TryGetValue(page, out var loadedPage))
+                    continue;
+
+                if (loadedPage.NeedsCleanup)
+                {
+                    loadedPage.NeedsCleanup = false;
+                    try
+                    {
+                        await page.BeforeRelease();
+                    }
+                    catch (Exception exception)
+                    {
+                        Debug.LogException(exception);
+                    }
+                }
+
+                DestroyPageAndReleaseAsset(page);
+            }
+        }
+
+        /// <summary>
+        ///     Does nothing if the page has already been released, so that the asset is released only once
+        ///     even if the container is destroyed while waiting for Cleanup.
+        /// </summary>
+        private void DestroyPageAndReleaseAsset(Page page)
+        {
+            if (!_loadedPages.Remove(page, out var loadedPage))
                 return;
 
-            for (var i = 0; i < context.ExitPageIds.Count; i++)
-                DestroyPageAndReleaseAsset(context.ExitPageIds[i], context.ExitPages[i]);
+            if (page != null)
+                Destroy(page.gameObject);
+            ReleaseAsset(loadedPage.AssetLoader, loadedPage.AssetLoadHandle);
         }
 
-        private void DestroyPageAndReleaseAsset(string pageId, Page page)
+        private static void ReleaseAsset(IAssetLoader assetLoader, AssetLoadHandle<GameObject> assetLoadHandle)
         {
-            Destroy(page.gameObject);
-            var assetLoadHandle = _assetLoadHandles[pageId];
-            AssetLoader.Release(assetLoadHandle);
-            _assetLoadHandles.Remove(pageId);
+            try
+            {
+                assetLoader.Release(assetLoadHandle);
+            }
+            catch (Exception exception)
+            {
+                // Log it here so that it neither replaces the exception of the transition nor stops releasing the other pages.
+                Debug.LogException(exception);
+            }
+        }
+
+        private void ThrowIfContainerDestroyed()
+        {
+            if (this == null)
+                throw CreateContainerDestroyedException();
+        }
+
+        private static OperationCanceledException CreateContainerDestroyedException(Exception innerException = null)
+        {
+            return new OperationCanceledException(
+                "The transition was canceled because the container has been destroyed.", innerException);
         }
 
         public Awaitable Preload(string resourceKey, bool loadAsync = true)
@@ -487,25 +655,62 @@ namespace UnityScreenNavigator
             AssetLoader.Release(handle);
         }
 
-        private async Awaitable LoadPageAsync(
-            Type pageType,
-            string resourceKey,
-            bool loadAsync,
-            Action<Page, AssetLoadHandle<GameObject>> onLoaded
-        )
+        /// <summary>
+        ///     Loads the page and adds it to <see cref="_loadedPages" />.
+        ///     If it fails, nothing remains in the scene and the asset is released.
+        /// </summary>
+        private async Awaitable<Page> LoadPageAsync(Type pageType, string resourceKey, bool loadAsync)
         {
+            // AssetLoader may be replaced before the release, so keep the one that loads the asset.
+            var assetLoader = AssetLoader;
             var assetLoadHandle = loadAsync
-                ? AssetLoader.LoadAsync<GameObject>(resourceKey)
-                : AssetLoader.Load<GameObject>(resourceKey);
+                ? assetLoader.LoadAsync<GameObject>(resourceKey)
+                : assetLoader.Load<GameObject>(resourceKey);
 
-            await assetLoadHandle.WaitForCompletionAsync();
+            GameObject instance = null;
+            try
+            {
+                await assetLoadHandle.WaitForCompletionAsync();
+                ThrowIfContainerDestroyed();
 
-            var instance = Instantiate(assetLoadHandle.Result);
-            if (!instance.TryGetComponent(pageType, out var c))
-                c = instance.AddComponent(pageType);
+                instance = Instantiate(assetLoadHandle.Result);
+                if (!instance.TryGetComponent(pageType, out var c))
+                    c = instance.AddComponent(pageType);
 
-            var page = (Page)c;
-            onLoaded?.Invoke(page, assetLoadHandle);
+                // AddComponent returns null if the prefab already has another type of page.
+                if (!(c is Page page))
+                    throw new InvalidCastException(
+                        $"The component of type '{pageType}' could not be obtained as a page from the resource '{resourceKey}'.");
+
+                _loadedPages.Add(page, new LoadedPage(page, assetLoader, assetLoadHandle));
+                return page;
+            }
+            catch
+            {
+                if (instance != null)
+                    Destroy(instance);
+                ReleaseAsset(assetLoader, assetLoadHandle);
+                throw;
+            }
+        }
+
+        private sealed class LoadedPage
+        {
+            public LoadedPage(Page page, IAssetLoader assetLoader, AssetLoadHandle<GameObject> assetLoadHandle)
+            {
+                Page = page;
+                AssetLoader = assetLoader;
+                AssetLoadHandle = assetLoadHandle;
+            }
+
+            public Page Page { get; }
+            public IAssetLoader AssetLoader { get; }
+            public AssetLoadHandle<GameObject> AssetLoadHandle { get; }
+
+            /// <summary>
+            ///     True from the start of the initialization until the start of Cleanup.
+            /// </summary>
+            public bool NeedsCleanup { get; set; }
         }
     }
 }

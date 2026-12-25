@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.Threading.Tasks;
 using UnityEngine;
@@ -22,6 +23,11 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Page
         public Task WillPopExitCompletion { get; set; } = Task.CompletedTask;
         public Task CleanupCompletion { get; set; } = Task.CompletedTask;
 
+        /// <summary>
+        ///     The recorded event, such as "home.WillPushEnter", that throws an exception.
+        /// </summary>
+        public string FailingEvent { get; set; }
+
         public Awaitable Initialize() => RecordAsync(nameof(Initialize), InitializeCompletion);
         public Awaitable WillPushEnter() => RecordAsync(nameof(WillPushEnter), WillPushEnterCompletion);
         public Awaitable WillPushExit() => RecordAsync(nameof(WillPushExit), WillPushExitCompletion);
@@ -43,7 +49,10 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Page
 
         private void Record(string eventName)
         {
-            _eventLog.Add($"{_listenerName}.{eventName}");
+            var recordedEvent = $"{_listenerName}.{eventName}";
+            _eventLog.Add(recordedEvent);
+            if (recordedEvent == FailingEvent)
+                throw new InvalidOperationException($"{recordedEvent} failed.");
         }
     }
 }
