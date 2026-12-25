@@ -1,9 +1,8 @@
-using System.Collections;
 using System.Collections.Generic;
 using System.Linq;
+using System.Threading.Tasks;
 using NUnit.Framework;
 using UnityEngine;
-using UnityEngine.TestTools;
 using UnityEngine.UI;
 using UnityScreenNavigator.Tests.PlayMode.Core.Shared;
 
@@ -20,11 +19,11 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Modal
                 ModalBackdropStrategy.ChangeOrderAfterAnimation
             };
 
-            [UnityTest]
-            public IEnumerator 既定の設定で重ねる_各モーダルの直下に画面全体を覆う背景を置き退場した分だけ破棄する()
+            [Test]
+            public async Task 既定の設定で重ねる_各モーダルの直下に画面全体を覆う背景を置き退場した分だけ破棄する()
             {
                 var container = CreateContainer();
-                yield return PushModals(container, "home", "details");
+                await PushModals(container, "home", "details");
                 var backdrops = container.GetComponentsInChildren<ModalBackdrop>(true);
 
                 Assert.That(backdrops, Has.Length.EqualTo(2));
@@ -44,43 +43,43 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Modal
                     Assert.That(rect.offsetMax, Is.EqualTo(Vector2.zero));
                 }
 
-                yield return TransitionWaiter.Wait(container.Pop(playAnimation: false));
-                yield return TransitionWaiter.WaitUntil(() => backdrops[1] == null, "the top backdrop to be destroyed");
+                await TransitionWaiter.Wait(container.Pop(playAnimation: false));
+                await TransitionWaiter.WaitUntil(() => backdrops[1] == null, "the top backdrop to be destroyed");
 
                 Assert.That(container.GetComponentsInChildren<ModalBackdrop>(true), Is.EqualTo(new[] { backdrops[0] }));
                 Assert.That(backdrops[0].gameObject.activeInHierarchy, Is.True);
                 Assert.That(container.Modals["home"].transform.GetSiblingIndex(), Is.EqualTo(1));
             }
 
-            [UnityTest]
-            public IEnumerator OnlyFirstBackdropで重ねる_最後のモーダルが退場するまで最背面に背景を1枚だけ置く()
+            [Test]
+            public async Task OnlyFirstBackdropで重ねる_最後のモーダルが退場するまで最背面に背景を1枚だけ置く()
             {
                 var container = CreateContainerWithStrategy(ModalBackdropStrategy.OnlyFirstBackdrop);
-                yield return PushModals(container, "home");
+                await PushModals(container, "home");
                 var backdrop = container.GetComponentInChildren<ModalBackdrop>();
 
-                yield return PushModals(container, "details");
+                await PushModals(container, "details");
 
                 Assert.That(container.GetComponentsInChildren<ModalBackdrop>(true), Is.EqualTo(new[] { backdrop }));
                 Assert.That(backdrop.transform.GetSiblingIndex(), Is.Zero);
                 Assert.That(container.Modals["home"].transform.GetSiblingIndex(), Is.EqualTo(1));
                 Assert.That(container.Modals["details"].transform.GetSiblingIndex(), Is.EqualTo(2));
 
-                yield return TransitionWaiter.Wait(container.Pop(playAnimation: false));
-                yield return null;
+                await TransitionWaiter.Wait(container.Pop(playAnimation: false));
+                await Awaitable.NextFrameAsync();
                 Assert.That(container.GetComponentInChildren<ModalBackdrop>(), Is.SameAs(backdrop));
                 Assert.That(backdrop.transform.GetSiblingIndex(), Is.Zero);
 
-                yield return TransitionWaiter.Wait(container.Pop(playAnimation: false));
-                yield return TransitionWaiter.WaitUntil(() => backdrop == null, "the shared backdrop to be destroyed");
+                await TransitionWaiter.Wait(container.Pop(playAnimation: false));
+                await TransitionWaiter.WaitUntil(() => backdrop == null, "the shared backdrop to be destroyed");
             }
 
-            [UnityTest]
-            public IEnumerator 描画順を変更して背景を共有する_指定したタイミングで最上位モーダルの直下に移す(
+            [Test]
+            public async Task 描画順を変更して背景を共有する_指定したタイミングで最上位モーダルの直下に移す(
                 [ValueSource(nameof(ChangeOrderStrategies))] ModalBackdropStrategy strategy)
             {
                 var container = CreateContainerWithStrategy(strategy);
-                yield return PushModals(container, "home");
+                await PushModals(container, "home");
                 var backdrop = container.GetComponentInChildren<ModalBackdrop>();
                 var detailsPrefab = RegisterModal("details");
                 var animation = new ModalTransitionAnimationContainer.TransitionAnimation
@@ -91,7 +90,7 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Modal
                 detailsPrefab.AnimationContainer.ExitAnimations.Add(animation);
                 var moveBeforeAnimation = strategy == ModalBackdropStrategy.ChangeOrderBeforeAnimation;
 
-                yield return TransitionWaiter.Wait(container.Push("details", playAnimation: true,
+                await TransitionWaiter.Wait(container.Push("details", playAnimation: true,
                     modalId: "details", loadAsync: false));
 
                 var details = container.Modals["details"];
@@ -101,18 +100,18 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Modal
                 Assert.That(backdrop.transform.GetSiblingIndex(), Is.EqualTo(1));
                 Assert.That(details.transform.GetSiblingIndex(), Is.EqualTo(2));
 
-                yield return TransitionWaiter.Wait(container.Pop(playAnimation: true));
+                await TransitionWaiter.Wait(container.Pop(playAnimation: true));
 
                 Assert.That(order.BackdropIndexAtSetup, Is.EqualTo(moveBeforeAnimation ? 0 : 1));
                 Assert.That(backdrop.transform.GetSiblingIndex(), Is.Zero);
                 Assert.That(container.Modals["home"].transform.GetSiblingIndex(), Is.EqualTo(1));
 
-                yield return TransitionWaiter.Wait(container.Pop(playAnimation: false));
-                yield return TransitionWaiter.WaitUntil(() => backdrop == null, "the shared backdrop to be destroyed");
+                await TransitionWaiter.Wait(container.Pop(playAnimation: false));
+                await TransitionWaiter.WaitUntil(() => backdrop == null, "the shared backdrop to be destroyed");
             }
 
-            [UnityTest]
-            public IEnumerator 共通設定の背景でCloseModalWhenClickedが無効_クリックしてもモーダルが残る()
+            [Test]
+            public async Task 共通設定の背景でCloseModalWhenClickedが無効_クリックしてもモーダルが残る()
             {
                 var prefab = CreateBackdropPrefab();
                 prefab.gameObject.AddComponent<Button>();
@@ -130,7 +129,7 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Modal
                     prefabField.SetValue(settings, previousPrefab);
                 }
 
-                yield return PushModals(container, "home");
+                await PushModals(container, "home");
                 var backdrop = container.GetComponentInChildren<ModalBackdrop>();
                 Assert.That(backdrop.GetComponent<CanvasGroup>().interactable, Is.False);
                 var button = backdrop.GetComponent<Button>();
@@ -141,13 +140,13 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Modal
                 Assert.That(container.OrderedModalIds, Is.EqualTo(new[] { "home" }));
             }
 
-            [UnityTest]
-            public IEnumerator コンテナでクリック可能な背景を指定する_遷移中のクリックを無視し完了後は最上位だけ閉じる()
+            [Test]
+            public async Task コンテナでクリック可能な背景を指定する_遷移中のクリックを無視し完了後は最上位だけ閉じる()
             {
                 var prefab = CreateBackdropPrefab();
                 SerializedField<ModalBackdrop>("_closeModalWhenClicked").SetValue(prefab, true);
                 var container = CreateContainerWithBackdrop(prefab);
-                yield return PushModals(container, "home");
+                await PushModals(container, "home");
                 var homeBackdrop = container.GetComponentInChildren<ModalBackdrop>();
                 Assert.That(homeBackdrop.GetComponent<CanvasGroup>().interactable, Is.True);
                 RegisterModal("details");
@@ -156,22 +155,22 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Modal
                 homeBackdrop.GetComponent<Button>().onClick.Invoke();
                 Assert.That(container.OrderedModalIds, Is.EqualTo(new[] { "home" }));
                 _scene.AssetLoader.CompleteAsyncLoad("details");
-                yield return TransitionWaiter.Wait(push);
+                await TransitionWaiter.Wait(push);
 
                 var detailsBackdrop = container.GetComponentsInChildren<ModalBackdrop>()[1];
                 var details = container.Modals["details"];
                 var exitAnimation = AddAnimation(details, details.AnimationContainer.ExitAnimations);
                 detailsBackdrop.GetComponent<Button>().onClick.Invoke();
 
-                yield return TransitionWaiter.WaitUntil(() => detailsBackdrop == null && details == null,
+                await TransitionWaiter.WaitUntil(() => detailsBackdrop == null && details == null,
                     "the backdrop click to close the top modal");
                 Assert.That(container.OrderedModalIds, Is.EqualTo(new[] { "home" }));
                 Assert.That(container.GetComponentInChildren<ModalBackdrop>(), Is.SameAs(homeBackdrop));
                 Assert.That(exitAnimation.LastTime, Is.EqualTo(exitAnimation.Duration));
             }
 
-            [UnityTest]
-            public IEnumerator 個別の入場アニメーションがない_設定のアニメーションをモーダルと背景にそれぞれ適用する()
+            [Test]
+            public async Task 個別の入場アニメーションがない_設定のアニメーションをモーダルと背景にそれぞれ適用する()
             {
                 var container = CreateContainer();
                 RegisterModal("home");
@@ -186,7 +185,7 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Modal
                 {
                     modalField.SetValue(settings, modalAnimation);
                     backdropField.SetValue(settings, backdropAnimation);
-                    yield return TransitionWaiter.Wait(container.Push("home", playAnimation: true,
+                    await TransitionWaiter.Wait(container.Push("home", playAnimation: true,
                         modalId: "home", loadAsync: false));
                 }
                 finally
@@ -202,8 +201,8 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Modal
                 Assert.That(backdrop.GetComponent<CanvasGroup>().alpha, Is.EqualTo(0.5f));
             }
 
-            [UnityTest]
-            public IEnumerator モーダルと背景に入場アニメーションを指定する_両方を並行して再生する()
+            [Test]
+            public async Task モーダルと背景に入場アニメーションを指定する_両方を並行して再生する()
             {
                 var prefab = CreateBackdropPrefab();
                 // Keep the recorder outside the prefab so the clone uses the subscribed instance.
@@ -219,14 +218,14 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Modal
                     var modalAnimation = AddAnimation(loaded.modal, loaded.modal.AnimationContainer.EnterAnimations);
                     RecordPlayback(modalAnimation, "home", animationLog);
                 });
-                yield return TransitionWaiter.Wait(transition);
+                await TransitionWaiter.Wait(transition);
 
                 Assert.That(animationLog.Take(2), Is.EquivalentTo(new[] { "home.Setup", "backdrop.Setup" }));
                 Assert.That(animationLog.Skip(2), Is.EquivalentTo(new[] { "home.Completed", "backdrop.Completed" }));
             }
 
-            [UnityTest]
-            public IEnumerator 背景に入退場アニメーションを指定する_再生設定に従って背景を表示してから退場させる(
+            [Test]
+            public async Task 背景に入退場アニメーションを指定する_再生設定に従って背景を表示してから退場させる(
                 [ValueSource(nameof(AnimationSettings))] bool playAnimation)
             {
                 var prefab = CreateBackdropPrefab();
@@ -242,7 +241,7 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Modal
                 modal.AnimationContainer.EnterAnimations.Add(animation);
                 modal.AnimationContainer.ExitAnimations.Add(animation);
 
-                yield return TransitionWaiter.Wait(container.Push("home", playAnimation, loadAsync: false));
+                await TransitionWaiter.Wait(container.Push("home", playAnimation, loadAsync: false));
 
                 var backdrop = container.GetComponentInChildren<ModalBackdrop>();
                 var enter = (RecordingTransitionAnimation)backdrop.AnimationContainer.EnterAnimation.AnimationBehaviour;
@@ -251,11 +250,11 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Modal
                 Assert.That(enter.LastTime, Is.EqualTo(playAnimation ? enter.Duration : 0f));
                 Assert.That(exit.SetupCalled, Is.False);
 
-                yield return TransitionWaiter.Wait(container.Pop(playAnimation));
+                await TransitionWaiter.Wait(container.Pop(playAnimation));
 
                 Assert.That(exit.SetupCalled, Is.EqualTo(playAnimation));
                 Assert.That(exit.LastTime, Is.EqualTo(playAnimation ? exit.Duration : 0f));
-                yield return TransitionWaiter.WaitUntil(() => backdrop == null, "the exited backdrop to be destroyed");
+                await TransitionWaiter.WaitUntil(() => backdrop == null, "the exited backdrop to be destroyed");
             }
 
             private ModalContainer CreateContainerWithStrategy(ModalBackdropStrategy strategy)
