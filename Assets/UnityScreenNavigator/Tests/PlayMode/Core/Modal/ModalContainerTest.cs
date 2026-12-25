@@ -33,6 +33,16 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Modal
         {
             private static readonly bool[] ControlAllContainers = { false, true };
 
+            private static readonly string[] EventsBeforeCommit =
+            {
+                "OnLoad", "details.Initialize", "BeforePush", "details.WillPushEnter", "home.WillPushExit"
+            };
+
+            private static readonly string[] EventsAfterCommit =
+            {
+                "home.DidPushExit", "details.DidPushEnter", "AfterPush"
+            };
+
             [Test]
             public async Task 空のコンテナにIDを指定してアニメーションなしで同期ロードする_指定IDのモーダルを初期化して表示する()
             {
@@ -138,25 +148,325 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Modal
             }
 
             [Test]
-            public async Task 非同期ロードに失敗する_モーダルを追加せず遷移が未完了のまま残る()
+            public async Task 非同期ロードに失敗する_アセットを解放して例外を返し再び遷移できる()
+            {
+                var container = CreateContainer();
+                await PushModalsAsync(container, "home");
+                RegisterModal("details");
+                var loadedModals = new List<(string modalId, RuntimeModal modal)>();
+                var loadException = new TimeoutException("Load failed.");
+
+                LogAssert.Expect(LogType.Exception, "TimeoutException: Load failed.");
+                var transition = container.Push("details", playAnimation: false, loadAsync: true, onLoad: loadedModals.Add);
+                _scene.AssetLoader.FailAsyncLoad("details", loadException);
+                var (exception, isInTransition) = await WaitForExceptionAsync(container, transition);
+
+                Assert.That(exception, Is.SameAs(loadException));
+                Assert.That(isInTransition, Is.False);
+                Assert.That(loadedModals, Is.Empty);
+                Assert.That(container.OrderedModalIds, Is.EqualTo(new[] { "home" }));
+                Assert.That(container.Modals.Keys, Is.EquivalentTo(new[] { "home" }));
+                Assert.That(container.Modals["home"].gameObject.activeInHierarchy, Is.True);
+                Assert.That(_scene.AssetLoader.ReleaseCount("details"), Is.EqualTo(1));
+
+                await TransitionWaiter.WaitAsync(container.Push("details", playAnimation: false,
+                    modalId: "details", loadAsync: false));
+                Assert.That(container.OrderedModalIds, Is.EqualTo(new[] { "home", "details" }));
+            }
+
+            [Test]
+            public async Task モーダルでない型を指定する_生成したオブジェクトを残さずアセットを解放する()
+            {
+                var container = CreateContainer();
+                _scene.CreatePrefab("home");
+
+                await TransitionWaiter.WaitForFailureAsync<InvalidCastException>(
+                    () => container.Push(typeof(CanvasGroup), "home", playAnimation: false, loadAsync: false));
+                await TransitionWaiter.WaitUntilAsync(() => Object
+                    .FindObjectsByType<CanvasGroup>(FindObjectsInactive.Include, FindObjectsSortMode.None)
+                    .All(canvasGroup => canvasGroup.name != "home(Clone)"), "the instantiated object to be destroyed");
+
+                Assert.That(container.IsInTransition, Is.False);
+                Assert.That(container.Modals, Is.Empty);
+                Assert.That(_scene.AssetLoader.ReleaseCount("home"), Is.EqualTo(1));
+            }
+
+            [Test]
+            public async Task 履歴にあるモーダルのIDを指定する_既存のモーダルを保持したまま拒否する()
+            {
+                var container = CreateContainer();
+                await PushModalsAsync(container, "home");
+                var home = container.Modals["home"];
+
+                await TransitionWaiter.WaitForFailureAsync<ArgumentException>(
+                    () => container.Push("home", playAnimation: false, modalId: "home", loadAsync: false));
+
+                Assert.That(container.IsInTransition, Is.False);
+                Assert.That(container.Modals["home"], Is.SameAs(home));
+                Assert.That(home.gameObject.activeInHierarchy, Is.True);
+                Assert.That(_scene.AssetLoader.SyncLoadCount("home"), Is.EqualTo(1));
+
+                await TransitionWaiter.WaitAsync(container.Pop(playAnimation: false));
+                await TransitionWaiter.WaitUntilAsync(() => home == null, "the existing modal to be destroyed");
+                Assert.That(_scene.AssetLoader.ReleaseCount("home"), Is.EqualTo(1));
+            }
+
+            [Test]
+            public async Task アニメーションの開始前に失敗する_新しいモーダルを破棄して遷移前の状態に戻す(
+                [ValueSource(nameof(EventsBeforeCommit))] string failingEvent)
+            {
+                var container = CreateContainer();
+                await PushModalsAsync(container, "home");
+                var home = container.Modals["home"];
+                var homeCanvasGroup = home.GetComponent<CanvasGroup>();
+                var homeBackdrop = container.GetComponentInChildren<ModalBackdrop>();
+                homeCanvasGroup.alpha = 0.5f;
+                var eventLog = new List<string>();
+                var homeListener = new RecordingModalLifecycleEvent(eventLog, "home") { FailingEvent = failingEvent };
+                home.AddLifecycleEvent(homeListener);
+                var receiver = AddRecordingReceiver(container, eventLog, failingEvent);
+                RegisterModal("details");
+                GameObject detailsObject = null;
+
+                LogAssert.Expect(LogType.Exception, $"InvalidOperationException: {failingEvent} failed.");
+                var (exception, isInTransition) = await WaitForExceptionAsync(container, container.Push("details",
+                    playAnimation: true, modalId: "details", loadAsync: false, onLoad: loaded =>
+                    {
+                        detailsObject = loaded.modal.gameObject;
+                        loaded.modal.AddLifecycleEvent(
+                            new RecordingModalLifecycleEvent(eventLog, "details") { FailingEvent = failingEvent });
+                        if (failingEvent == "OnLoad")
+                            throw new InvalidOperationException("OnLoad failed.");
+                    }));
+
+                Assert.That(exception, Is.TypeOf<InvalidOperationException>());
+                Assert.That(exception.Message, Is.EqualTo($"{failingEvent} failed."));
+                Assert.That(isInTransition, Is.False);
+                Assert.That(container.OrderedModalIds, Is.EqualTo(new[] { "home" }));
+                Assert.That(container.Modals.Keys, Is.EquivalentTo(new[] { "home" }));
+                Assert.That(home.gameObject.activeInHierarchy, Is.True);
+                Assert.That(homeCanvasGroup.alpha, Is.EqualTo(0.5f));
+                Assert.That(home.IsTransitioning, Is.False);
+                Assert.That(home.TransitionAnimationType, Is.Null);
+                Assert.That(home.TransitionAnimationProgress, Is.EqualTo(1f));
+                await TransitionWaiter.WaitUntilAsync(() => detailsObject == null, "the new modal to be destroyed");
+                Assert.That(container.GetComponentsInChildren<ModalBackdrop>(true), Is.EqualTo(new[] { homeBackdrop }));
+                Assert.That(_scene.AssetLoader.ReleaseCount("details"), Is.EqualTo(1));
+                Assert.That(_scene.AssetLoader.ReleaseCount("home"), Is.Zero);
+
+                homeListener.FailingEvent = null;
+                receiver.FailingEvent = null;
+                await TransitionWaiter.WaitAsync(container.Push("details", playAnimation: false,
+                    modalId: "details", loadAsync: false));
+                Assert.That(container.OrderedModalIds, Is.EqualTo(new[] { "home", "details" }));
+            }
+
+            [Test]
+            public async Task 退場モーダルの複数の処理と入場モーダルの処理が失敗する_すべての例外を入れ子にせずまとめて返す()
+            {
+                var container = CreateContainer();
+                await PushModalsAsync(container, "home");
+                RegisterModal("details");
+                var eventLog = new List<string>();
+                foreach (var listenerName in new[] { "first", "second" })
+                    container.Modals["home"].AddLifecycleEvent(new RecordingModalLifecycleEvent(eventLog, listenerName)
+                    {
+                        FailingEvent = $"{listenerName}.WillPushExit"
+                    });
+
+                LogAssert.Expect(LogType.Exception, new Regex("failed."));
+                var (exception, _) = await WaitForExceptionAsync(container, container.Push("details",
+                    playAnimation: false, loadAsync: false, onLoad: loaded => loaded.modal.AddLifecycleEvent(
+                        new RecordingModalLifecycleEvent(eventLog, "details") { FailingEvent = "details.WillPushEnter" })));
+
+                Assert.That(exception, Is.TypeOf<AggregateException>());
+                Assert.That(((AggregateException)exception).InnerExceptions.Select(inner => inner.Message),
+                    Is.EquivalentTo(new[]
+                    {
+                        "first.WillPushExit failed.", "second.WillPushExit failed.", "details.WillPushEnter failed."
+                    }));
+            }
+
+            [Test]
+            public async Task 初期化を始めたモーダルの遷移が失敗する_非表示にして例外を返しCleanupの完了後に破棄する()
             {
                 var container = CreateContainer();
                 RegisterModal("home");
-                var loadedModals = new List<(string modalId, RuntimeModal modal)>();
-                var transition = container.Push("home", playAnimation: false, loadAsync: true, onLoad: loadedModals.Add)
-                    .AsTask();
+                var eventLog = new List<string>();
+                var cleanup = new TaskCompletionSource<bool>();
+                GameObject homeObject = null;
 
-                // As in v1, the container logs the load exception without completing Push.
-                LogAssert.Expect(LogType.Exception, new Regex("InvalidOperationException: Load failed[.]"));
-                _scene.AssetLoader.FailAsyncLoad("home", new InvalidOperationException("Load failed."));
-                await Awaitable.NextFrameAsync();
-                await Awaitable.NextFrameAsync();
+                LogAssert.Expect(LogType.Exception, "InvalidOperationException: home.WillPushEnter failed.");
+                await WaitForExceptionAsync(container, container.Push("home", playAnimation: false, loadAsync: false,
+                    onLoad: loaded =>
+                    {
+                        homeObject = loaded.modal.gameObject;
+                        loaded.modal.AddLifecycleEvent(new RecordingModalLifecycleEvent(eventLog, "home")
+                        {
+                            FailingEvent = "home.WillPushEnter",
+                            CleanupCompletion = cleanup.Task
+                        });
+                    }));
 
-                Assert.That(transition.IsCompleted, Is.False);
-                Assert.That(container.IsInTransition, Is.True);
-                Assert.That(loadedModals, Is.Empty);
-                Assert.That(container.Modals, Is.Empty);
-                Assert.That(container.OrderedModalIds, Is.Empty);
+                Assert.That(eventLog, Is.EqualTo(new[] { "home.Initialize", "home.WillPushEnter", "home.Cleanup" }));
+                Assert.That(homeObject.activeSelf, Is.False);
+                Assert.That(_scene.AssetLoader.ReleaseCount("home"), Is.Zero);
+
+                cleanup.SetResult(true);
+                await TransitionWaiter.WaitUntilAsync(() => homeObject == null, "the new modal to be destroyed");
+                Assert.That(_scene.AssetLoader.ReleaseCount("home"), Is.EqualTo(1));
+            }
+
+            [Test]
+            public async Task 失敗したモーダルのCleanupも失敗する_Cleanupの例外はログに出し元の例外を返して破棄する()
+            {
+                var container = CreateContainer();
+                RegisterModal("home");
+                var eventLog = new List<string>();
+                GameObject homeObject = null;
+
+                LogAssert.Expect(LogType.Exception, "InvalidOperationException: cleanup.Cleanup failed.");
+                LogAssert.Expect(LogType.Exception, "InvalidOperationException: enter.WillPushEnter failed.");
+                var (exception, _) = await WaitForExceptionAsync(container, container.Push("home",
+                    playAnimation: false, loadAsync: false, onLoad: loaded =>
+                    {
+                        homeObject = loaded.modal.gameObject;
+                        loaded.modal.AddLifecycleEvent(
+                            new RecordingModalLifecycleEvent(eventLog, "enter") { FailingEvent = "enter.WillPushEnter" });
+                        loaded.modal.AddLifecycleEvent(
+                            new RecordingModalLifecycleEvent(eventLog, "cleanup") { FailingEvent = "cleanup.Cleanup" });
+                    }));
+
+                Assert.That(exception.Message, Is.EqualTo("enter.WillPushEnter failed."));
+                await TransitionWaiter.WaitUntilAsync(() => homeObject == null, "the new modal to be destroyed");
+                Assert.That(_scene.AssetLoader.ReleaseCount("home"), Is.EqualTo(1));
+            }
+
+            [Test]
+            public async Task WillPushEnterの待機中に新しいモーダルが破棄される_遷移前の状態に戻して例外を返す()
+            {
+                var container = CreateContainer();
+                await PushModalsAsync(container, "home");
+                var home = container.Modals["home"];
+                RegisterModal("details");
+                RuntimeModal details = null;
+                var willPushEnter = new TaskCompletionSource<bool>();
+                var transition = container.Push("details", playAnimation: false, loadAsync: false, onLoad: loaded =>
+                {
+                    details = loaded.modal;
+                    details.AddLifecycleEvent(new RecordingModalLifecycleEvent(new List<string>(), "details")
+                    {
+                        WillPushEnterCompletion = willPushEnter.Task
+                    });
+                });
+
+                Object.DestroyImmediate(details.gameObject);
+                LogAssert.Expect(LogType.Exception, new Regex(nameof(InvalidOperationException)));
+                willPushEnter.SetResult(true);
+                var (exception, isInTransition) = await WaitForExceptionAsync(container, transition);
+
+                Assert.That(exception, Is.TypeOf<InvalidOperationException>());
+                Assert.That(isInTransition, Is.False);
+                Assert.That(container.OrderedModalIds, Is.EqualTo(new[] { "home" }));
+                Assert.That(container.Modals.Keys, Is.EquivalentTo(new[] { "home" }));
+                Assert.That(home.gameObject.activeInHierarchy, Is.True);
+                Assert.That(home.IsTransitioning, Is.False);
+                Assert.That(_scene.AssetLoader.ReleasedKeys, Is.EqualTo(new[] { "details" }));
+            }
+
+            [Test]
+            public async Task 初期化前のonLoadが失敗する_Cleanupを呼ばずに破棄する()
+            {
+                var container = CreateContainer();
+                RegisterModal("home");
+                var eventLog = new List<string>();
+
+                LogAssert.Expect(LogType.Exception, "InvalidOperationException: OnLoad failed.");
+                await WaitForExceptionAsync(container, container.Push("home", playAnimation: false, loadAsync: false,
+                    onLoad: loaded =>
+                    {
+                        loaded.modal.AddLifecycleEvent(new RecordingModalLifecycleEvent(eventLog, "home"));
+                        throw new InvalidOperationException("OnLoad failed.");
+                    }));
+
+                Assert.That(eventLog, Is.Empty);
+                Assert.That(_scene.AssetLoader.ReleaseCount("home"), Is.EqualTo(1));
+            }
+
+            [Test]
+            public async Task 先読み済みのモーダルの遷移が失敗する_先読みしたアセットを保持する()
+            {
+                var container = CreateContainer();
+                RegisterModal("home");
+                await TransitionWaiter.WaitAsync(container.Preload("home", loadAsync: false));
+
+                await TransitionWaiter.WaitForFailureAsync<InvalidOperationException>(() => container.Push("home",
+                    playAnimation: false, loadAsync: false, onLoad: _ => throw new InvalidOperationException()));
+
+                // Push loads its own handle even if the resource is preloaded, so only that handle is released.
+                Assert.That(_scene.AssetLoader.SyncLoadCount("home"), Is.EqualTo(2));
+                Assert.That(_scene.AssetLoader.ReleaseCount("home"), Is.EqualTo(1));
+                Assert.That(container.IsPreloaded("home"), Is.True);
+
+                container.ReleasePreloaded("home");
+                Assert.That(_scene.AssetLoader.ReleaseCount("home"), Is.EqualTo(2));
+            }
+
+            [Test]
+            public async Task アニメーションの終了後に失敗する_新しいモーダルへの遷移を確定して例外を返す(
+                [ValueSource(nameof(EventsAfterCommit))] string failingEvent)
+            {
+                var container = CreateContainer();
+                await PushModalsAsync(container, "home");
+                var home = container.Modals["home"];
+                var eventLog = new List<string>();
+                home.AddLifecycleEvent(new RecordingModalLifecycleEvent(eventLog, "home") { FailingEvent = failingEvent });
+                AddRecordingReceiver(container, eventLog, failingEvent);
+                container.AddCallbackReceiver(onAfterPush: _ => eventLog.Add("NextReceiver.AfterPush"));
+                RegisterModal("details");
+
+                LogAssert.Expect(LogType.Exception, $"InvalidOperationException: {failingEvent} failed.");
+                var (exception, isInTransition) = await WaitForExceptionAsync(container, container.Push("details",
+                    playAnimation: false, modalId: "details", loadAsync: false,
+                    onLoad: loaded => loaded.modal.AddLifecycleEvent(
+                        new RecordingModalLifecycleEvent(eventLog, "details") { FailingEvent = failingEvent })));
+
+                Assert.That(exception, Is.TypeOf<InvalidOperationException>());
+                Assert.That(exception.Message, Is.EqualTo($"{failingEvent} failed."));
+                Assert.That(isInTransition, Is.False);
+                Assert.That(container.OrderedModalIds, Is.EqualTo(new[] { "home", "details" }));
+                Assert.That(container.Modals.Keys, Is.EquivalentTo(new[] { "home", "details" }));
+                var details = container.Modals["details"];
+                Assert.That(details.gameObject.activeInHierarchy, Is.True);
+                Assert.That(details.GetComponent<CanvasGroup>().alpha, Is.EqualTo(1f));
+                Assert.That(details.IsTransitioning, Is.False);
+                Assert.That(details.TransitionAnimationType, Is.Null);
+                Assert.That(home.IsTransitioning, Is.False);
+                Assert.That(eventLog.SkipWhile(loggedEvent => loggedEvent != "home.DidPushExit"), Is.EqualTo(new[]
+                {
+                    "home.DidPushExit", "details.DidPushEnter", "AfterPush", "NextReceiver.AfterPush"
+                }));
+                Assert.That(_scene.AssetLoader.ReleasedKeys, Is.Empty);
+            }
+
+            [Test]
+            public async Task Cleanupを待つモーダルと同じIDを指定する_新しいモーダルを保持して古いモーダルだけを破棄する()
+            {
+                var container = CreateContainer();
+                await PushModalsAsync(container, "home");
+                var oldModalObject = container.Modals["home"].gameObject;
+                var cleanup = new TaskCompletionSource<bool>();
+                container.Modals["home"].AddLifecycleEvent(
+                    new RecordingModalLifecycleEvent(new List<string>(), "home") { CleanupCompletion = cleanup.Task });
+                await TransitionWaiter.WaitAsync(container.Pop(playAnimation: false));
+
+                await TransitionWaiter.WaitAsync(container.Push("home", playAnimation: false,
+                    modalId: "home", loadAsync: false));
+                cleanup.SetResult(true);
+                await TransitionWaiter.WaitUntilAsync(() => oldModalObject == null, "the old modal to be destroyed");
+
+                Assert.That(container.Modals["home"].gameObject.activeInHierarchy, Is.True);
+                Assert.That(_scene.AssetLoader.ReleaseCount("home"), Is.EqualTo(1));
             }
 
             [Test]
@@ -258,7 +568,7 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Modal
             }
 
             [Test]
-            public async Task 入場アニメーションが失敗する_入場したモーダルに最終状態を適用して遷移を完了する(
+            public async Task 入場アニメーションが失敗する_入場したモーダルに最終状態を適用して例外を返す(
                 [ValueSource(typeof(FailingTransitionAnimation), nameof(FailingTransitionAnimation.FailurePoints))]
                 TransitionAnimationFailurePoint failurePoint)
             {
@@ -266,10 +576,13 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Modal
                 RegisterModal("home");
 
                 LogAssert.Expect(LogType.Exception, $"InvalidOperationException: {failurePoint} failed.");
-                await TransitionWaiter.WaitAsync(container.Push("home", playAnimation: true,
-                    modalId: "home", loadAsync: false, onLoad: loaded => AddFailingAnimation(loaded.modal,
-                        loaded.modal.AnimationContainer.EnterAnimations, failurePoint)));
+                var (exception, isInTransition) = await WaitForExceptionAsync(container, container.Push("home",
+                    playAnimation: true, modalId: "home", loadAsync: false, onLoad: loaded => AddFailingAnimation(
+                        loaded.modal, loaded.modal.AnimationContainer.EnterAnimations, failurePoint)));
 
+                Assert.That(exception, Is.TypeOf<InvalidOperationException>());
+                Assert.That(exception.Message, Is.EqualTo($"{failurePoint} failed."));
+                Assert.That(isInTransition, Is.False);
                 var home = container.Modals["home"];
                 Assert.That(home.gameObject.activeInHierarchy, Is.True);
                 Assert.That(home.GetComponent<CanvasGroup>().alpha, Is.EqualTo(1f));
@@ -282,10 +595,178 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Modal
                 Assert.That(home.TransitionAnimationProgress, Is.EqualTo(1f));
                 Assert.That(home.IsTransitioning, Is.False);
                 Assert.That(home.TransitionAnimationType, Is.Null);
-                Assert.That(container.IsInTransition, Is.False);
 
                 await PushModalsAsync(container, "details");
                 Assert.That(container.OrderedModalIds, Is.EqualTo(new[] { "home", "details" }));
+            }
+
+            [Test]
+            public async Task アニメーションの失敗後に進捗の通知先も例外を投げる_遷移を確定してアニメーションの例外を返す()
+            {
+                var container = CreateContainer();
+                RegisterModal("home");
+
+                LogAssert.Expect(LogType.Exception, "InvalidOperationException: Progress listener failed.");
+                LogAssert.Expect(LogType.Exception, "InvalidOperationException: Setup failed.");
+                var (exception, isInTransition) = await WaitForExceptionAsync(container, container.Push("home",
+                    playAnimation: true, modalId: "home", loadAsync: false, onLoad: loaded =>
+                    {
+                        AddFailingAnimation(loaded.modal, loaded.modal.AnimationContainer.EnterAnimations,
+                            TransitionAnimationFailurePoint.Setup);
+                        loaded.modal.TransitionAnimationProgressChanged += progress =>
+                        {
+                            if (progress == 1f)
+                                throw new InvalidOperationException("Progress listener failed.");
+                        };
+                    }));
+
+                Assert.That(exception.Message, Is.EqualTo("Setup failed."));
+                Assert.That(container.Modals["home"].GetComponent<CanvasGroup>().alpha, Is.EqualTo(1f));
+                Assert.That(isInTransition, Is.False);
+            }
+
+            [Test]
+            public async Task 入場アニメーションがコンテナの破棄後に失敗する_アセットを一度だけ解放しアニメーションの例外を含むキャンセルを返す()
+            {
+                var container = CreateContainer();
+                RegisterModal("home");
+                var eventLog = new List<string>();
+
+                var (exception, isInTransition) = await WaitForExceptionAsync(container, container.Push("home",
+                    playAnimation: true, modalId: "home", loadAsync: false, onLoad: loaded =>
+                    {
+                        loaded.modal.AddLifecycleEvent(new RecordingModalLifecycleEvent(eventLog, "home"));
+                        AddAnimation(loaded.modal, loaded.modal.AnimationContainer.EnterAnimations);
+                        loaded.modal.GetComponent<RecordingTransitionAnimation>().SetupPerformed += () =>
+                        {
+                            Object.DestroyImmediate(container.gameObject);
+                            throw new InvalidOperationException("Animation failed after destroy.");
+                        };
+                    }));
+
+                Assert.That(exception, Is.InstanceOf<OperationCanceledException>());
+                // The animation of the backdrop also fails because the backdrop is destroyed with the container.
+                Assert.That(exception.InnerException, Is.TypeOf<AggregateException>());
+                Assert.That(((AggregateException)exception.InnerException).InnerExceptions.Select(inner => inner.Message),
+                    Does.Contain("Animation failed after destroy."));
+                Assert.That(isInTransition, Is.False);
+                Assert.That(eventLog, Does.Not.Contain("home.DidPushEnter"));
+                Assert.That(_scene.AssetLoader.ReleaseCount("home"), Is.EqualTo(1));
+                LogAssert.NoUnexpectedReceived();
+            }
+
+            [Test]
+            public async Task ロード中にコンテナを破棄する_ロード完了後にモーダルを生成せずアセットを解放する()
+            {
+                var container = CreateContainer();
+                RegisterModal("home");
+                var loadedModals = new List<(string modalId, RuntimeModal modal)>();
+                var transition = container.Push("home", playAnimation: false, loadAsync: true, onLoad: loadedModals.Add);
+                await DestroyContainerAsync(container);
+
+                _scene.AssetLoader.CompleteAsyncLoad("home");
+                var (exception, isInTransition) = await WaitForExceptionAsync(container, transition);
+
+                Assert.That(exception, Is.InstanceOf<OperationCanceledException>());
+                Assert.That(isInTransition, Is.False);
+                Assert.That(loadedModals, Is.Empty);
+                Assert.That(_scene.AssetLoader.ReleaseCount("home"), Is.EqualTo(1));
+                LogAssert.NoUnexpectedReceived();
+            }
+
+            [Test]
+            public async Task WillPushEnterの待機中にコンテナを破棄する_待機の完了を待たず全アセットを一度だけ解放する()
+            {
+                var container = CreateContainer();
+                await PushModalsAsync(container, "home");
+                RegisterModal("details");
+                var eventLog = new List<string>();
+                var willPushEnter = new TaskCompletionSource<bool>();
+                var transition = container.Push("details", playAnimation: false, loadAsync: false,
+                    onLoad: loaded => loaded.modal.AddLifecycleEvent(new RecordingModalLifecycleEvent(eventLog, "details")
+                    {
+                        WillPushEnterCompletion = willPushEnter.Task
+                    }));
+
+                await DestroyContainerAsync(container);
+                Assert.That(_scene.AssetLoader.ReleasedKeys, Is.EquivalentTo(new[] { "home", "details" }));
+
+                willPushEnter.SetResult(true);
+                var (exception, _) = await WaitForExceptionAsync(container, transition);
+
+                Assert.That(exception, Is.InstanceOf<OperationCanceledException>());
+                Assert.That(exception.InnerException, Is.Null);
+                Assert.That(eventLog, Does.Not.Contain("details.DidPushEnter"));
+                Assert.That(_scene.AssetLoader.ReleasedKeys, Is.EquivalentTo(new[] { "home", "details" }));
+                LogAssert.NoUnexpectedReceived();
+            }
+
+            [Test]
+            public async Task WillPushEnterの待機中にコンテナのコンポーネントだけを破棄する_モーダルと背景を残さずキャンセルを返す()
+            {
+                var container = CreateContainer();
+                await PushModalsAsync(container, "home");
+                RegisterModal("details");
+                var containerTransform = container.transform;
+                var willPushEnter = new TaskCompletionSource<bool>();
+                var transition = container.Push("details", playAnimation: false, loadAsync: false,
+                    onLoad: loaded => loaded.modal.AddLifecycleEvent(
+                        new RecordingModalLifecycleEvent(new List<string>(), "details")
+                        {
+                            WillPushEnterCompletion = willPushEnter.Task
+                        }));
+                Object.Destroy(container);
+                await TransitionWaiter.WaitUntilAsync(() => container == null, "the container to be destroyed");
+
+                willPushEnter.SetResult(true);
+                var (exception, _) = await WaitForExceptionAsync(container, transition);
+
+                Assert.That(exception, Is.InstanceOf<OperationCanceledException>());
+                Assert.That(exception.InnerException, Is.Null);
+                await TransitionWaiter.WaitUntilAsync(() => containerTransform.childCount == 0,
+                    "all the modals and backdrops to be destroyed");
+                Assert.That(_scene.AssetLoader.ReleasedKeys, Is.EquivalentTo(new[] { "home", "details" }));
+                LogAssert.NoUnexpectedReceived();
+            }
+
+            [Test]
+            public async Task コンテナの破棄による後始末の中でWillPushEnterが完了する_遷移を確定せずキャンセルを返す()
+            {
+                var container = CreateContainer();
+                await PushModalsAsync(container, "home");
+                RegisterModal("details");
+                var eventLog = new List<string>();
+                var willPushEnter = new TaskCompletionSource<bool>();
+                var transition = container.Push("details", playAnimation: false, loadAsync: false,
+                    onLoad: loaded => loaded.modal.AddLifecycleEvent(new RecordingModalLifecycleEvent(eventLog, "details")
+                    {
+                        WillPushEnterCompletion = willPushEnter.Task
+                    }));
+                // The transition resumes synchronously in OnDestroy, where the container is not yet equal to null.
+                container.Modals["home"].AddLifecycleEvent(onCleanup: () =>
+                {
+                    willPushEnter.SetResult(true);
+                    return AwaitableUtility.Completed();
+                });
+                var settings = UnityScreenNavigatorSettings.Instance;
+                var previousCallCleanup = settings.CallCleanupWhenDestroy;
+                try
+                {
+                    settings.CallCleanupWhenDestroy = true;
+                    await DestroyContainerAsync(container);
+                }
+                finally
+                {
+                    settings.CallCleanupWhenDestroy = previousCallCleanup;
+                }
+
+                var (exception, _) = await WaitForExceptionAsync(container, transition);
+
+                Assert.That(exception, Is.InstanceOf<OperationCanceledException>());
+                Assert.That(exception.InnerException, Is.Null);
+                Assert.That(eventLog, Does.Not.Contain("details.DidPushEnter"));
+                Assert.That(_scene.AssetLoader.ReleasedKeys, Is.EquivalentTo(new[] { "home", "details" }));
+                LogAssert.NoUnexpectedReceived();
             }
         }
 
@@ -293,8 +774,15 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Modal
         {
             private static readonly int[] InvalidPopCounts = { 0, 2 };
 
+            private static readonly string[] PopEvents =
+            {
+                "BeforePop", "top.WillPopExit", "home.WillPopEnter", "top.DidPopExit", "home.DidPopEnter", "AfterPop"
+            };
+
+            private static readonly int[] SingleAndMultiplePopCounts = { 1, 2 };
+
             [Test]
-            public async Task アニメーションありで複数枚戻る_中間モーダルの後始末が済んでからまとめて解放する()
+            public async Task アニメーションありで複数枚戻る_上のモーダルから順に後始末して解放する()
             {
                 var container = CreateContainer();
                 await PushModalsAsync(container, "home", "middle", "top");
@@ -355,12 +843,12 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Modal
                     "top.WillPopExit", "middle.WillPopExit", "top.DidPopExit", "middle.DidPopExit",
                     "top.Cleanup", "middle.Cleanup"
                 }));
-                Assert.That(top != null, Is.True);
-                Assert.That(_scene.AssetLoader.ReleasedKeys, Is.Empty);
+                Assert.That(top == null, Is.True);
+                Assert.That(middle != null, Is.True);
+                Assert.That(_scene.AssetLoader.ReleasedKeys, Is.EqualTo(new[] { "top" }));
 
                 middleCleanup.SetResult(true);
-                await TransitionWaiter.WaitUntilAsync(() => middle == null && top == null,
-                    "both popped modals to be destroyed");
+                await TransitionWaiter.WaitUntilAsync(() => middle == null, "the middle modal to be destroyed");
                 Assert.That(_scene.AssetLoader.ReleasedKeys, Is.EqualTo(new[] { "top", "middle" }));
             }
 
@@ -453,7 +941,54 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Modal
             }
 
             [Test]
-            public async Task 退場アニメーションが失敗する_退場したモーダルに最終状態を適用して遷移を完了する(
+            public async Task いずれかの段階で失敗する_残りの段階を実行して戻り先への遷移を確定し例外を返す(
+                [ValueSource(nameof(PopEvents))] string failingEvent,
+                [ValueSource(nameof(SingleAndMultiplePopCounts))] int popCount)
+            {
+                var container = CreateContainer();
+                var exitModalIds = popCount == 1 ? new[] { "top" } : new[] { "middle", "top" };
+                await PushModalsAsync(container, "home");
+                await PushModalsAsync(container, exitModalIds);
+                var home = container.Modals["home"];
+                var homeBackdrop = container.GetComponentInChildren<ModalBackdrop>();
+                var exitModalObjects = exitModalIds.Select(modalId => container.Modals[modalId].gameObject).ToArray();
+                var eventLog = new List<string>();
+                foreach (var (modalId, modal) in container.Modals)
+                    modal.AddLifecycleEvent(new RecordingModalLifecycleEvent(eventLog, modalId) { FailingEvent = failingEvent });
+                AddRecordingReceiver(container, eventLog, failingEvent);
+                container.AddCallbackReceiver(onAfterPop: _ => eventLog.Add("NextReceiver.AfterPop"));
+
+                LogAssert.Expect(LogType.Exception, $"InvalidOperationException: {failingEvent} failed.");
+                var (exception, isInTransition) = await WaitForExceptionAsync(container,
+                    container.Pop(playAnimation: false, popCount: popCount));
+
+                Assert.That(exception, Is.TypeOf<InvalidOperationException>());
+                Assert.That(exception.Message, Is.EqualTo($"{failingEvent} failed."));
+                Assert.That(isInTransition, Is.False);
+                Assert.That(container.OrderedModalIds, Is.EqualTo(new[] { "home" }));
+                Assert.That(container.Modals.Keys, Is.EquivalentTo(new[] { "home" }));
+                Assert.That(home.gameObject.activeInHierarchy, Is.True);
+                Assert.That(home.GetComponent<CanvasGroup>().alpha, Is.EqualTo(1f));
+                Assert.That(home.IsTransitioning, Is.False);
+                Assert.That(home.TransitionAnimationType, Is.Null);
+                await TransitionWaiter.WaitUntilAsync(() => exitModalObjects.All(exitModalObject => exitModalObject == null),
+                    "all the popped modals to be destroyed");
+                Assert.That(container.GetComponentsInChildren<ModalBackdrop>(true), Is.EqualTo(new[] { homeBackdrop }));
+                var expectedEvents = new[]
+                    {
+                        "BeforePop", "home.WillPopEnter", "home.DidPopEnter", "AfterPop", "NextReceiver.AfterPop"
+                    }
+                    .Concat(exitModalIds.SelectMany(modalId =>
+                        new[] { $"{modalId}.WillPopExit", $"{modalId}.DidPopExit", $"{modalId}.Cleanup" }));
+                Assert.That(eventLog, Is.EquivalentTo(expectedEvents));
+                Assert.That(_scene.AssetLoader.ReleasedKeys, Is.EquivalentTo(exitModalIds));
+
+                await PushModalsAsync(container, "next");
+                Assert.That(container.OrderedModalIds, Is.EqualTo(new[] { "home", "next" }));
+            }
+
+            [Test]
+            public async Task 退場アニメーションが失敗する_退場したモーダルに最終状態を適用して例外を返す(
                 [ValueSource(typeof(FailingTransitionAnimation), nameof(FailingTransitionAnimation.FailurePoints))]
                 TransitionAnimationFailurePoint failurePoint)
             {
@@ -466,20 +1001,116 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Modal
                 details.AddLifecycleEvent(onCleanup: async () => await cleanup.Task);
 
                 LogAssert.Expect(LogType.Exception, $"InvalidOperationException: {failurePoint} failed.");
-                await TransitionWaiter.WaitAsync(container.Pop(playAnimation: true));
+                var (exception, isInTransition) = await WaitForExceptionAsync(container, container.Pop(playAnimation: true));
 
+                Assert.That(exception, Is.TypeOf<InvalidOperationException>());
+                Assert.That(exception.Message, Is.EqualTo($"{failurePoint} failed."));
+                Assert.That(isInTransition, Is.False);
                 Assert.That(details.gameObject.activeSelf, Is.False);
                 Assert.That(details.GetComponent<CanvasGroup>().alpha, Is.Zero);
                 Assert.That(details.TransitionAnimationProgress, Is.EqualTo(1f));
                 Assert.That(details.IsTransitioning, Is.False);
                 Assert.That(details.TransitionAnimationType, Is.Null);
                 Assert.That(container.OrderedModalIds, Is.EqualTo(new[] { "home" }));
-                Assert.That(container.IsInTransition, Is.False);
 
                 cleanup.SetResult(true);
                 await TransitionWaiter.WaitUntilAsync(() => details == null, "the exited modal to be destroyed");
                 await TransitionWaiter.WaitAsync(container.Pop(playAnimation: false));
                 Assert.That(container.OrderedModalIds, Is.Empty);
+            }
+
+            [Test]
+            public async Task 複数枚戻り全モーダルの退場アニメーションが失敗する_戻り先への遷移を確定してすべての例外を返す()
+            {
+                var container = CreateContainer();
+                await PushModalsAsync(container, "home", "middle", "top");
+                var middle = container.Modals["middle"];
+                AddFailingAnimation(middle, middle.AnimationContainer.ExitAnimations,
+                    TransitionAnimationFailurePoint.SetTime);
+                var top = container.Modals["top"];
+                AddFailingAnimation(top, top.AnimationContainer.ExitAnimations, TransitionAnimationFailurePoint.Setup);
+
+                LogAssert.Expect(LogType.Exception, new Regex("failed."));
+                var (exception, isInTransition) = await WaitForExceptionAsync(container,
+                    container.Pop(playAnimation: true, popCount: 2));
+
+                Assert.That(exception, Is.TypeOf<AggregateException>());
+                Assert.That(((AggregateException)exception).InnerExceptions.Select(inner => inner.Message),
+                    Is.EqualTo(new[] { "Setup failed.", "SetTime failed." }));
+                Assert.That(isInTransition, Is.False);
+                Assert.That(container.OrderedModalIds, Is.EqualTo(new[] { "home" }));
+                await TransitionWaiter.WaitUntilAsync(() => middle == null && top == null,
+                    "both popped modals to be destroyed");
+                Assert.That(_scene.AssetLoader.ReleasedKeys, Is.EqualTo(new[] { "top", "middle" }));
+            }
+
+            [Test]
+            public async Task 複数枚戻り1枚目のCleanupが失敗する_例外をログに出して残りのモーダルも後始末する()
+            {
+                var container = CreateContainer();
+                await PushModalsAsync(container, "home", "middle", "top");
+                var middleObject = container.Modals["middle"].gameObject;
+                var topObject = container.Modals["top"].gameObject;
+                var eventLog = new List<string>();
+                container.Modals["top"].AddLifecycleEvent(
+                    new RecordingModalLifecycleEvent(eventLog, "top") { FailingEvent = "top.Cleanup" });
+                container.Modals["middle"].AddLifecycleEvent(new RecordingModalLifecycleEvent(eventLog, "middle"));
+
+                LogAssert.Expect(LogType.Exception, "InvalidOperationException: top.Cleanup failed.");
+                await TransitionWaiter.WaitAsync(container.Pop(playAnimation: false, popCount: 2));
+                await TransitionWaiter.WaitUntilAsync(() => middleObject == null && topObject == null,
+                    "both popped modals to be destroyed");
+
+                Assert.That(eventLog, Does.Contain("middle.Cleanup"));
+                Assert.That(_scene.AssetLoader.ReleasedKeys, Is.EquivalentTo(new[] { "middle", "top" }));
+            }
+
+            [Test]
+            public async Task WillPopExitの待機中にコンテナを破棄する_全アセットを一度だけ解放する()
+            {
+                var container = CreateContainer();
+                await PushModalsAsync(container, "home", "details");
+                var eventLog = new List<string>();
+                var willPopExit = new TaskCompletionSource<bool>();
+                container.Modals["details"].AddLifecycleEvent(new RecordingModalLifecycleEvent(eventLog, "details")
+                {
+                    WillPopExitCompletion = willPopExit.Task
+                });
+                var transition = container.Pop(playAnimation: false);
+                await DestroyContainerAsync(container);
+
+                willPopExit.SetResult(true);
+                var (exception, isInTransition) = await WaitForExceptionAsync(container, transition);
+
+                Assert.That(exception, Is.InstanceOf<OperationCanceledException>());
+                Assert.That(isInTransition, Is.False);
+                Assert.That(eventLog, Does.Not.Contain("details.DidPopExit"));
+                Assert.That(_scene.AssetLoader.ReleasedKeys, Is.EquivalentTo(new[] { "home", "details" }));
+                LogAssert.NoUnexpectedReceived();
+            }
+
+            [Test]
+            public async Task 退場アニメーションの再生中にコンテナを破棄する_アニメーションの例外を含むキャンセルを返す()
+            {
+                var container = CreateContainer();
+                await PushModalsAsync(container, "home");
+                var home = container.Modals["home"];
+                AddFailingAnimation(home, home.AnimationContainer.ExitAnimations,
+                    TransitionAnimationFailurePoint.SetTime);
+                var transition = container.Pop(playAnimation: true);
+
+                await DestroyContainerDuringAnimationAsync(container, home);
+                var (exception, isInTransition) = await WaitForExceptionAsync(container, transition);
+
+                Assert.That(exception, Is.InstanceOf<OperationCanceledException>());
+                // The animation of the backdrop may also fail because the backdrop is destroyed with the container.
+                var animationExceptions = exception.InnerException is AggregateException aggregateException
+                    ? aggregateException.InnerExceptions.ToArray()
+                    : new[] { exception.InnerException };
+                Assert.That(animationExceptions, Has.Some.InstanceOf<MissingReferenceException>());
+                Assert.That(isInTransition, Is.False);
+                Assert.That(_scene.AssetLoader.ReleaseCount("home"), Is.EqualTo(1));
+                LogAssert.NoUnexpectedReceived();
             }
         }
 
@@ -987,10 +1618,92 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Modal
                 }
 
                 var expectedEvents = callCleanup ? new[] { "home.Cleanup", "details.Cleanup" } : Array.Empty<string>();
-                Assert.That(eventLog, Is.EquivalentTo(expectedEvents));
+                Assert.That(eventLog, Is.EqualTo(expectedEvents));
                 Assert.That(backdrops.All(backdrop => backdrop == null), Is.True);
                 Assert.That(_scene.AssetLoader.ReleaseCount("home"), Is.EqualTo(1));
                 Assert.That(_scene.AssetLoader.ReleaseCount("details"), Is.EqualTo(1));
+            }
+
+            [Test]
+            public async Task 複数枚戻った後のCleanupを待っている_残りのモーダルも後始末して全アセットを一度だけ解放する()
+            {
+                var container = CreateContainer();
+                await PushModalsAsync(container, "home", "middle", "top");
+                var middleObject = container.Modals["middle"].gameObject;
+                var topObject = container.Modals["top"].gameObject;
+                var eventLog = new List<string>();
+                var topCleanup = new TaskCompletionSource<bool>();
+                container.Modals["top"].AddLifecycleEvent(
+                    new RecordingModalLifecycleEvent(eventLog, "top") { CleanupCompletion = topCleanup.Task });
+                container.Modals["middle"].AddLifecycleEvent(new RecordingModalLifecycleEvent(eventLog, "middle"));
+                await TransitionWaiter.WaitAsync(container.Pop(playAnimation: false, popCount: 2));
+                eventLog.Clear();
+                var settings = UnityScreenNavigatorSettings.Instance;
+                var previousCallCleanup = settings.CallCleanupWhenDestroy;
+                try
+                {
+                    settings.CallCleanupWhenDestroy = true;
+                    await DestroyContainerAsync(container);
+                }
+                finally
+                {
+                    settings.CallCleanupWhenDestroy = previousCallCleanup;
+                }
+
+                topCleanup.SetResult(true);
+                await Awaitable.NextFrameAsync();
+                await Awaitable.NextFrameAsync();
+
+                // Cleanup of the top modal has already started before the container is destroyed.
+                Assert.That(eventLog, Is.EqualTo(new[] { "middle.Cleanup" }));
+                Assert.That(middleObject == null && topObject == null, Is.True);
+                Assert.That(_scene.AssetLoader.ReleasedKeys, Is.EquivalentTo(new[] { "home", "middle", "top" }));
+            }
+
+            [Test]
+            public async Task Cleanupがコンテナの破棄によりキャンセルされる_例外をログに出さずアセットを一度だけ解放する()
+            {
+                var container = CreateContainer();
+                await PushModalsAsync(container, "home");
+                var cleanup = new TaskCompletionSource<bool>();
+                container.Modals["home"].AddLifecycleEvent(
+                    new RecordingModalLifecycleEvent(new List<string>(), "home") { CleanupCompletion = cleanup.Task });
+                await TransitionWaiter.WaitAsync(container.Pop(playAnimation: false));
+                await DestroyContainerAsync(container);
+
+                cleanup.SetCanceled();
+                await Awaitable.NextFrameAsync();
+                await Awaitable.NextFrameAsync();
+
+                Assert.That(_scene.AssetLoader.ReleaseCount("home"), Is.EqualTo(1));
+                LogAssert.NoUnexpectedReceived();
+            }
+
+            [Test]
+            public async Task ロード後にAssetLoaderを差し替えた_ロードに使ったAssetLoaderで解放する()
+            {
+                var container = CreateContainer();
+                await PushModalsAsync(container, "home");
+                var replacedAssetLoader = new FakeAssetLoader();
+                container.AssetLoader = replacedAssetLoader;
+
+                await DestroyContainerAsync(container);
+
+                Assert.That(_scene.AssetLoader.ReleaseCount("home"), Is.EqualTo(1));
+                Assert.That(replacedAssetLoader.ReleasedKeys, Is.Empty);
+            }
+
+            [Test]
+            public async Task アセットの解放に失敗する_例外をログに出して残りのアセットも解放する()
+            {
+                var container = CreateContainer();
+                container.AssetLoader = new AssetLoaderFailingInFirstRelease(_scene.AssetLoader);
+                await PushModalsAsync(container, "home", "details");
+
+                LogAssert.Expect(LogType.Exception, "InvalidOperationException: Release failed.");
+                await DestroyContainerAsync(container);
+
+                Assert.That(_scene.AssetLoader.ReleasedKeys, Is.EquivalentTo(new[] { "home", "details" }));
             }
         }
 
@@ -1057,6 +1770,53 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Modal
             }
         }
 
+        // Returns whether the container is in transition at the moment when the caller receives the exception.
+        private static async Task<(Exception exception, bool isInTransition)> WaitForExceptionAsync(
+            ModalContainer container, Awaitable transition)
+        {
+            (Exception exception, bool isInTransition) failure = default;
+            await TransitionWaiter.WaitAsync(ObserveFailureAsync());
+            Assert.That(failure.exception, Is.Not.Null, "The transition finished without an exception.");
+            return failure;
+
+            async Awaitable ObserveFailureAsync()
+            {
+                try
+                {
+                    await transition;
+                }
+                catch (Exception exception)
+                {
+                    failure = (exception, container.IsInTransition);
+                }
+            }
+        }
+
+        private static async Task DestroyContainerAsync(ModalContainer container)
+        {
+            Object.Destroy(container.gameObject);
+            await TransitionWaiter.WaitUntilAsync(() => container == null, "the container to be destroyed");
+        }
+
+        // The modal must play FailingTransitionAnimation, which changes the scale on every playback update.
+        // Destroy immediately so that the next update accesses the destroyed modal.
+        private static async Task DestroyContainerDuringAnimationAsync(ModalContainer container, RuntimeModal modal)
+        {
+            await TransitionWaiter.WaitUntilAsync(() => modal.transform.localScale != Vector3.one,
+                "the animation to start changing the modal");
+            Object.DestroyImmediate(container.gameObject);
+        }
+
+        private RecordingModalCallbackReceiver AddRecordingReceiver(ModalContainer container, List<string> eventLog,
+            string failingEvent)
+        {
+            var receiver = _scene.Canvas.gameObject.AddComponent<RecordingModalCallbackReceiver>();
+            receiver.EventLog = eventLog;
+            receiver.FailingEvent = failingEvent;
+            container.AddCallbackReceiver(receiver);
+            return receiver;
+        }
+
         private static void RecordPlayback(RecordingTransitionAnimation animation, string name, List<string> animationLog)
         {
             animation.SetupPerformed += () => animationLog.Add($"{name}.Setup");
@@ -1086,6 +1846,31 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Modal
                 AnimationBehaviour = animation
             });
             return animation;
+        }
+
+        private sealed class AssetLoaderFailingInFirstRelease : IAssetLoader
+        {
+            private readonly IAssetLoader _assetLoader;
+            private bool _hasFailed;
+
+            public AssetLoaderFailingInFirstRelease(IAssetLoader assetLoader)
+            {
+                _assetLoader = assetLoader;
+            }
+
+            public AssetLoadHandle<T> Load<T>(string key) where T : Object => _assetLoader.Load<T>(key);
+
+            public AssetLoadHandle<T> LoadAsync<T>(string key) where T : Object => _assetLoader.LoadAsync<T>(key);
+
+            public void Release(AssetLoadHandle handle)
+            {
+                _assetLoader.Release(handle);
+                if (_hasFailed)
+                    return;
+
+                _hasFailed = true;
+                throw new InvalidOperationException("Release failed.");
+            }
         }
     }
 }

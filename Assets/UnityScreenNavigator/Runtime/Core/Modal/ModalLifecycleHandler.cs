@@ -1,4 +1,6 @@
+using System;
 using System.Collections.Generic;
+using System.Linq;
 using UnityEngine;
 
 namespace UnityScreenNavigator
@@ -8,16 +10,19 @@ namespace UnityScreenNavigator
         private readonly IModalBackdropHandler _backdropHandler;
         private readonly IEnumerable<IModalContainerCallbackReceiver> _callbackReceivers;
         private readonly RectTransform _containerTransform;
+        private readonly Func<bool> _isContainerDestroyed;
 
         public ModalLifecycleHandler(
             RectTransform containerTransform,
             IEnumerable<IModalContainerCallbackReceiver> callbackReceivers,
-            IModalBackdropHandler backdropHandler
+            IModalBackdropHandler backdropHandler,
+            Func<bool> isContainerDestroyed
         )
         {
             _containerTransform = containerTransform;
             _callbackReceivers = callbackReceivers;
             _backdropHandler = backdropHandler;
+            _isContainerDestroyed = isContainerDestroyed;
         }
 
         public Awaitable AfterLoad(ModalPushContext context)
@@ -27,70 +32,105 @@ namespace UnityScreenNavigator
 
         public async Awaitable BeforePush(ModalPushContext context)
         {
-            foreach (var receiver in _callbackReceivers)
+            // The receivers may be modified by the callbacks, so enumerate a copy.
+            foreach (var receiver in _callbackReceivers.ToArray())
                 receiver.BeforePush(context.EnterModal, context.ExitModal);
 
-            var operations = new List<Awaitable>();
-            if (context.ExitModal != null)
-                operations.Add(context.ExitModal.BeforeExit(true, context.EnterModal));
+            var restoreExitModalState = context.ExitModal != null ? context.ExitModal.CaptureStateBeforePushExit() : null;
+            try
+            {
+                var operations = new List<Awaitable>();
+                if (context.ExitModal != null)
+                    operations.Add(context.ExitModal.BeforeExit(true, context.EnterModal));
 
-            operations.Add(context.EnterModal.BeforeEnter(true, context.ExitModal));
-            await AwaitableExtensions.WhenAll(operations.ToArray());
+                operations.Add(context.EnterModal.BeforeEnter(true, context.ExitModal));
+
+                await AwaitableExtensions.WhenAll(operations.ToArray());
+
+                // The container cancels the transition, so do not create the backdrop.
+                // The transform remains if only the component of the container is destroyed, so do not check it instead.
+                if (_isContainerDestroyed())
+                    return;
+
+                // Check it here so that the state of the exit modal is restored.
+                if (context.EnterModal == null)
+                    throw new InvalidOperationException(
+                        "Cannot push the modal because it was destroyed before the transition was committed.");
+
+                _backdropHandler.PrepareModalEnter(context.EnterModal, context.EnterModalIndex);
+            }
+            catch
+            {
+                // The exit modal may have been destroyed while waiting.
+                if (context.ExitModal != null)
+                    restoreExitModalState();
+                throw;
+            }
         }
 
-        public async Awaitable Push(ModalPushContext context, bool playAnimation)
+        public Awaitable<IReadOnlyList<Exception>> PushAndCollectExceptions(ModalPushContext context, bool playAnimation)
         {
-            _backdropHandler.PrepareModalEnter(context.EnterModal, context.EnterModalIndex);
-
-            var operations = new List<Awaitable>
+            var operations = new List<Func<Awaitable>>
             {
-                _backdropHandler.PlayModalEnter(context.EnterModal, context.EnterModalIndex, playAnimation)
+                () => _backdropHandler.PlayModalEnter(context.EnterModal, context.EnterModalIndex, playAnimation)
             };
 
             if (context.ExitModal != null)
-                operations.Add(context.ExitModal.Exit(true, playAnimation, context.EnterModal).LogExceptionsAndContinue());
+                operations.Add(() => context.ExitModal.Exit(true, playAnimation, context.EnterModal));
 
-            operations.Add(context.EnterModal.Enter(true, playAnimation, context.ExitModal).LogExceptionsAndContinue());
-            await AwaitableExtensions.WhenAll(operations.ToArray());
+            operations.Add(() => context.EnterModal.Enter(true, playAnimation, context.ExitModal));
 
-            _backdropHandler.AfterModalEnter(context.EnterModal, context.EnterModalIndex, true);
+            return LifecycleEventExecutor.ExecuteInParallelAndCollectExceptions(operations, x => x.Invoke());
         }
 
-        public void AfterPush(ModalPushContext context)
+        public IReadOnlyList<Exception> AfterPushAndCollectExceptions(ModalPushContext context, bool playAnimation)
         {
+            var exceptions = new List<Exception>();
+
+            ExecuteAndCollectException(
+                () => _backdropHandler.AfterModalEnter(context.EnterModal, context.EnterModalIndex, playAnimation),
+                exceptions);
+
             if (context.ExitModal != null)
-                context.ExitModal.AfterExit(true, context.EnterModal);
+                ExecuteAndCollectException(() => context.ExitModal.AfterExit(true, context.EnterModal), exceptions);
 
-            context.EnterModal.AfterEnter(true, context.ExitModal);
+            ExecuteAndCollectException(() => context.EnterModal.AfterEnter(true, context.ExitModal), exceptions);
 
-            foreach (var receiver in _callbackReceivers)
-                receiver.AfterPush(context.EnterModal, context.ExitModal);
+            // The receivers may be modified by the callbacks, so enumerate a copy.
+            foreach (var receiver in _callbackReceivers.ToArray())
+                ExecuteAndCollectException(() => receiver.AfterPush(context.EnterModal, context.ExitModal), exceptions);
+
+            return exceptions;
         }
 
-        public async Awaitable BeforePop(ModalPopContext context)
+        public async Awaitable<IReadOnlyList<Exception>> BeforePopAndCollectExceptions(ModalPopContext context)
         {
-            foreach (var receiver in _callbackReceivers)
-                receiver.BeforePop(context.EnterModal, context.FirstExitModal);
+            var exceptions = new List<Exception>();
 
-            var operations = new List<Awaitable>();
+            // The receivers may be modified by the callbacks, so enumerate a copy.
+            foreach (var receiver in _callbackReceivers.ToArray())
+                ExecuteAndCollectException(
+                    () => receiver.BeforePop(context.EnterModal, context.FirstExitModal), exceptions);
+
+            var operations = new List<Func<Awaitable>>();
             foreach (var exitModal in context.ExitModals)
-                operations.Add(exitModal.BeforeExit(false, context.EnterModal));
+                operations.Add(() => exitModal.BeforeExit(false, context.EnterModal));
 
             if (context.EnterModal != null)
-                operations.Add(context.EnterModal.BeforeEnter(false, context.FirstExitModal));
+                operations.Add(() => context.EnterModal.BeforeEnter(false, context.FirstExitModal));
 
-            await AwaitableExtensions.WhenAll(operations.ToArray());
+            exceptions.AddRange(
+                await LifecycleEventExecutor.ExecuteInParallelAndCollectExceptions(operations, x => x.Invoke()));
+            return exceptions;
         }
 
-        public async Awaitable Pop(ModalPopContext context, bool playAnimation)
+        public async Awaitable<IReadOnlyList<Exception>> PopAndCollectExceptions(
+            ModalPopContext context,
+            bool playAnimation
+        )
         {
-            for (var i = 0; i < context.ExitModals.Count; i++)
-                _backdropHandler.PrepareModalExit(
-                    context.ExitModals[i],
-                    context.ExitModalIndices[i],
-                    GetExitPartner(context, i));
-
-            var operations = new List<Awaitable>();
+            var exceptions = new List<Exception>();
+            var operations = new List<Func<Awaitable>>();
 
             for (var i = 0; i < context.ExitModals.Count; i++)
             {
@@ -98,21 +138,20 @@ namespace UnityScreenNavigator
                 var exitModalIndex = context.ExitModalIndices[i];
                 var partner = GetExitPartner(context, i);
 
-                operations.Add(_backdropHandler.PlayModalExit(exitModal, exitModalIndex, playAnimation));
-                operations.Add(exitModal.Exit(false, playAnimation, partner).LogExceptionsAndContinue());
+                ExecuteAndCollectException(
+                    () => _backdropHandler.PrepareModalExit(exitModal, exitModalIndex, partner), exceptions);
+
+                operations.Add(() => _backdropHandler.PlayModalExit(exitModal, exitModalIndex, playAnimation));
+                operations.Add(() => exitModal.Exit(false, playAnimation, partner));
             }
 
             if (context.EnterModal != null)
-                operations.Add(context.EnterModal.Enter(false, playAnimation, context.FirstExitModal).LogExceptionsAndContinue());
+                operations.Add(() => context.EnterModal.Enter(false, playAnimation, context.FirstExitModal));
 
-            await AwaitableExtensions.WhenAll(operations.ToArray());
-
-            for (var i = 0; i < context.ExitModals.Count; i++)
-            {
-                var exitModal = context.ExitModals[i];
-                var exitModalIndex = context.ExitModalIndices[i];
-                _backdropHandler.AfterModalExit(exitModal, exitModalIndex, GetExitPartner(context, i), playAnimation);
-            }
+            // The operations start here, after the backdrops of all the modals have been prepared.
+            exceptions.AddRange(
+                await LifecycleEventExecutor.ExecuteInParallelAndCollectExceptions(operations, x => x.Invoke()));
+            return exceptions;
         }
 
         // ExitModals is ordered from the top, so the next one is the modal just below.
@@ -121,26 +160,44 @@ namespace UnityScreenNavigator
             return exitOrder == context.ExitModals.Count - 1 ? context.EnterModal : context.ExitModals[exitOrder + 1];
         }
 
-        public void AfterPop(ModalPopContext context)
+        public IReadOnlyList<Exception> AfterPopAndCollectExceptions(ModalPopContext context, bool playAnimation)
         {
-            foreach (var exitModal in context.ExitModals)
-                exitModal.AfterExit(false, context.EnterModal);
-            if (context.EnterModal != null)
-                context.EnterModal.AfterEnter(false, context.FirstExitModal);
+            var exceptions = new List<Exception>();
 
-            foreach (var receiver in _callbackReceivers)
-                receiver.AfterPop(context.EnterModal, context.FirstExitModal);
+            for (var i = 0; i < context.ExitModals.Count; i++)
+            {
+                var exitModal = context.ExitModals[i];
+                var exitModalIndex = context.ExitModalIndices[i];
+                var partner = GetExitPartner(context, i);
+
+                ExecuteAndCollectException(
+                    () => _backdropHandler.AfterModalExit(exitModal, exitModalIndex, partner, playAnimation), exceptions);
+            }
+
+            foreach (var exitModal in context.ExitModals)
+                ExecuteAndCollectException(() => exitModal.AfterExit(false, context.EnterModal), exceptions);
+
+            if (context.EnterModal != null)
+                ExecuteAndCollectException(
+                    () => context.EnterModal.AfterEnter(false, context.FirstExitModal), exceptions);
+
+            // The receivers may be modified by the callbacks, so enumerate a copy.
+            foreach (var receiver in _callbackReceivers.ToArray())
+                ExecuteAndCollectException(
+                    () => receiver.AfterPop(context.EnterModal, context.FirstExitModal), exceptions);
+
+            return exceptions;
         }
 
-        public async Awaitable AfterPopAsync(ModalPopContext context)
+        private static void ExecuteAndCollectException(Action execute, List<Exception> exceptions)
         {
-            foreach (var exitModal in context.ExitModals)
+            try
             {
-                // The container used to own the cleanup coroutine.
-                if (_containerTransform == null)
-                    return;
-
-                await exitModal.BeforeRelease();
+                execute();
+            }
+            catch (Exception exception)
+            {
+                exceptions.Add(exception);
             }
         }
     }

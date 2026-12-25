@@ -194,13 +194,18 @@ namespace UnityScreenNavigator
 
         internal void AfterEnter(bool push, Modal partnerModal)
         {
-            if (push)
-                _lifecycleEvents.ExecuteLifecycleEventsSequentially(x => x.DidPushEnter());
-            else
-                _lifecycleEvents.ExecuteLifecycleEventsSequentially(x => x.DidPopEnter());
-
-            IsTransitioning = false;
-            TransitionAnimationType = null;
+            try
+            {
+                if (push)
+                    _lifecycleEvents.ExecuteLifecycleEventsSequentially(x => x.DidPushEnter());
+                else
+                    _lifecycleEvents.ExecuteLifecycleEventsSequentially(x => x.DidPopEnter());
+            }
+            finally
+            {
+                IsTransitioning = false;
+                TransitionAnimationType = null;
+            }
         }
 
         internal async Awaitable BeforeExit(bool push, Modal partnerModal)
@@ -259,15 +264,36 @@ namespace UnityScreenNavigator
 
         internal void AfterExit(bool push, Modal partnerModal)
         {
-            if (push)
-                _lifecycleEvents.ExecuteLifecycleEventsSequentially(x => x.DidPushExit());
-            else
-                _lifecycleEvents.ExecuteLifecycleEventsSequentially(x => x.DidPopExit());
-
-            IsTransitioning = false;
-            TransitionAnimationType = null;
+            try
+            {
+                if (push)
+                    _lifecycleEvents.ExecuteLifecycleEventsSequentially(x => x.DidPushExit());
+                else
+                    _lifecycleEvents.ExecuteLifecycleEventsSequentially(x => x.DidPopExit());
+            }
+            finally
+            {
+                IsTransitioning = false;
+                TransitionAnimationType = null;
+            }
         }
         
+        /// <summary>
+        ///     Captures the state that <see cref="BeforeExit" /> changes when another modal is pushed,
+        ///     and returns the action to restore it.
+        /// </summary>
+        internal Action CaptureStateBeforePushExit()
+        {
+            var progress = TransitionAnimationProgress;
+
+            return () =>
+            {
+                IsTransitioning = false;
+                // Do not notify it as progress because the transition animation has not been played.
+                TransitionAnimationProgress = progress;
+            };
+        }
+
         internal void BeforeReleaseAndForget()
         {
             BeforeRelease().Forget();

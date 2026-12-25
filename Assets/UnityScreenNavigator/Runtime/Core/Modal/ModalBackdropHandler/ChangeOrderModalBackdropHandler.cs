@@ -31,10 +31,7 @@ namespace UnityScreenNavigator
             // If it is the first modal, generate a new backdrop
             if (modalIndex == 0)
             {
-                var parent = (RectTransform)modal.transform.parent;
-                _instance = Object.Instantiate(_prefab);
-                _instance.Setup(parent, modalIndex);
-                _instance.PlaceDirectlyBehind(modal);
+                _instance = ModalBackdrop.CreateDirectlyBehind(_prefab, modal, modalIndex);
                 return;
             }
 
@@ -49,7 +46,7 @@ namespace UnityScreenNavigator
             if (modalIndex != 0)
                 return AwaitableUtility.Completed();
 
-            return _instance.Enter(playAnimation).LogExceptionsAndContinue();
+            return _instance.Enter(playAnimation);
         }
 
         public void AfterModalEnter(Modal modal, int modalIndex, bool playAnimation)
@@ -76,7 +73,7 @@ namespace UnityScreenNavigator
             if (modalIndex != 0)
                 return AwaitableUtility.Completed();
 
-            return _instance.Exit(playAnimation).LogExceptionsAndContinue();
+            return _instance.Exit(playAnimation);
         }
 
         public void AfterModalExit(Modal modal, int modalIndex, Modal partnerModal, bool playAnimation)
@@ -92,6 +89,14 @@ namespace UnityScreenNavigator
             // For the second and subsequent modals, change the drawing order of the backdrop
             if (_changeTiming == ChangeTiming.AfterAnimation)
                 _instance.PlaceDirectlyBehind(partnerModal);
+        }
+
+        public void DestroyAllBackdrops()
+        {
+            if (_instance != null)
+                Object.Destroy(_instance.gameObject);
+
+            _instance = null;
         }
     }
 }

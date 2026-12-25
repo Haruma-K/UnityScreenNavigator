@@ -42,6 +42,27 @@ namespace UnityScreenNavigator
             }
         }
 
+        /// <summary>
+        ///     Creates the backdrop from the prefab so that it is drawn just behind the modal.
+        ///     If it fails, nothing remains in the scene.
+        /// </summary>
+        internal static ModalBackdrop CreateDirectlyBehind(ModalBackdrop prefab, Modal modal, int modalIndex)
+        {
+            var backdrop = Instantiate(prefab);
+            try
+            {
+                backdrop.Setup((RectTransform)modal.transform.parent, modalIndex);
+                backdrop.PlaceDirectlyBehind(modal);
+                return backdrop;
+            }
+            catch
+            {
+                if (backdrop != null)
+                    Destroy(backdrop.gameObject);
+                throw;
+            }
+        }
+
         public void Setup(RectTransform parentTransform, int modalIndex)
         {
             _parentTransform = parentTransform;
