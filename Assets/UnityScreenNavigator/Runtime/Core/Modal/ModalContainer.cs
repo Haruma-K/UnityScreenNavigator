@@ -64,8 +64,6 @@ namespace UnityScreenNavigator
 
         private void Awake()
         {
-            Instances.Add(this);
-
             _callbackReceivers.AddRange(GetComponents<IModalContainerCallbackReceiver>());
             if (!string.IsNullOrWhiteSpace(_name)) InstanceCacheByName.Add(_name, this);
 
@@ -80,28 +78,39 @@ namespace UnityScreenNavigator
                 (RectTransform)transform,
                 _callbackReceivers,
                 _backdropHandler);
+
+            // Add last so that a container whose Awake failed is not in Instances.
+            Instances.Add(this);
         }
 
         private void OnDestroy()
         {
-            foreach (var modalId in _orderedModalIds)
+            try
             {
-                var modal = _modals[modalId];
-                var assetLoadHandle = _assetLoadHandles[modalId];
+                foreach (var modalId in _orderedModalIds)
+                {
+                    var modal = _modals[modalId];
+                    var assetLoadHandle = _assetLoadHandles[modalId];
 
-                if (UnityScreenNavigatorSettings.Instance.CallCleanupWhenDestroy)
-                    modal.BeforeReleaseAndForget();
-                Destroy(modal.gameObject);
-                AssetLoader.Release(assetLoadHandle);
+                    if (UnityScreenNavigatorSettings.Instance.CallCleanupWhenDestroy)
+                        modal.BeforeReleaseAndForget();
+                    Destroy(modal.gameObject);
+                    AssetLoader.Release(assetLoadHandle);
+                }
+
+                _assetLoadHandles.Clear();
+                _orderedModalIds.Clear();
+
+                InstanceCacheByName.Remove(_name);
+                RemoveFromInstanceCacheByTransform();
             }
+            finally
+            {
+                Instances.Remove(this);
 
-            _assetLoadHandles.Clear();
-            _orderedModalIds.Clear();
-
-            InstanceCacheByName.Remove(_name);
-            RemoveFromInstanceCacheByTransform();
-
-            Instances.Remove(this);
+                // Null if Awake failed before creating it.
+                _transitionHandler?.End();
+            }
         }
 
         private void RemoveFromInstanceCacheByTransform()

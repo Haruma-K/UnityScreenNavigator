@@ -60,37 +60,46 @@ namespace UnityScreenNavigator
 
         private void Awake()
         {
-            Instances.Add(this);
-
             _callbackReceivers.AddRange(GetComponents<IPageContainerCallbackReceiver>());
             if (!string.IsNullOrWhiteSpace(_name)) InstanceCacheByName.Add(_name, this);
 
             _canvasGroup = gameObject.GetOrAddComponent<CanvasGroup>();
             _transitionHandler = new ScreenContainerTransitionHandler(this);
             _lifecycleHandler = new PageLifecycleHandler((RectTransform)transform, _callbackReceivers);
+
+            // Add last so that a container whose Awake failed is not in Instances.
+            Instances.Add(this);
         }
 
         private void OnDestroy()
         {
-            foreach (var pageId in _orderedPageIds)
+            try
             {
-                var page = _pages[pageId];
-                var assetLoadHandle = _assetLoadHandles[pageId];
+                foreach (var pageId in _orderedPageIds)
+                {
+                    var page = _pages[pageId];
+                    var assetLoadHandle = _assetLoadHandles[pageId];
 
-                if (UnityScreenNavigatorSettings.Instance.CallCleanupWhenDestroy)
-                    page.BeforeReleaseAndForget();
-                Destroy(page.gameObject);
-                AssetLoader.Release(assetLoadHandle);
+                    if (UnityScreenNavigatorSettings.Instance.CallCleanupWhenDestroy)
+                        page.BeforeReleaseAndForget();
+                    Destroy(page.gameObject);
+                    AssetLoader.Release(assetLoadHandle);
+                }
+
+                _assetLoadHandles.Clear();
+                _pages.Clear();
+                _orderedPageIds.Clear();
+
+                InstanceCacheByName.Remove(_name);
+                RemoveFromInstanceCacheByTransform();
             }
+            finally
+            {
+                Instances.Remove(this);
 
-            _assetLoadHandles.Clear();
-            _pages.Clear();
-            _orderedPageIds.Clear();
-
-            InstanceCacheByName.Remove(_name);
-            RemoveFromInstanceCacheByTransform();
-
-            Instances.Remove(this);
+                // Null if Awake failed before creating it.
+                _transitionHandler?.End();
+            }
         }
 
         private void RemoveFromInstanceCacheByTransform()
