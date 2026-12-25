@@ -10,24 +10,24 @@ namespace UnityScreenNavigator
         private readonly Dictionary<int, List<TLifecycleEvent>> _priorityToLifecycleEvent = new();
 
         /// <summary>
-        ///     Returns the next priority value after the given priority. If the given priority is the highest, it returns null.
+        ///     Returns the lowest priority that is higher than the given priority, or null if there is none.
         ///     If the given priority is null, it returns the lowest priority.
-        ///     Throws an exception if the given priority does not exist.
+        ///     The given priority does not have to exist, because its items may be removed while they are being executed.
         /// </summary>
         /// <param name="priority">The current priority value. If null, the lowest priority is returned.</param>
-        /// <returns>The next priority value after the given priority, or null if the given priority is the highest.</returns>
-        /// <exception cref="InvalidOperationException">Thrown when the given priority does not exist.</exception>
+        /// <returns>The next priority value after the given priority, or null if there is none.</returns>
         public int? FindNextPriority(int? priority)
         {
-            var orderedPriorities = _priorityToLifecycleEvent.Keys.OrderBy(x => x).ToList();
-            if (!priority.HasValue)
-                return orderedPriorities[0];
-            var index = orderedPriorities.IndexOf(priority.Value);
-            if (index == -1)
-                throw new InvalidOperationException($"The priority {priority} does not exist.");
-            if (index == orderedPriorities.Count - 1)
-                return null;
-            return orderedPriorities[index + 1];
+            int? nextPriority = null;
+            foreach (var candidatePriority in _priorityToLifecycleEvent.Keys)
+            {
+                if (priority.HasValue && candidatePriority <= priority.Value)
+                    continue;
+                if (!nextPriority.HasValue || candidatePriority < nextPriority.Value)
+                    nextPriority = candidatePriority;
+            }
+
+            return nextPriority;
         }
 
         public IEnumerable<TLifecycleEvent> GetItems(int priority)
@@ -65,17 +65,48 @@ namespace UnityScreenNavigator
             while (priority.HasValue)
             {
                 // LifecycleEvents with the same Priority are executed in parallel.
-                var operations = GetItems(priority.Value).Select(execute).ToArray();
-                await AwaitableExtensions.WhenAll(operations);
+                await LifecycleEventExecutor.ExecuteInParallel(GetItems(priority.Value), execute);
                 priority = FindNextPriority(priority);
             }
         }
 
+        /// <summary>
+        ///     Executes the cleanup lifecycle events in ascending order of priority and waits for them to finish.
+        ///     Even if a lifecycle event fails, the later priorities are executed.
+        ///     The exceptions are passed to the caller after all the priorities have been executed.
+        /// </summary>
+        /// <param name="execute"></param>
+        public async Awaitable ExecuteCleanupLifecycleEvents(Func<TLifecycleEvent, Awaitable> execute)
+        {
+            var cleanupExceptions = new List<Exception>();
+            var priority = FindNextPriority(null);
+            while (priority.HasValue)
+            {
+                // LifecycleEvents with the same Priority are executed in parallel.
+                var priorityExceptions = await LifecycleEventExecutor.ExecuteInParallelAndCollectExceptions(
+                    GetItems(priority.Value), execute);
+                cleanupExceptions.AddRange(priorityExceptions);
+                priority = FindNextPriority(priority);
+            }
+
+            await LifecycleEventExecutor.ThrowCollectedExceptions(cleanupExceptions);
+        }
+
+        /// <summary>
+        ///     Executes the lifecycle events in ascending order of priority, and in the order of registration within the same priority.
+        ///     If a lifecycle event fails, the exception is passed to the caller and the remaining lifecycle events are not executed.
+        /// </summary>
+        /// <param name="execute"></param>
         public void ExecuteLifecycleEventsSequentially(Action<TLifecycleEvent> execute)
         {
-            foreach (var lifecycleEvent in _priorityToLifecycleEvent.Values)
-            foreach (var item in lifecycleEvent)
-                execute(item);
+            var priority = FindNextPriority(null);
+            while (priority.HasValue)
+            {
+                // The items may be modified by the lifecycle events, so enumerate a copy.
+                foreach (var item in GetItems(priority.Value).ToArray())
+                    execute(item);
+                priority = FindNextPriority(priority);
+            }
         }
     }
 }

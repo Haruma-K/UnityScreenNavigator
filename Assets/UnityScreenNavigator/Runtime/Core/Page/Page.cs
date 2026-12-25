@@ -238,7 +238,7 @@ namespace UnityScreenNavigator
 
         internal Awaitable BeforeRelease()
         {
-            return _lifecycleEvents.ExecuteLifecycleEventsSequentially(x => x.Cleanup());
+            return _lifecycleEvents.ExecuteCleanupLifecycleEvents(x => x.Cleanup());
         }
 
         private int FindSiblingIndexForRenderingOrder()

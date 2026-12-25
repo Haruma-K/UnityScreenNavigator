@@ -1,6 +1,5 @@
 ﻿using System;
 using System.Collections.Generic;
-using System.Linq;
 using UnityEngine;
 
 namespace UnityScreenNavigator
@@ -50,12 +49,12 @@ namespace UnityScreenNavigator
 
         Awaitable IModalLifecycleEvent.Initialize()
         {
-            return AwaitableExtensions.WhenAll(OnInitialize.Select(x => x.Invoke()).ToArray());
+            return LifecycleEventExecutor.ExecuteInParallel(OnInitialize, x => x.Invoke());
         }
 
         Awaitable IModalLifecycleEvent.WillPushEnter()
         {
-            return AwaitableExtensions.WhenAll(OnWillPushEnter.Select(x => x.Invoke()).ToArray());
+            return LifecycleEventExecutor.ExecuteInParallel(OnWillPushEnter, x => x.Invoke());
         }
 
         void IModalLifecycleEvent.DidPushEnter()
@@ -65,7 +64,7 @@ namespace UnityScreenNavigator
 
         Awaitable IModalLifecycleEvent.WillPushExit()
         {
-            return AwaitableExtensions.WhenAll(OnWillPushExit.Select(x => x.Invoke()).ToArray());
+            return LifecycleEventExecutor.ExecuteInParallel(OnWillPushExit, x => x.Invoke());
         }
 
         void IModalLifecycleEvent.DidPushExit()
@@ -75,7 +74,7 @@ namespace UnityScreenNavigator
 
         Awaitable IModalLifecycleEvent.WillPopEnter()
         {
-            return AwaitableExtensions.WhenAll(OnWillPopEnter.Select(x => x.Invoke()).ToArray());
+            return LifecycleEventExecutor.ExecuteInParallel(OnWillPopEnter, x => x.Invoke());
         }
 
         void IModalLifecycleEvent.DidPopEnter()
@@ -85,7 +84,7 @@ namespace UnityScreenNavigator
 
         Awaitable IModalLifecycleEvent.WillPopExit()
         {
-            return AwaitableExtensions.WhenAll(OnWillPopExit.Select(x => x.Invoke()).ToArray());
+            return LifecycleEventExecutor.ExecuteInParallel(OnWillPopExit, x => x.Invoke());
         }
 
         void IModalLifecycleEvent.DidPopExit()
@@ -95,7 +94,7 @@ namespace UnityScreenNavigator
 
         Awaitable IModalLifecycleEvent.Cleanup()
         {
-            return AwaitableExtensions.WhenAll(OnCleanup.Select(x => x.Invoke()).ToArray());
+            return LifecycleEventExecutor.ExecuteInParallel(OnCleanup, x => x.Invoke());
         }
 
         public event Action OnDidPushEnter;
