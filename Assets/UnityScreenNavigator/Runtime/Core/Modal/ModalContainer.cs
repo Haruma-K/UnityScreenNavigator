@@ -33,7 +33,8 @@ namespace UnityScreenNavigator
 
         private readonly List<string> _orderedModalIds = new();
 
-        private readonly Dictionary<string, AssetLoadHandle<GameObject>> _preloadedResourceHandles = new();
+        // The key is the resource key. This includes the resources that are still being loaded.
+        private readonly Dictionary<string, PreloadedResource> _preloadedResources = new();
 
         private IAssetLoader _assetLoader;
 
@@ -125,6 +126,9 @@ namespace UnityScreenNavigator
             }
             finally
             {
+                // Release them after the modals because Cleanup of a modal may call ReleasePreloaded.
+                ReleaseAllPreloadedResources();
+
                 Instances.Remove(this);
 
                 // Null if Awake failed before creating it.
@@ -625,44 +629,133 @@ namespace UnityScreenNavigator
                 "The transition was canceled because the container has been destroyed.", innerException);
         }
 
+        /// <summary>
+        ///     Preload the resource.
+        ///     If it fails, the resource is released automatically, so the same key can be preloaded again.
+        /// </summary>
+        /// <param name="resourceKey"></param>
+        /// <param name="loadAsync"></param>
+        /// <returns></returns>
+        /// <exception cref="ArgumentNullException"></exception>
+        /// <exception cref="InvalidOperationException">The resource has already been preloaded.</exception>
+        /// <exception cref="OperationCanceledException">
+        ///     The resource was released by <see cref="ReleasePreloaded" /> before the load finished,
+        ///     or the container has been destroyed.
+        /// </exception>
         public Awaitable Preload(string resourceKey, bool loadAsync = true)
         {
-            return PreloadAsync(resourceKey, loadAsync).LogExceptionsAndRethrow();
+            return LogPreloadExceptionsAndRethrow(PreloadAsync(resourceKey, loadAsync));
         }
 
         private async Awaitable PreloadAsync(string resourceKey, bool loadAsync = true)
         {
-            if (_preloadedResourceHandles.ContainsKey(resourceKey))
+            if (IsDestroyed)
+                throw CreatePreloadCanceledException();
+
+            if (_preloadedResources.ContainsKey(resourceKey))
                 throw new InvalidOperationException(
                     $"The resource with key \"${resourceKey}\" has already been preloaded.");
 
+            // AssetLoader may be replaced before the release, so keep the one that loads the asset.
+            var assetLoader = AssetLoader;
             var assetLoadHandle = loadAsync
-                ? AssetLoader.LoadAsync<GameObject>(resourceKey)
-                : AssetLoader.Load<GameObject>(resourceKey);
-            _preloadedResourceHandles.Add(resourceKey, assetLoadHandle);
+                ? assetLoader.LoadAsync<GameObject>(resourceKey)
+                : assetLoader.Load<GameObject>(resourceKey);
+            var preloadedResource = new PreloadedResource(assetLoader, assetLoadHandle);
+            _preloadedResources.Add(resourceKey, preloadedResource);
 
-            await assetLoadHandle.WaitForCompletionAsync();
+            try
+            {
+                // Stop waiting once the handle is released, because the asset loader may never complete it after that.
+                while (!assetLoadHandle.IsDone)
+                {
+                    await Awaitable.NextFrameAsync();
+
+                    if (IsDestroyed || !IsRegisteredAsPreloaded(resourceKey, preloadedResource))
+                        throw CreatePreloadCanceledException();
+                }
+
+                await assetLoadHandle.WaitForCompletionAsync();
+            }
+            catch
+            {
+                // If it has already been released, another preload may be using the same key.
+                if (IsRegisteredAsPreloaded(resourceKey, preloadedResource))
+                {
+                    _preloadedResources.Remove(resourceKey);
+                    ReleaseAsset(assetLoader, assetLoadHandle);
+                }
+
+                throw;
+            }
         }
 
         public bool IsPreloadRequested(string resourceKey)
         {
-            return _preloadedResourceHandles.ContainsKey(resourceKey);
+            return _preloadedResources.ContainsKey(resourceKey);
         }
 
         public bool IsPreloaded(string resourceKey)
         {
-            if (!_preloadedResourceHandles.TryGetValue(resourceKey, out var handle)) return false;
+            if (!_preloadedResources.TryGetValue(resourceKey, out var preloadedResource)) return false;
 
-            return handle.Status == AssetLoadStatus.Success;
+            return preloadedResource.AssetLoadHandle.Status == AssetLoadStatus.Success;
         }
 
         public void ReleasePreloaded(string resourceKey)
         {
-            if (!_preloadedResourceHandles.ContainsKey(resourceKey))
+            if (!_preloadedResources.Remove(resourceKey, out var preloadedResource))
                 throw new InvalidOperationException($"The resource with key \"${resourceKey}\" is not preloaded.");
 
-            var handle = _preloadedResourceHandles[resourceKey];
-            AssetLoader.Release(handle);
+            preloadedResource.AssetLoader.Release(preloadedResource.AssetLoadHandle);
+        }
+
+        private void ReleaseAllPreloadedResources()
+        {
+            var preloadedResources = _preloadedResources.Values.ToArray();
+            _preloadedResources.Clear();
+
+            foreach (var preloadedResource in preloadedResources)
+                ReleaseAsset(preloadedResource.AssetLoader, preloadedResource.AssetLoadHandle);
+        }
+
+        /// <summary>
+        ///     Returns false if the resource has been released, even if another preload is using the same key.
+        /// </summary>
+        private bool IsRegisteredAsPreloaded(string resourceKey, PreloadedResource preloadedResource)
+        {
+            return _preloadedResources.TryGetValue(resourceKey, out var registeredResource)
+                   && ReferenceEquals(registeredResource, preloadedResource);
+        }
+
+        /// <summary>
+        ///     Unity drops the exception of an <see cref="Awaitable" /> that nobody awaits, so log it before passing it to the caller.
+        ///     The cancellation by the destruction of the container is not logged because it also happens
+        ///     when the scene is unloaded normally.
+        /// </summary>
+        private async Awaitable LogPreloadExceptionsAndRethrow(Awaitable preload)
+        {
+            try
+            {
+                await preload;
+            }
+            catch (OperationCanceledException) when (IsDestroyed)
+            {
+                throw;
+            }
+            catch (Exception exception)
+            {
+                Debug.LogException(exception);
+                throw;
+            }
+        }
+
+        private OperationCanceledException CreatePreloadCanceledException()
+        {
+            return new OperationCanceledException(
+                IsDestroyed
+                    ? "The preload was canceled because the container has been destroyed."
+                    : "The preload was canceled because the resource has been released.");
         }
 
         /// <summary>
@@ -721,6 +814,18 @@ namespace UnityScreenNavigator
             ///     True from the start of the initialization until the start of Cleanup.
             /// </summary>
             public bool NeedsCleanup { get; set; }
+        }
+
+        private sealed class PreloadedResource
+        {
+            public PreloadedResource(IAssetLoader assetLoader, AssetLoadHandle<GameObject> assetLoadHandle)
+            {
+                AssetLoader = assetLoader;
+                AssetLoadHandle = assetLoadHandle;
+            }
+
+            public IAssetLoader AssetLoader { get; }
+            public AssetLoadHandle<GameObject> AssetLoadHandle { get; }
         }
     }
 }

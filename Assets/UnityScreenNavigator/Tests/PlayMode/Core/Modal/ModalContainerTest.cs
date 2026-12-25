@@ -1486,6 +1486,8 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Modal
 
         public sealed class Preload : ModalContainerTest
         {
+            private static readonly bool[] LoadResults = { true, false };
+
             [Test]
             public async Task 非同期ロードを要求する_要求とロード完了を区別して取得できる()
             {
@@ -1512,7 +1514,59 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Modal
             }
 
             [Test]
-            public async Task 非同期ロードに失敗する_要求済みで未ロードのまま失敗を返す()
+            public async Task 非同期ロードに失敗する_アセットを解放して例外を返し同じキーを再び先読みできる()
+            {
+                var container = CreateContainer();
+                RegisterModal("home");
+                var loadException = new TimeoutException("Load failed.");
+
+                LogAssert.Expect(LogType.Exception, "TimeoutException: Load failed.");
+                var preload = container.Preload("home", loadAsync: true);
+                _scene.AssetLoader.FailAsyncLoad("home", loadException);
+                var (exception, _) = await WaitForExceptionAsync(container, preload);
+
+                Assert.That(exception, Is.SameAs(loadException));
+                Assert.That(container.IsPreloadRequested("home"), Is.False);
+                Assert.That(container.IsPreloaded("home"), Is.False);
+                Assert.That(_scene.AssetLoader.ReleaseCount("home"), Is.EqualTo(1));
+
+                await TransitionWaiter.WaitAsync(container.Preload("home", loadAsync: false));
+                Assert.That(container.IsPreloaded("home"), Is.True);
+            }
+
+            [Test]
+            public async Task 同期ロードに失敗する_アセットを解放して例外を返し同じキーを再び先読みできる()
+            {
+                var container = CreateContainer();
+
+                // The asset loader fails because the prefab has not been registered yet.
+                await TransitionWaiter.WaitForFailureAsync<InvalidOperationException>(
+                    () => container.Preload("home", loadAsync: false));
+
+                Assert.That(container.IsPreloadRequested("home"), Is.False);
+                Assert.That(_scene.AssetLoader.ReleaseCount("home"), Is.EqualTo(1));
+
+                RegisterModal("home");
+                await TransitionWaiter.WaitAsync(container.Preload("home", loadAsync: false));
+                Assert.That(container.IsPreloaded("home"), Is.True);
+            }
+
+            [Test]
+            public async Task アセットローダーが例外を設定せずに失敗する_アセットを解放して例外を返す()
+            {
+                var assetLoader = new AssetLoaderFailingWithoutException();
+                var container = CreateContainer();
+                container.AssetLoader = assetLoader;
+
+                await TransitionWaiter.WaitForFailureAsync<InvalidOperationException>(
+                    () => container.Preload("home", loadAsync: false));
+
+                Assert.That(container.IsPreloadRequested("home"), Is.False);
+                Assert.That(assetLoader.ReleaseCount, Is.EqualTo(1));
+            }
+
+            [Test]
+            public async Task ロード中にAssetLoaderを差し替えて失敗する_ロードに使ったAssetLoaderで解放する()
             {
                 var container = CreateContainer();
                 RegisterModal("home");
@@ -1520,13 +1574,66 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Modal
                 await TransitionWaiter.WaitForFailureAsync<TimeoutException>(() =>
                 {
                     var preload = container.Preload("home", loadAsync: true);
+                    container.AssetLoader = new FakeAssetLoader();
                     _scene.AssetLoader.FailAsyncLoad("home", new TimeoutException());
                     return preload;
                 });
 
-                Assert.That(container.IsPreloadRequested("home"), Is.True);
-                Assert.That(container.IsPreloaded("home"), Is.False);
+                Assert.That(_scene.AssetLoader.ReleaseCount("home"), Is.EqualTo(1));
+            }
+
+            [Test]
+            public async Task 解放した先読みのロードが同じキーの再要求後に終わる_再要求した先読みを保持する(
+                [ValueSource(nameof(LoadResults))] bool loadSucceeds)
+            {
+                var container = CreateContainer();
+                RegisterModal("home");
+                LogAssert.Expect(LogType.Exception, new Regex(nameof(OperationCanceledException)));
+                var releasedPreload = container.Preload("home", loadAsync: true);
                 container.ReleasePreloaded("home");
+
+                var latestPreload = container.Preload("home", loadAsync: false);
+                if (loadSucceeds)
+                    _scene.AssetLoader.CompleteAsyncLoad("home");
+                else
+                    _scene.AssetLoader.FailAsyncLoad("home", new TimeoutException());
+                var (exception, _) = await WaitForExceptionAsync(container, releasedPreload);
+                await TransitionWaiter.WaitAsync(latestPreload);
+
+                Assert.That(exception, Is.InstanceOf<OperationCanceledException>());
+                Assert.That(container.IsPreloaded("home"), Is.True);
+
+                // Only the handle of the released preload has been released.
+                Assert.That(_scene.AssetLoader.ReleaseCount("home"), Is.EqualTo(1));
+            }
+
+            [Test]
+            public async Task ロード中にコンテナを破棄する_ロードの完了を待たずアセットを一度だけ解放してキャンセルを返す()
+            {
+                var container = CreateContainer();
+                RegisterModal("home");
+                var preload = container.Preload("home", loadAsync: true);
+
+                await DestroyContainerAsync(container);
+                var (exception, _) = await WaitForExceptionAsync(container, preload);
+
+                Assert.That(exception, Is.InstanceOf<OperationCanceledException>());
+                Assert.That(_scene.AssetLoader.ReleaseCount("home"), Is.EqualTo(1));
+                LogAssert.NoUnexpectedReceived();
+            }
+
+            [Test]
+            public async Task コンテナが破棄済み_ロードを始めずキャンセルを返す()
+            {
+                var container = CreateContainer();
+                RegisterModal("home");
+                await DestroyContainerAsync(container);
+
+                var (exception, _) = await WaitForExceptionAsync(container, container.Preload("home", loadAsync: false));
+
+                Assert.That(exception, Is.InstanceOf<OperationCanceledException>());
+                Assert.That(_scene.AssetLoader.SyncLoadCount("home"), Is.Zero);
+                LogAssert.NoUnexpectedReceived();
             }
 
             [Test]
@@ -1566,7 +1673,7 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Modal
         public sealed class ReleasePreloaded : ModalContainerTest
         {
             [Test]
-            public async Task ロード済みのキーを指定する_リソースを解放しても先読み状態が残る()
+            public async Task ロード済みのキーを指定する_リソースを解放して同じキーを再び先読みできる()
             {
                 var container = CreateContainer();
                 RegisterModal("home");
@@ -1574,8 +1681,52 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Modal
 
                 container.ReleasePreloaded("home");
 
-                Assert.That(container.IsPreloadRequested("home"), Is.True);
+                Assert.That(container.IsPreloadRequested("home"), Is.False);
+                Assert.That(container.IsPreloaded("home"), Is.False);
+                Assert.That(_scene.AssetLoader.ReleaseCount("home"), Is.EqualTo(1));
+
+                await TransitionWaiter.WaitAsync(container.Preload("home", loadAsync: false));
                 Assert.That(container.IsPreloaded("home"), Is.True);
+            }
+
+            [Test]
+            public async Task 解放済みのキーを指定する_二重に解放せず例外を投げる()
+            {
+                var container = CreateContainer();
+                RegisterModal("home");
+                await TransitionWaiter.WaitAsync(container.Preload("home", loadAsync: false));
+                container.ReleasePreloaded("home");
+
+                Assert.That(() => container.ReleasePreloaded("home"), Throws.InvalidOperationException);
+                Assert.That(_scene.AssetLoader.ReleaseCount("home"), Is.EqualTo(1));
+            }
+
+            [Test]
+            public async Task ロード中のキーを指定する_ロードの完了を待たず先読みをキャンセルする()
+            {
+                var container = CreateContainer();
+                RegisterModal("home");
+                LogAssert.Expect(LogType.Exception, new Regex(nameof(OperationCanceledException)));
+                var preload = container.Preload("home", loadAsync: true);
+
+                container.ReleasePreloaded("home");
+                var (exception, _) = await WaitForExceptionAsync(container, preload);
+
+                Assert.That(exception, Is.InstanceOf<OperationCanceledException>());
+                Assert.That(container.IsPreloadRequested("home"), Is.False);
+                Assert.That(_scene.AssetLoader.ReleaseCount("home"), Is.EqualTo(1));
+            }
+
+            [Test]
+            public async Task 先読み後にAssetLoaderを差し替えた_先読みに使ったAssetLoaderで解放する()
+            {
+                var container = CreateContainer();
+                RegisterModal("home");
+                await TransitionWaiter.WaitAsync(container.Preload("home", loadAsync: false));
+                container.AssetLoader = new FakeAssetLoader();
+
+                container.ReleasePreloaded("home");
+
                 Assert.That(_scene.AssetLoader.ReleaseCount("home"), Is.EqualTo(1));
             }
 
@@ -1704,6 +1855,64 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Modal
                 await DestroyContainerAsync(container);
 
                 Assert.That(_scene.AssetLoader.ReleasedKeys, Is.EquivalentTo(new[] { "home", "details" }));
+            }
+
+            [Test]
+            public async Task 先読み後にAssetLoaderを差し替えた_先読みに使ったAssetLoaderで解放する()
+            {
+                var container = CreateContainer();
+                RegisterModal("home");
+                await TransitionWaiter.WaitAsync(container.Preload("home", loadAsync: false));
+                container.AssetLoader = new FakeAssetLoader();
+
+                await DestroyContainerAsync(container);
+
+                Assert.That(_scene.AssetLoader.ReleaseCount("home"), Is.EqualTo(1));
+            }
+
+            [Test]
+            public async Task 先読みしたアセットの解放に失敗する_例外をログに出して残りの後始末も完了する()
+            {
+                var container = CreateContainer();
+                container.AssetLoader = new AssetLoaderFailingInFirstRelease(_scene.AssetLoader);
+                RegisterModal("home");
+                RegisterModal("details");
+                await TransitionWaiter.WaitAsync(container.Preload("home", loadAsync: false));
+                await TransitionWaiter.WaitAsync(container.Preload("details", loadAsync: false));
+
+                LogAssert.Expect(LogType.Exception, "InvalidOperationException: Release failed.");
+                await DestroyContainerAsync(container);
+
+                Assert.That(_scene.AssetLoader.ReleasedKeys, Is.EquivalentTo(new[] { "home", "details" }));
+                Assert.That(ModalContainer.Instances.Exists(instance => ReferenceEquals(instance, container)), Is.False);
+            }
+
+            [Test]
+            public async Task モーダルのCleanupで先読みを解放する_破棄時に二重に解放しない()
+            {
+                var container = CreateContainer();
+                await PushModalsAsync(container, "home");
+                RegisterModal("details");
+                await TransitionWaiter.WaitAsync(container.Preload("details", loadAsync: false));
+                container.Modals["home"].AddLifecycleEvent(onCleanup: () =>
+                {
+                    container.ReleasePreloaded("details");
+                    return AwaitableUtility.Completed();
+                });
+                var settings = UnityScreenNavigatorSettings.Instance;
+                var previousCallCleanup = settings.CallCleanupWhenDestroy;
+                try
+                {
+                    settings.CallCleanupWhenDestroy = true;
+                    await DestroyContainerAsync(container);
+                }
+                finally
+                {
+                    settings.CallCleanupWhenDestroy = previousCallCleanup;
+                }
+
+                Assert.That(_scene.AssetLoader.ReleaseCount("details"), Is.EqualTo(1));
+                LogAssert.NoUnexpectedReceived();
             }
         }
 
@@ -1846,6 +2055,22 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Modal
                 AnimationBehaviour = animation
             });
             return animation;
+        }
+
+        private sealed class AssetLoaderFailingWithoutException : IAssetLoader
+        {
+            public int ReleaseCount { get; private set; }
+
+            public AssetLoadHandle<T> Load<T>(string key) where T : Object
+            {
+                var handle = new AssetLoadHandle<T>(0);
+                ((IAssetLoadHandleSetter<T>)handle).SetStatus(AssetLoadStatus.Failed);
+                return handle;
+            }
+
+            public AssetLoadHandle<T> LoadAsync<T>(string key) where T : Object => Load<T>(key);
+
+            public void Release(AssetLoadHandle handle) => ReleaseCount++;
         }
 
         private sealed class AssetLoaderFailingInFirstRelease : IAssetLoader
