@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using UnityEngine;
@@ -9,6 +10,7 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Page
     {
         internal List<(string eventName, RuntimePage enterPage, RuntimePage exitPage)> Calls { get; } = new();
         internal List<string> EventLog { get; set; }
+        internal string FailingEvent { get; set; }
         internal PageContainer ObservedContainer { get; set; }
         internal string[] PageIdsAtCallback { get; private set; }
         internal string[] OrderedPageIdsAtCallback { get; private set; }
@@ -36,6 +38,9 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Page
                 OrderedPageIdsAtCallback = ObservedContainer.OrderedPagesIds.ToArray();
                 IsInTransitionAtCallback = ObservedContainer.IsInTransition;
             }
+
+            if (eventName == FailingEvent)
+                throw new InvalidOperationException($"{eventName} failed.");
         }
     }
 }

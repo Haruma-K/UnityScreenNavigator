@@ -30,7 +30,8 @@ namespace UnityScreenNavigator
                 await Awaitable.NextFrameAsync();
 
             if (Status == AssetLoadStatus.Failed)
-                throw OperationException;
+                throw OperationException ?? new InvalidOperationException(
+                    "Failed to load the asset, but the asset loader did not set the exception.");
         }
     }
 

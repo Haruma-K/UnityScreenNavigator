@@ -12,7 +12,7 @@ namespace UnityScreenNavigator
 
         public bool Stack { get; }
         public bool IsExitPageStacked { get; }
-        public bool ShouldRemoveExitPage => ExitPage != null && !IsExitPageStacked;
+        public bool ShouldRemoveExitPage => ExitPageId != null && !IsExitPageStacked;
 
         private PagePushContext(
             string enterPageId,

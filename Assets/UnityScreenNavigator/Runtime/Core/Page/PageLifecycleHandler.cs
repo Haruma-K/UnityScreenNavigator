@@ -1,4 +1,6 @@
+using System;
 using System.Collections.Generic;
+using System.Linq;
 using UnityEngine;
 
 namespace UnityScreenNavigator
@@ -24,99 +26,125 @@ namespace UnityScreenNavigator
 
         public async Awaitable BeforePush(PagePushContext context)
         {
-            foreach (var receiver in _callbackReceivers)
+            // The receivers may be modified by the callbacks, so enumerate a copy.
+            foreach (var receiver in _callbackReceivers.ToArray())
                 receiver.BeforePush(context.EnterPage, context.ExitPage);
 
-            var operations = new List<Awaitable>();
+            var restoreExitPageState = context.ExitPage != null ? context.ExitPage.CaptureStateBeforeExit() : null;
+            try
+            {
+                var operations = new List<Awaitable>();
+                if (context.ExitPage != null)
+                    operations.Add(context.ExitPage.BeforeExit(true, context.EnterPage));
+
+                operations.Add(context.EnterPage.BeforeEnter(true, context.ExitPage));
+
+                await AwaitableExtensions.WhenAll(operations.ToArray());
+
+                // Check it here so that the state of the exit page is restored.
+                // If the container is also destroyed, the container cancels the transition instead.
+                if (_containerTransform != null && context.EnterPage == null)
+                    throw new InvalidOperationException(
+                        "Cannot push the page because it was destroyed before the transition was committed.");
+            }
+            catch
+            {
+                // The exit page may have been destroyed while waiting.
+                if (context.ExitPage != null)
+                    restoreExitPageState();
+                throw;
+            }
+        }
+
+        public Awaitable<IReadOnlyList<Exception>> PushAndCollectExceptions(PagePushContext context, bool playAnimation)
+        {
+            var operations = new List<Func<Awaitable>>();
+
             if (context.ExitPage != null)
-                operations.Add(context.ExitPage.BeforeExit(true, context.EnterPage));
+                operations.Add(() => context.ExitPage.Exit(true, playAnimation, context.EnterPage));
 
-            operations.Add(context.EnterPage.BeforeEnter(true, context.ExitPage));
+            operations.Add(() => context.EnterPage.Enter(true, playAnimation, context.ExitPage));
 
-            await AwaitableExtensions.WhenAll(operations.ToArray());
+            return LifecycleEventExecutor.ExecuteInParallelAndCollectExceptions(operations, x => x.Invoke());
         }
 
-        public async Awaitable Push(PagePushContext context, bool playAnimation)
+        public IReadOnlyList<Exception> AfterPushAndCollectExceptions(PagePushContext context)
         {
-            var operations = new List<Awaitable>();
+            var exceptions = new List<Exception>();
 
             if (context.ExitPage != null)
-                operations.Add(context.ExitPage.Exit(true, playAnimation, context.EnterPage).LogExceptionsAndContinue());
+                ExecuteAndCollectException(() => context.ExitPage.AfterExit(true, context.EnterPage), exceptions);
 
-            operations.Add(context.EnterPage.Enter(true, playAnimation, context.ExitPage).LogExceptionsAndContinue());
+            ExecuteAndCollectException(() => context.EnterPage.AfterEnter(true, context.ExitPage), exceptions);
 
-            await AwaitableExtensions.WhenAll(operations.ToArray());
+            // The receivers may be modified by the callbacks, so enumerate a copy.
+            foreach (var receiver in _callbackReceivers.ToArray())
+                ExecuteAndCollectException(() => receiver.AfterPush(context.EnterPage, context.ExitPage), exceptions);
+
+            return exceptions;
         }
 
-        public void AfterPush(PagePushContext context)
+        public async Awaitable<IReadOnlyList<Exception>> BeforePopAndCollectExceptions(PagePopContext context)
         {
-            if (context.ExitPage != null)
-                context.ExitPage.AfterExit(true, context.EnterPage);
+            var exceptions = new List<Exception>();
 
-            context.EnterPage.AfterEnter(true, context.ExitPage);
+            // The receivers may be modified by the callbacks, so enumerate a copy.
+            foreach (var receiver in _callbackReceivers.ToArray())
+                ExecuteAndCollectException(() => receiver.BeforePop(context.EnterPage, context.ExitPage), exceptions);
 
-            foreach (var receiver in _callbackReceivers)
-                receiver.AfterPush(context.EnterPage, context.ExitPage);
-        }
-
-        public async Awaitable AfterPushAsync(PagePushContext context)
-        {
-            if (context.IsExitPageStacked || context.ExitPage == null)
-                return;
-
-            await context.ExitPage.BeforeRelease();
-        }
-
-        public async Awaitable BeforePop(PagePopContext context)
-        {
-            foreach (var receiver in _callbackReceivers)
-                receiver.BeforePop(context.EnterPage, context.ExitPage);
-
-            var operations = new List<Awaitable>();
-            foreach (var exitModal in context.ExitPages)
-                operations.Add(exitModal.BeforeExit(false, context.EnterPage));
+            var operations = new List<Func<Awaitable>>();
+            foreach (var exitPage in context.ExitPages)
+                operations.Add(() => exitPage.BeforeExit(false, context.EnterPage));
 
             if (context.EnterPage != null)
-                operations.Add(context.EnterPage.BeforeEnter(false, context.ExitPage));
+                operations.Add(() => context.EnterPage.BeforeEnter(false, context.ExitPage));
 
-            await AwaitableExtensions.WhenAll(operations.ToArray());
+            exceptions.AddRange(
+                await LifecycleEventExecutor.ExecuteInParallelAndCollectExceptions(operations, x => x.Invoke()));
+            return exceptions;
         }
 
-        public async Awaitable Pop(PagePopContext context, bool playAnimation)
+        public Awaitable<IReadOnlyList<Exception>> PopAndCollectExceptions(PagePopContext context, bool playAnimation)
         {
             // When popping multiple pages at once, only play the animation for
             // the first page exiting (currently visible) and the page that is coming in.
-            var operations = new List<Awaitable>
+            var operations = new List<Func<Awaitable>>
             {
-                context.ExitPage.Exit(false, playAnimation, context.EnterPage).LogExceptionsAndContinue()
+                () => context.ExitPage.Exit(false, playAnimation, context.EnterPage)
             };
 
             if (context.EnterPage != null)
-                operations.Add(context.EnterPage.Enter(false, playAnimation, context.ExitPage).LogExceptionsAndContinue());
+                operations.Add(() => context.EnterPage.Enter(false, playAnimation, context.ExitPage));
 
-            await AwaitableExtensions.WhenAll(operations.ToArray());
+            return LifecycleEventExecutor.ExecuteInParallelAndCollectExceptions(operations, x => x.Invoke());
         }
 
-        public void AfterPop(PagePopContext context)
+        public IReadOnlyList<Exception> AfterPopAndCollectExceptions(PagePopContext context)
         {
-            foreach (var exitModal in context.ExitPages)
-                exitModal.AfterExit(false, context.EnterPage);
-            if (context.EnterPage != null)
-                context.EnterPage.AfterEnter(false, context.ExitPage);
+            var exceptions = new List<Exception>();
 
-            foreach (var receiver in _callbackReceivers)
-                receiver.AfterPop(context.EnterPage, context.ExitPage);
-        }
-
-        public async Awaitable AfterPopAsync(PagePopContext context)
-        {
             foreach (var exitPage in context.ExitPages)
-            {
-                // The container used to own the cleanup coroutine.
-                if (_containerTransform == null)
-                    return;
+                ExecuteAndCollectException(() => exitPage.AfterExit(false, context.EnterPage), exceptions);
 
-                await exitPage.BeforeRelease();
+            if (context.EnterPage != null)
+                ExecuteAndCollectException(() => context.EnterPage.AfterEnter(false, context.ExitPage), exceptions);
+
+            // The receivers may be modified by the callbacks, so enumerate a copy.
+            foreach (var receiver in _callbackReceivers.ToArray())
+                ExecuteAndCollectException(() => receiver.AfterPop(context.EnterPage, context.ExitPage), exceptions);
+
+            return exceptions;
+        }
+
+        private static void ExecuteAndCollectException(Action execute, List<Exception> exceptions)
+        {
+            try
+            {
+                execute();
+            }
+            catch (Exception exception)
+            {
+                exceptions.Add(exception);
             }
         }
     }
