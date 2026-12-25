@@ -40,9 +40,11 @@ namespace UnityScreenNavigator
 
         public async Awaitable Push(ModalPushContext context, bool playAnimation)
         {
+            _backdropHandler.PrepareModalEnter(context.EnterModal, context.EnterModalIndex);
+
             var operations = new List<Awaitable>
             {
-                _backdropHandler.BeforeModalEnter(context.EnterModal, context.EnterModalIndex, playAnimation)
+                _backdropHandler.PlayModalEnter(context.EnterModal, context.EnterModalIndex, playAnimation)
             };
 
             if (context.ExitModal != null)
@@ -82,15 +84,21 @@ namespace UnityScreenNavigator
 
         public async Awaitable Pop(ModalPopContext context, bool playAnimation)
         {
+            for (var i = 0; i < context.ExitModals.Count; i++)
+                _backdropHandler.PrepareModalExit(
+                    context.ExitModals[i],
+                    context.ExitModalIndices[i],
+                    GetExitPartner(context, i));
+
             var operations = new List<Awaitable>();
 
             for (var i = 0; i < context.ExitModals.Count; i++)
             {
                 var exitModal = context.ExitModals[i];
                 var exitModalIndex = context.ExitModalIndices[i];
-                var partner = i == context.ExitModals.Count - 1 ? context.EnterModal : context.ExitModals[i + 1];
+                var partner = GetExitPartner(context, i);
 
-                operations.Add(_backdropHandler.BeforeModalExit(exitModal, exitModalIndex, playAnimation));
+                operations.Add(_backdropHandler.PlayModalExit(exitModal, exitModalIndex, playAnimation));
                 operations.Add(exitModal.Exit(false, playAnimation, partner).LogExceptionsAndContinue());
             }
 
@@ -103,8 +111,14 @@ namespace UnityScreenNavigator
             {
                 var exitModal = context.ExitModals[i];
                 var exitModalIndex = context.ExitModalIndices[i];
-                _backdropHandler.AfterModalExit(exitModal, exitModalIndex, playAnimation);
+                _backdropHandler.AfterModalExit(exitModal, exitModalIndex, GetExitPartner(context, i), playAnimation);
             }
+        }
+
+        // ExitModals is ordered from the top, so the next one is the modal just below.
+        private static Modal GetExitPartner(ModalPopContext context, int exitOrder)
+        {
+            return exitOrder == context.ExitModals.Count - 1 ? context.EnterModal : context.ExitModals[exitOrder + 1];
         }
 
         public void AfterPop(ModalPopContext context)

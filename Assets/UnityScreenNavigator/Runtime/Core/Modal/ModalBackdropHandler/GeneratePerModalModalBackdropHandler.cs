@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using UnityEngine;
 
 namespace UnityScreenNavigator
@@ -7,6 +8,7 @@ namespace UnityScreenNavigator
     /// </summary>
     internal sealed class GeneratePerModalModalBackdropHandler : IModalBackdropHandler
     {
+        private readonly Dictionary<Modal, ModalBackdrop> _backdropsByModal = new();
         private readonly ModalBackdrop _prefab;
 
         public GeneratePerModalModalBackdropHandler(ModalBackdrop prefab)
@@ -14,31 +16,37 @@ namespace UnityScreenNavigator
             _prefab = prefab;
         }
 
-        public Awaitable BeforeModalEnter(Modal modal, int modalIndex, bool playAnimation)
+        public void PrepareModalEnter(Modal modal, int modalIndex)
         {
             var parent = (RectTransform)modal.transform.parent;
             var backdrop = Object.Instantiate(_prefab);
+            _backdropsByModal.Add(modal, backdrop);
             backdrop.Setup(parent, modalIndex);
-            var backdropSiblingIndex = modalIndex * 2;
-            backdrop.transform.SetSiblingIndex(backdropSiblingIndex);
-            return backdrop.Enter(playAnimation).LogExceptionsAndContinue();
+            backdrop.PlaceDirectlyBehind(modal);
+        }
+
+        public Awaitable PlayModalEnter(Modal modal, int modalIndex, bool playAnimation)
+        {
+            return _backdropsByModal[modal].Enter(playAnimation).LogExceptionsAndContinue();
         }
 
         public void AfterModalEnter(Modal modal, int modalIndex, bool playAnimation)
         {
         }
 
-        public Awaitable BeforeModalExit(Modal modal, int modalIndex, bool playAnimation)
+        public void PrepareModalExit(Modal modal, int modalIndex, Modal partnerModal)
         {
-            var backdropSiblingIndex = modalIndex * 2;
-            var backdrop = modal.transform.parent.GetChild(backdropSiblingIndex).GetComponent<ModalBackdrop>();
-            return backdrop.Exit(playAnimation).LogExceptionsAndContinue();
         }
 
-        public void AfterModalExit(Modal modal, int modalIndex, bool playAnimation)
+        public Awaitable PlayModalExit(Modal modal, int modalIndex, bool playAnimation)
         {
-            var backdropSiblingIndex = modalIndex * 2;
-            var backdrop = modal.transform.parent.GetChild(backdropSiblingIndex).GetComponent<ModalBackdrop>();
+            return _backdropsByModal[modal].Exit(playAnimation).LogExceptionsAndContinue();
+        }
+
+        public void AfterModalExit(Modal modal, int modalIndex, Modal partnerModal, bool playAnimation)
+        {
+            var backdrop = _backdropsByModal[modal];
+            _backdropsByModal.Remove(modal);
             Object.Destroy(backdrop.gameObject);
         }
     }

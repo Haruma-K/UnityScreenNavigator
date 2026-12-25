@@ -55,6 +55,19 @@ namespace UnityScreenNavigator
         {
         }
 
+        /// <summary>
+        ///     Move the backdrop so that it is drawn just behind the modal, regardless of the other children of the container.
+        /// </summary>
+        internal void PlaceDirectlyBehind(Modal modal)
+        {
+            var modalSiblingIndex = modal.transform.GetSiblingIndex();
+
+            // SetSiblingIndex takes the index after the move.
+            // If the backdrop is already behind the modal, moving it shifts the index of the modal down by one.
+            var isBehindModal = transform.GetSiblingIndex() < modalSiblingIndex;
+            transform.SetSiblingIndex(isBehindModal ? modalSiblingIndex - 1 : modalSiblingIndex);
+        }
+
         internal async Awaitable Enter(bool playAnimation)
         {
             gameObject.SetActive(true);
