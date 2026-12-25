@@ -1,6 +1,6 @@
 using System;
-using System.Collections;
 using System.Collections.Generic;
+using System.Threading.Tasks;
 using UnityEngine;
 using Object = UnityEngine.Object;
 
@@ -36,7 +36,7 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Shared
             return prefab;
         }
 
-        public IEnumerator Destroy()
+        public async Task DestroyAsync()
         {
             DestroyTestService(_existingUpdateDispatcher);
             Object.Destroy(Canvas.gameObject);
@@ -44,7 +44,7 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Shared
             foreach (var prefab in _prefabs)
                 Object.Destroy(prefab);
 
-            yield return null;
+            await Awaitable.NextFrameAsync();
         }
 
         private static void DestroyTestService<TService>(TService existingService) where TService : MonoBehaviour
