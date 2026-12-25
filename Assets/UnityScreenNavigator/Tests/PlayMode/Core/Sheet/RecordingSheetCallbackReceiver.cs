@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using UnityEngine;
 using RuntimeSheet = UnityScreenNavigator.Sheet;
@@ -8,6 +9,7 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Sheet
     {
         internal List<(string eventName, RuntimeSheet enterSheet, RuntimeSheet exitSheet)> Calls { get; } = new();
         internal List<string> EventLog { get; } = new();
+        internal string FailingEvent { get; set; }
         internal SheetContainer ObservedContainer { get; set; }
         internal List<(string activeId, RuntimeSheet activeSheet, bool inTransition)> StatesAtCallback { get; } = new();
 
@@ -28,6 +30,9 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Sheet
             if (ObservedContainer != null)
                 StatesAtCallback.Add((ObservedContainer.ActiveSheetId, ObservedContainer.ActiveSheet,
                     ObservedContainer.IsInTransition));
+
+            if (eventName == FailingEvent)
+                throw new InvalidOperationException($"{eventName} failed.");
         }
     }
 }

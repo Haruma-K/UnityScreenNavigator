@@ -44,7 +44,7 @@ namespace UnityScreenNavigator
         private ScreenContainerTransitionHandler _transitionHandler;
         private SheetLifecycleHandler _lifecycleHandler;
 
-        // The container is not yet equal to null in OnDestroy, but the registration may resume synchronously there.
+        // The container is not yet equal to null in OnDestroy, but the registration or the transition may resume synchronously there.
         private bool IsDestroyed => _isDestroyed || this == null;
 
         /// <summary>
@@ -93,7 +93,11 @@ namespace UnityScreenNavigator
             if (!string.IsNullOrWhiteSpace(_name)) InstanceCacheByName.Add(_name, this);
             _canvasGroup = gameObject.GetOrAddComponent<CanvasGroup>();
             _transitionHandler = new ScreenContainerTransitionHandler(this);
-            _lifecycleHandler = new SheetLifecycleHandler((RectTransform)transform, _callbackReceivers);
+            _lifecycleHandler = new SheetLifecycleHandler(
+                (RectTransform)transform,
+                _callbackReceivers,
+                () => IsDestroyed,
+                IsRegistered);
 
             // Add last so that a container whose Awake failed is not in Instances.
             Instances.Add(this);
@@ -210,7 +214,7 @@ namespace UnityScreenNavigator
         /// <returns></returns>
         public Awaitable ShowByResourceKey(string resourceKey, bool playAnimation)
         {
-            return ShowByResourceKeyAsync(resourceKey, playAnimation).LogExceptionsAndRethrow();
+            return LogTransitionExceptionsAndRethrow(ShowByResourceKeyAsync(resourceKey, playAnimation));
         }
 
         /// <summary>
@@ -221,7 +225,7 @@ namespace UnityScreenNavigator
         /// <returns></returns>
         public Awaitable Show(string sheetId, bool playAnimation)
         {
-            return ShowAsync(sheetId, playAnimation).LogExceptionsAndRethrow();
+            return LogTransitionExceptionsAndRethrow(ShowAsync(sheetId, playAnimation));
         }
 
         /// <summary>
@@ -230,7 +234,7 @@ namespace UnityScreenNavigator
         /// <param name="playAnimation"></param>
         public Awaitable Hide(bool playAnimation)
         {
-            return HideAsync(playAnimation).LogExceptionsAndRethrow();
+            return LogTransitionExceptionsAndRethrow(HideAsync(playAnimation));
         }
 
         /// <summary>
@@ -420,9 +424,7 @@ namespace UnityScreenNavigator
         private async Awaitable ShowByResourceKeyAsync(string resourceKey, bool playAnimation)
         {
             var sheetId = _sheetNameToIds[resourceKey].Last();
-            ThrowIfCannotShow(sheetId);
-
-            await ShowAsync(sheetId, playAnimation).LogExceptionsAndStayPending();
+            await ShowAsync(sheetId, playAnimation);
         }
 
         private async Awaitable ShowAsync(string sheetId, bool playAnimation)
@@ -433,18 +435,40 @@ namespace UnityScreenNavigator
 
             _transitionHandler.Begin();
 
-            await _lifecycleHandler.BeforeShow(context).LogExceptionsAndStayPending();
+            var transitionExceptions = new List<Exception>();
+            try
+            {
+                await _lifecycleHandler.BeforeShow(context);
+                ThrowIfContainerDestroyed();
 
-            await _lifecycleHandler.Show(context, playAnimation).LogExceptionsAndStayPending();
+                // The transition is committed here. Even if the subsequent steps fail, it proceeds to the final state.
+                transitionExceptions.AddRange(
+                    await _lifecycleHandler.ShowAndCollectExceptions(context, playAnimation));
+                if (!IsDestroyed)
+                    transitionExceptions.AddRange(_lifecycleHandler.AfterShowAndCollectExceptions(context));
 
-            _lifecycleHandler.AfterShow(context);
+                // During the transition, the sheet may have been unregistered, or another sheet may have been registered with the same ID.
+                if (!IsDestroyed)
+                    ActiveSheetId = IsRegistered(sheetId, context.EnterSheet) ? sheetId : null;
+            }
+            catch (Exception exception)
+            {
+                transitionExceptions.Add(exception);
+            }
+            finally
+            {
+                _transitionHandler.End();
+            }
 
-            // During the transition, the sheet may have been unregistered, or another sheet may have been registered with the same ID.
-            var isEnterSheetRegistered = _sheets.TryGetValue(sheetId, out var registeredSheet)
-                                         && registeredSheet == context.EnterSheet;
-            ActiveSheetId = isEnterSheetRegistered ? sheetId : null;
-            
-            _transitionHandler.End();
+            if (IsDestroyed)
+                throw await CreateContainerDestroyedExceptionAsync(transitionExceptions);
+
+            await ThrowFlattenedExceptions(transitionExceptions);
+        }
+
+        private bool IsRegistered(string sheetId, Sheet sheet)
+        {
+            return _sheets.TryGetValue(sheetId, out var registeredSheet) && registeredSheet == sheet;
         }
 
         private void ThrowIfCannotShow(string sheetId)
@@ -470,17 +494,105 @@ namespace UnityScreenNavigator
 
             _transitionHandler.Begin();
 
-            var context = SheetHideContext.Create(_sheets[ActiveSheetId]);
+            var transitionExceptions = new List<Exception>();
+            try
+            {
+                var context = SheetHideContext.Create(ActiveSheetId, _sheets[ActiveSheetId]);
 
-            await _lifecycleHandler.BeforeHide(context).LogExceptionsAndStayPending();
+                // Hide is never rolled back. Even if any of the steps fail, it proceeds to the final state.
+                transitionExceptions.AddRange(await _lifecycleHandler.BeforeHideAndCollectExceptions(context));
+                if (!IsDestroyed)
+                    transitionExceptions.AddRange(
+                        await _lifecycleHandler.HideAndCollectExceptions(context, playAnimation));
+                if (!IsDestroyed)
+                    transitionExceptions.AddRange(_lifecycleHandler.AfterHideAndCollectExceptions(context));
 
-            await _lifecycleHandler.Hide(context, playAnimation).LogExceptionsAndStayPending();
+                if (!IsDestroyed)
+                    ActiveSheetId = null;
+            }
+            finally
+            {
+                _transitionHandler.End();
+            }
 
-            _lifecycleHandler.AfterHide(context);
+            if (IsDestroyed)
+                throw await CreateContainerDestroyedExceptionAsync(transitionExceptions);
 
-            ActiveSheetId = null;
-            
-            _transitionHandler.End();
+            await ThrowFlattenedExceptions(transitionExceptions);
+        }
+
+        /// <summary>
+        ///     Unity drops the exception of an <see cref="Awaitable" /> that nobody awaits, so log it before passing it to the caller.
+        ///     The cancellation by the destruction of the container is not logged because it also happens
+        ///     when the scene is unloaded normally.
+        /// </summary>
+        private async Awaitable LogTransitionExceptionsAndRethrow(Awaitable transition)
+        {
+            try
+            {
+                await transition;
+            }
+            catch (OperationCanceledException) when (IsDestroyed)
+            {
+                throw;
+            }
+            catch (Exception exception)
+            {
+                Debug.LogException(exception);
+                throw;
+            }
+        }
+
+        /// <summary>
+        ///     Throws the exceptions by the same rules as <see cref="LifecycleEventExecutor.ThrowCollectedExceptions" />,
+        ///     but does not nest <see cref="AggregateException" /> even if multiple lifecycle events of a sheet fail.
+        /// </summary>
+        private static async Awaitable ThrowFlattenedExceptions(IReadOnlyList<Exception> exceptions)
+        {
+            try
+            {
+                await LifecycleEventExecutor.ThrowCollectedExceptions(exceptions);
+            }
+            catch (AggregateException aggregateException)
+            {
+                throw aggregateException.Flatten();
+            }
+        }
+
+        /// <summary>
+        ///     Creates the only exception that is passed to the caller when the container is destroyed during the transition.
+        ///     The exceptions collected until then are set to <see cref="Exception.InnerException" />.
+        /// </summary>
+        private static async Awaitable<OperationCanceledException> CreateContainerDestroyedExceptionAsync(
+            IReadOnlyList<Exception> transitionExceptions
+        )
+        {
+            try
+            {
+                await ThrowFlattenedExceptions(transitionExceptions);
+            }
+            catch (OperationCanceledException)
+            {
+                // The exception created below represents the cancellation, so there is no failure to add.
+            }
+            catch (Exception exception)
+            {
+                return CreateContainerDestroyedException(exception);
+            }
+
+            return CreateContainerDestroyedException();
+        }
+
+        private void ThrowIfContainerDestroyed()
+        {
+            if (IsDestroyed)
+                throw CreateContainerDestroyedException();
+        }
+
+        private static OperationCanceledException CreateContainerDestroyedException(Exception innerException = null)
+        {
+            return new OperationCanceledException(
+                "The transition was canceled because the container has been destroyed.", innerException);
         }
 
         /// <summary>

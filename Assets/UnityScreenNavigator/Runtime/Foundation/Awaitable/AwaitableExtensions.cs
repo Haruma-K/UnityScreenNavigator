@@ -31,33 +31,6 @@ namespace UnityScreenNavigator
             return WaitForAll(inputAwaitables);
         }
 
-        // A failed child coroutine used to log its exception and unblock its parent, even on cancellation.
-        internal static async Awaitable LogExceptionsAndContinue(this Awaitable operation)
-        {
-            try
-            {
-                await operation;
-            }
-            catch (Exception exception)
-            {
-                Debug.LogException(exception);
-            }
-        }
-
-        // A failed nested coroutine used to log its exception and leave its parent waiting forever.
-        internal static async Awaitable LogExceptionsAndStayPending(this Awaitable operation)
-        {
-            try
-            {
-                await operation;
-            }
-            catch (Exception exception)
-            {
-                Debug.LogException(exception);
-                await new AwaitableCompletionSource().Awaitable;
-            }
-        }
-
         // Unity drops the exception of an Awaitable that nobody awaits, so log it before passing it to the caller.
         internal static async Awaitable LogExceptionsAndRethrow(this Awaitable operation)
         {
