@@ -152,10 +152,17 @@ namespace UnityScreenNavigator
 
         internal async Awaitable Enter(bool push, bool playAnimation, Modal partnerModal)
         {
-            if (push)
+            if (!push)
             {
-                _canvasGroup.alpha = 1.0f;
+                SetTransitionProgress(1.0f);
+                return;
+            }
 
+            _canvasGroup.alpha = 1.0f;
+
+            var animationSucceeded = false;
+            try
+            {
                 if (playAnimation)
                 {
                     var anim = GetTransitionAnimation(true, partnerModal);
@@ -167,10 +174,22 @@ namespace UnityScreenNavigator
                     }
                 }
 
-                _rectTransform.FillParent(_parentTransform);
+                animationSucceeded = true;
             }
+            finally
+            {
+                // If the modal is already destroyed when the animation fails, there is no state left to apply,
+                // and accessing it would replace the exception of the animation.
+                if (animationSucceeded || this != null)
+                {
+                    // Keep the alpha at the end of the animation if it succeeds.
+                    if (!animationSucceeded)
+                        _canvasGroup.alpha = 1.0f;
 
-            SetTransitionProgress(1.0f);
+                    _rectTransform.FillParent(_parentTransform);
+                    CompleteTransitionProgress(animationSucceeded);
+                }
+            }
         }
 
         internal void AfterEnter(bool push, Modal partnerModal)
@@ -204,7 +223,14 @@ namespace UnityScreenNavigator
 
         internal async Awaitable Exit(bool push, bool playAnimation, Modal partnerModal)
         {
-            if (!push)
+            if (push)
+            {
+                SetTransitionProgress(1.0f);
+                return;
+            }
+
+            var animationSucceeded = false;
+            try
             {
                 if (playAnimation)
                 {
@@ -217,10 +243,18 @@ namespace UnityScreenNavigator
                     }
                 }
 
-                _canvasGroup.alpha = 0.0f;
+                animationSucceeded = true;
             }
-
-            SetTransitionProgress(1.0f);
+            finally
+            {
+                // If the modal is already destroyed when the animation fails, there is no state left to apply,
+                // and accessing it would replace the exception of the animation.
+                if (animationSucceeded || this != null)
+                {
+                    _canvasGroup.alpha = 0.0f;
+                    CompleteTransitionProgress(animationSucceeded);
+                }
+            }
         }
 
         internal void AfterExit(bool push, Modal partnerModal)
@@ -251,6 +285,19 @@ namespace UnityScreenNavigator
                 anim = UnityScreenNavigatorSettings.Instance.GetDefaultModalTransitionAnimation(enter);
 
             return anim;
+        }
+
+        private void CompleteTransitionProgress(bool animationSucceeded)
+        {
+            try
+            {
+                SetTransitionProgress(1.0f);
+            }
+            catch (Exception exception) when (!animationSucceeded)
+            {
+                // Log it here so that it does not replace the exception of the animation.
+                Debug.LogException(exception);
+            }
         }
 
         private void SetTransitionProgress(float progress)

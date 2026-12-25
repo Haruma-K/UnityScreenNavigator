@@ -425,6 +425,47 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Sheet
             }
 
             [Test]
+            public async Task 入退場アニメーションが失敗する_両方のシートに最終状態を適用して遷移を完了する(
+                [ValueSource(typeof(FailingTransitionAnimation), nameof(FailingTransitionAnimation.FailurePoints))]
+                TransitionAnimationFailurePoint failurePoint)
+            {
+                var container = CreateContainer();
+                await RegisterSheetsAsync(container, "home", "details");
+                await TransitionWaiter.WaitAsync(container.Show("home", playAnimation: false));
+                var home = container.Sheets["home"];
+                var details = container.Sheets["details"];
+                AddAnimation<FailingTransitionAnimation>(home, home.AnimationContainer.ExitAnimations, null)
+                    .FailurePoint = failurePoint;
+                AddAnimation<FailingTransitionAnimation>(details, details.AnimationContainer.EnterAnimations, null)
+                    .FailurePoint = failurePoint;
+
+                LogAssert.Expect(LogType.Exception, $"InvalidOperationException: {failurePoint} failed.");
+                LogAssert.Expect(LogType.Exception, $"InvalidOperationException: {failurePoint} failed.");
+                await TransitionWaiter.WaitAsync(container.Show("details", playAnimation: true));
+
+                Assert.That(details.gameObject.activeInHierarchy, Is.True);
+                Assert.That(details.GetComponent<CanvasGroup>().alpha, Is.EqualTo(1f));
+                var detailsRect = (RectTransform)details.transform;
+                Assert.That(detailsRect.anchorMin, Is.EqualTo(Vector2.zero));
+                Assert.That(detailsRect.anchorMax, Is.EqualTo(Vector2.one));
+                Assert.That(detailsRect.offsetMin, Is.EqualTo(Vector2.zero));
+                Assert.That(detailsRect.offsetMax, Is.EqualTo(Vector2.zero));
+                Assert.That(detailsRect.localScale, Is.EqualTo(Vector3.one));
+                Assert.That(details.TransitionAnimationProgress, Is.EqualTo(1f));
+                Assert.That(details.IsTransitioning, Is.False);
+                Assert.That(details.TransitionAnimationType, Is.Null);
+                Assert.That(home.gameObject.activeSelf, Is.False);
+                Assert.That(home.GetComponent<CanvasGroup>().alpha, Is.Zero);
+                Assert.That(home.TransitionAnimationProgress, Is.EqualTo(1f));
+                Assert.That(home.IsTransitioning, Is.False);
+                Assert.That(home.TransitionAnimationType, Is.Null);
+                Assert.That(container.IsInTransition, Is.False);
+
+                await TransitionWaiter.WaitAsync(container.Show("home", playAnimation: false));
+                Assert.That(container.ActiveSheetId, Is.EqualTo("home"));
+            }
+
+            [Test]
             public async Task WillExitが未完了_WillEnterを並行して始めて退場準備の完了後に表示を切り替える()
             {
                 var container = CreateContainer();

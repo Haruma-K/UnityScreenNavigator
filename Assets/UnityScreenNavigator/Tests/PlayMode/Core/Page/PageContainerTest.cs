@@ -273,6 +273,89 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Page
                 Assert.That(container.Pages["home"], Is.TypeOf<TestPage>());
                 Assert.That(container.Pages["home"].gameObject.activeInHierarchy, Is.True);
             }
+
+            [Test]
+            public async Task 入退場アニメーションが失敗する_両方のページに最終状態を適用して遷移を完了する(
+                [ValueSource(typeof(FailingTransitionAnimation), nameof(FailingTransitionAnimation.FailurePoints))]
+                TransitionAnimationFailurePoint failurePoint)
+            {
+                var container = CreateContainer();
+                await PushPagesAsync(container, "home");
+                var home = container.Pages["home"];
+                AddFailingAnimation(home, home.AnimationContainer.PushExitAnimations, failurePoint);
+                RegisterPage("details");
+
+                LogAssert.Expect(LogType.Exception, $"InvalidOperationException: {failurePoint} failed.");
+                LogAssert.Expect(LogType.Exception, $"InvalidOperationException: {failurePoint} failed.");
+                await TransitionWaiter.WaitAsync(container.Push("details", playAnimation: true,
+                    pageId: "details", loadAsync: false, onLoad: loaded => AddFailingAnimation(loaded.page,
+                        loaded.page.AnimationContainer.PushEnterAnimations, failurePoint)));
+
+                var details = container.Pages["details"];
+                Assert.That(details.gameObject.activeInHierarchy, Is.True);
+                Assert.That(details.GetComponent<CanvasGroup>().alpha, Is.EqualTo(1f));
+                var detailsRect = (RectTransform)details.transform;
+                Assert.That(detailsRect.anchorMin, Is.EqualTo(Vector2.zero));
+                Assert.That(detailsRect.anchorMax, Is.EqualTo(Vector2.one));
+                Assert.That(detailsRect.offsetMin, Is.EqualTo(Vector2.zero));
+                Assert.That(detailsRect.offsetMax, Is.EqualTo(Vector2.zero));
+                Assert.That(detailsRect.localScale, Is.EqualTo(Vector3.one));
+                Assert.That(details.TransitionAnimationProgress, Is.EqualTo(1f));
+                Assert.That(details.IsTransitioning, Is.False);
+                Assert.That(details.TransitionAnimationType, Is.Null);
+                Assert.That(home.gameObject.activeSelf, Is.False);
+                Assert.That(home.GetComponent<CanvasGroup>().alpha, Is.Zero);
+                Assert.That(home.TransitionAnimationProgress, Is.EqualTo(1f));
+                Assert.That(home.IsTransitioning, Is.False);
+                Assert.That(home.TransitionAnimationType, Is.Null);
+                Assert.That(container.IsInTransition, Is.False);
+
+                await TransitionWaiter.WaitAsync(container.Pop(playAnimation: false));
+                Assert.That(container.OrderedPagesIds, Is.EqualTo(new[] { "home" }));
+            }
+
+            [Test]
+            public async Task アニメーションの失敗後に進捗の通知先も例外を投げる_両方の例外をログに出して遷移を完了する()
+            {
+                var container = CreateContainer();
+                RegisterPage("home");
+
+                LogAssert.Expect(LogType.Exception, "InvalidOperationException: Progress listener failed.");
+                LogAssert.Expect(LogType.Exception, "InvalidOperationException: Setup failed.");
+                await TransitionWaiter.WaitAsync(container.Push("home", playAnimation: true,
+                    pageId: "home", loadAsync: false, onLoad: loaded =>
+                    {
+                        AddFailingAnimation(loaded.page, loaded.page.AnimationContainer.PushEnterAnimations,
+                            TransitionAnimationFailurePoint.Setup);
+                        loaded.page.TransitionAnimationProgressChanged += progress =>
+                        {
+                            if (progress == 1f)
+                                throw new InvalidOperationException("Progress listener failed.");
+                        };
+                    }));
+
+                Assert.That(container.Pages["home"].GetComponent<CanvasGroup>().alpha, Is.EqualTo(1f));
+                Assert.That(container.IsInTransition, Is.False);
+            }
+
+            [Test]
+            public async Task 入場アニメーションがコンテナの破棄後に失敗する_アニメーションの例外をログに出す()
+            {
+                var container = CreateContainer();
+                RegisterPage("home");
+
+                LogAssert.Expect(LogType.Exception, "InvalidOperationException: Animation failed after destroy.");
+                await TransitionWaiter.WaitAsync(container.Push("home", playAnimation: true,
+                    pageId: "home", loadAsync: false, onLoad: loaded =>
+                    {
+                        AddAnimation(loaded.page, loaded.page.AnimationContainer.PushEnterAnimations);
+                        loaded.page.GetComponent<RecordingTransitionAnimation>().SetupPerformed += () =>
+                        {
+                            Object.DestroyImmediate(container.gameObject);
+                            throw new InvalidOperationException("Animation failed after destroy.");
+                        };
+                    }));
+            }
         }
 
         public sealed class Pop : PageContainerTest
@@ -936,6 +1019,19 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Page
                 await TransitionWaiter.WaitAsync(container.Push(resourceKey, playAnimation: false,
                     pageId: resourceKey, loadAsync: false));
             }
+        }
+
+        private static void AddFailingAnimation(RuntimePage page,
+            List<PageTransitionAnimationContainer.TransitionAnimation> animations,
+            TransitionAnimationFailurePoint failurePoint)
+        {
+            var animation = page.gameObject.AddComponent<FailingTransitionAnimation>();
+            animation.FailurePoint = failurePoint;
+            animations.Add(new PageTransitionAnimationContainer.TransitionAnimation
+            {
+                AssetType = AnimationAssetType.MonoBehaviour,
+                AnimationBehaviour = animation
+            });
         }
 
         private static void AddAnimation(RuntimePage prefab, List<PageTransitionAnimationContainer.TransitionAnimation> animations)

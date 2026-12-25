@@ -5,12 +5,7 @@ namespace UnityScreenNavigator
 {
     internal static class AnimationExtensions
     {
-        internal static Awaitable PlayAsync(this IAnimation animation, IProgress<float> progress = null)
-        {
-            return PlayUntilFinishedAsync(animation, progress).LogExceptionsAndContinue();
-        }
-
-        private static async Awaitable PlayUntilFinishedAsync(IAnimation animation, IProgress<float> progress)
+        internal static async Awaitable PlayAsync(this IAnimation animation, IProgress<float> progress = null)
         {
             var player = new AnimationPlayer(animation);
             var dispatcher = UpdateDispatcher.Instance;

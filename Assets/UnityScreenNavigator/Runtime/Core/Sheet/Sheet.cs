@@ -133,19 +133,36 @@ namespace UnityScreenNavigator
         {
             _canvasGroup.alpha = 1.0f;
 
-            if (playAnimation)
+            var animationSucceeded = false;
+            try
             {
-                var anim = GetTransitionAnimation(true, partnerSheet);
-                if (anim.Duration > 0.0f)
+                if (playAnimation)
                 {
-                    anim.SetPartner(partnerSheet?.transform as RectTransform);
-                    anim.Setup(_rectTransform);
-                    await anim.PlayAsync(TransitionProgressReporter);
+                    var anim = GetTransitionAnimation(true, partnerSheet);
+                    if (anim.Duration > 0.0f)
+                    {
+                        anim.SetPartner(partnerSheet?.transform as RectTransform);
+                        anim.Setup(_rectTransform);
+                        await anim.PlayAsync(TransitionProgressReporter);
+                    }
+                }
+
+                animationSucceeded = true;
+            }
+            finally
+            {
+                // If the sheet is already destroyed when the animation fails, there is no state left to apply,
+                // and accessing it would replace the exception of the animation.
+                if (animationSucceeded || this != null)
+                {
+                    // Keep the alpha at the end of the animation if it succeeds.
+                    if (!animationSucceeded)
+                        _canvasGroup.alpha = 1.0f;
+
+                    _rectTransform.FillParent(_parentTransform);
+                    CompleteTransitionProgress(animationSucceeded);
                 }
             }
-
-            _rectTransform.FillParent(_parentTransform);
-            SetTransitionProgress(1.0f);
         }
 
         internal void AfterEnter(Sheet partnerSheet)
@@ -171,19 +188,32 @@ namespace UnityScreenNavigator
 
         internal async Awaitable Exit(bool playAnimation, Sheet partnerSheet)
         {
-            if (playAnimation)
+            var animationSucceeded = false;
+            try
             {
-                var anim = GetTransitionAnimation(false, partnerSheet);
-                if (anim.Duration > 0.0f)
+                if (playAnimation)
                 {
-                    anim.SetPartner(partnerSheet?.transform as RectTransform);
-                    anim.Setup(_rectTransform);
-                    await anim.PlayAsync(TransitionProgressReporter);
+                    var anim = GetTransitionAnimation(false, partnerSheet);
+                    if (anim.Duration > 0.0f)
+                    {
+                        anim.SetPartner(partnerSheet?.transform as RectTransform);
+                        anim.Setup(_rectTransform);
+                        await anim.PlayAsync(TransitionProgressReporter);
+                    }
+                }
+
+                animationSucceeded = true;
+            }
+            finally
+            {
+                // If the sheet is already destroyed when the animation fails, there is no state left to apply,
+                // and accessing it would replace the exception of the animation.
+                if (animationSucceeded || this != null)
+                {
+                    _canvasGroup.alpha = 0.0f;
+                    CompleteTransitionProgress(animationSucceeded);
                 }
             }
-
-            _canvasGroup.alpha = 0.0f;
-            SetTransitionProgress(1.0f);
         }
 
         internal void AfterExit(Sheet partnerSheet)
@@ -225,6 +255,19 @@ namespace UnityScreenNavigator
                 anim = UnityScreenNavigatorSettings.Instance.GetDefaultSheetTransitionAnimation(enter);
 
             return anim;
+        }
+
+        private void CompleteTransitionProgress(bool animationSucceeded)
+        {
+            try
+            {
+                SetTransitionProgress(1.0f);
+            }
+            catch (Exception exception) when (!animationSucceeded)
+            {
+                // Log it here so that it does not replace the exception of the animation.
+                Debug.LogException(exception);
+            }
         }
 
         private void SetTransitionProgress(float progress)
