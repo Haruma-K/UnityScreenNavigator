@@ -3,6 +3,7 @@ using System.Linq;
 using System.Threading.Tasks;
 using NUnit.Framework;
 using UnityEngine;
+using UnityEngine.TestTools;
 using UnityEngine.UI;
 using UnityScreenNavigator.Tests.PlayMode.Core.Shared;
 
@@ -255,6 +256,64 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Modal
                 Assert.That(exit.SetupCalled, Is.EqualTo(playAnimation));
                 Assert.That(exit.LastTime, Is.EqualTo(playAnimation ? exit.Duration : 0f));
                 await TransitionWaiter.WaitUntilAsync(() => backdrop == null, "the exited backdrop to be destroyed");
+            }
+
+            [Test]
+            public async Task 背景の入場アニメーションが失敗する_背景に最終状態を適用して遷移を完了する(
+                [ValueSource(typeof(FailingTransitionAnimation), nameof(FailingTransitionAnimation.FailurePoints))]
+                TransitionAnimationFailurePoint failurePoint)
+            {
+                var prefab = CreateBackdropPrefab();
+                var enterAnimation = prefab.gameObject.AddComponent<FailingTransitionAnimation>();
+                enterAnimation.FailurePoint = failurePoint;
+                prefab.AnimationContainer.EnterAnimation.AnimationBehaviour = enterAnimation;
+                var container = CreateContainerWithBackdrop(prefab);
+                RegisterModal("home");
+
+                LogAssert.Expect(LogType.Exception, $"InvalidOperationException: {failurePoint} failed.");
+                await TransitionWaiter.WaitAsync(container.Push("home", playAnimation: true,
+                    modalId: "home", loadAsync: false));
+
+                var backdrop = container.GetComponentInChildren<ModalBackdrop>();
+                Assert.That(backdrop.gameObject.activeInHierarchy, Is.True);
+                Assert.That(backdrop.GetComponent<CanvasGroup>().alpha, Is.EqualTo(1f));
+                var backdropRect = (RectTransform)backdrop.transform;
+                Assert.That(backdropRect.anchorMin, Is.EqualTo(Vector2.zero));
+                Assert.That(backdropRect.anchorMax, Is.EqualTo(Vector2.one));
+                Assert.That(backdropRect.offsetMin, Is.EqualTo(Vector2.zero));
+                Assert.That(backdropRect.offsetMax, Is.EqualTo(Vector2.zero));
+                Assert.That(backdropRect.localScale, Is.EqualTo(Vector3.one));
+                Assert.That(container.IsInTransition, Is.False);
+
+                await TransitionWaiter.WaitAsync(container.Pop(playAnimation: false));
+                Assert.That(container.OrderedModalIds, Is.Empty);
+            }
+
+            [Test]
+            public async Task 背景の退場アニメーションが失敗する_背景を非表示にして遷移を完了する(
+                [ValueSource(typeof(FailingTransitionAnimation), nameof(FailingTransitionAnimation.FailurePoints))]
+                TransitionAnimationFailurePoint failurePoint)
+            {
+                var container = CreateContainer();
+                await PushModalsAsync(container, "home");
+                var backdrop = container.GetComponentInChildren<ModalBackdrop>();
+                var exitAnimation = backdrop.gameObject.AddComponent<FailingTransitionAnimation>();
+                exitAnimation.FailurePoint = failurePoint;
+                backdrop.AnimationContainer.ExitAnimation.AssetType = AnimationAssetType.MonoBehaviour;
+                backdrop.AnimationContainer.ExitAnimation.AnimationBehaviour = exitAnimation;
+                // The exited backdrop is destroyed at the end of the frame, so record its state before that.
+                var exitedBackdropStates = new List<(float alpha, bool activeSelf)>();
+                container.Modals["home"].AddLifecycleEvent(onDidPopExit: () => exitedBackdropStates.Add(
+                    (backdrop.GetComponent<CanvasGroup>().alpha, backdrop.gameObject.activeSelf)));
+
+                LogAssert.Expect(LogType.Exception, $"InvalidOperationException: {failurePoint} failed.");
+                await TransitionWaiter.WaitAsync(container.Pop(playAnimation: true));
+
+                Assert.That(exitedBackdropStates, Is.EqualTo(new[] { (0f, false) }));
+                Assert.That(container.IsInTransition, Is.False);
+
+                await PushModalsAsync(container, "details");
+                Assert.That(container.OrderedModalIds, Is.EqualTo(new[] { "details" }));
             }
 
             private ModalContainer CreateContainerWithStrategy(ModalBackdropStrategy strategy)

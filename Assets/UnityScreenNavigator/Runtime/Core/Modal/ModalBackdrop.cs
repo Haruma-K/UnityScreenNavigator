@@ -61,17 +61,34 @@ namespace UnityScreenNavigator
             _rectTransform.FillParent(_parentTransform);
             _canvasGroup.alpha = 1;
 
-            if (playAnimation)
+            var animationSucceeded = false;
+            try
             {
-                var anim = GetTransitionAnimation(true);
-                if (anim.Duration > 0)
+                if (playAnimation)
                 {
-                    anim.Setup(_rectTransform);
-                    await anim.PlayAsync();
+                    var anim = GetTransitionAnimation(true);
+                    if (anim.Duration > 0)
+                    {
+                        anim.Setup(_rectTransform);
+                        await anim.PlayAsync();
+                    }
+                }
+
+                animationSucceeded = true;
+            }
+            finally
+            {
+                // If the backdrop is already destroyed when the animation fails, there is no state left to apply,
+                // and accessing it would replace the exception of the animation.
+                if (animationSucceeded || this != null)
+                {
+                    // Keep the alpha at the end of the animation if it succeeds.
+                    if (!animationSucceeded)
+                        _canvasGroup.alpha = 1;
+
+                    _rectTransform.FillParent(_parentTransform);
                 }
             }
-
-            _rectTransform.FillParent(_parentTransform);
         }
 
         internal async Awaitable Exit(bool playAnimation)
@@ -80,18 +97,31 @@ namespace UnityScreenNavigator
             _rectTransform.FillParent(_parentTransform);
             _canvasGroup.alpha = 1;
 
-            if (playAnimation)
+            var animationSucceeded = false;
+            try
             {
-                var anim = GetTransitionAnimation(false);
-                if (anim.Duration > 0)
+                if (playAnimation)
                 {
-                    anim.Setup(_rectTransform);
-                    await anim.PlayAsync();
+                    var anim = GetTransitionAnimation(false);
+                    if (anim.Duration > 0)
+                    {
+                        anim.Setup(_rectTransform);
+                        await anim.PlayAsync();
+                    }
+                }
+
+                animationSucceeded = true;
+            }
+            finally
+            {
+                // If the backdrop is already destroyed when the animation fails, there is no state left to apply,
+                // and accessing it would replace the exception of the animation.
+                if (animationSucceeded || this != null)
+                {
+                    _canvasGroup.alpha = 0;
+                    gameObject.SetActive(false);
                 }
             }
-
-            _canvasGroup.alpha = 0;
-            gameObject.SetActive(false);
         }
 
         private ITransitionAnimation GetTransitionAnimation(bool enter)

@@ -256,6 +256,37 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Modal
                 Assert.That(container.Modals["home"], Is.TypeOf<TestModal>());
                 Assert.That(container.Modals["home"].gameObject.activeInHierarchy, Is.True);
             }
+
+            [Test]
+            public async Task 入場アニメーションが失敗する_入場したモーダルに最終状態を適用して遷移を完了する(
+                [ValueSource(typeof(FailingTransitionAnimation), nameof(FailingTransitionAnimation.FailurePoints))]
+                TransitionAnimationFailurePoint failurePoint)
+            {
+                var container = CreateContainer();
+                RegisterModal("home");
+
+                LogAssert.Expect(LogType.Exception, $"InvalidOperationException: {failurePoint} failed.");
+                await TransitionWaiter.WaitAsync(container.Push("home", playAnimation: true,
+                    modalId: "home", loadAsync: false, onLoad: loaded => AddFailingAnimation(loaded.modal,
+                        loaded.modal.AnimationContainer.EnterAnimations, failurePoint)));
+
+                var home = container.Modals["home"];
+                Assert.That(home.gameObject.activeInHierarchy, Is.True);
+                Assert.That(home.GetComponent<CanvasGroup>().alpha, Is.EqualTo(1f));
+                var homeRect = (RectTransform)home.transform;
+                Assert.That(homeRect.anchorMin, Is.EqualTo(Vector2.zero));
+                Assert.That(homeRect.anchorMax, Is.EqualTo(Vector2.one));
+                Assert.That(homeRect.offsetMin, Is.EqualTo(Vector2.zero));
+                Assert.That(homeRect.offsetMax, Is.EqualTo(Vector2.zero));
+                Assert.That(homeRect.localScale, Is.EqualTo(Vector3.one));
+                Assert.That(home.TransitionAnimationProgress, Is.EqualTo(1f));
+                Assert.That(home.IsTransitioning, Is.False);
+                Assert.That(home.TransitionAnimationType, Is.Null);
+                Assert.That(container.IsInTransition, Is.False);
+
+                await PushModalsAsync(container, "details");
+                Assert.That(container.OrderedModalIds, Is.EqualTo(new[] { "home", "details" }));
+            }
         }
 
         public sealed class Pop : ModalContainerTest
@@ -419,6 +450,36 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Modal
                 Assert.That(container.OrderedModalIds, Is.EqualTo(new[] { "home" }));
                 Assert.That(container.Modals.Keys, Is.EquivalentTo(new[] { "home" }));
                 Assert.That(home.gameObject.activeInHierarchy, Is.True);
+            }
+
+            [Test]
+            public async Task 退場アニメーションが失敗する_退場したモーダルに最終状態を適用して遷移を完了する(
+                [ValueSource(typeof(FailingTransitionAnimation), nameof(FailingTransitionAnimation.FailurePoints))]
+                TransitionAnimationFailurePoint failurePoint)
+            {
+                var container = CreateContainer();
+                await PushModalsAsync(container, "home", "details");
+                var details = container.Modals["details"];
+                AddFailingAnimation(details, details.AnimationContainer.ExitAnimations, failurePoint);
+                // Hold the cleanup so that the exited modal can be observed before it is destroyed.
+                var cleanup = new TaskCompletionSource<bool>();
+                details.AddLifecycleEvent(onCleanup: async () => await cleanup.Task);
+
+                LogAssert.Expect(LogType.Exception, $"InvalidOperationException: {failurePoint} failed.");
+                await TransitionWaiter.WaitAsync(container.Pop(playAnimation: true));
+
+                Assert.That(details.gameObject.activeSelf, Is.False);
+                Assert.That(details.GetComponent<CanvasGroup>().alpha, Is.Zero);
+                Assert.That(details.TransitionAnimationProgress, Is.EqualTo(1f));
+                Assert.That(details.IsTransitioning, Is.False);
+                Assert.That(details.TransitionAnimationType, Is.Null);
+                Assert.That(container.OrderedModalIds, Is.EqualTo(new[] { "home" }));
+                Assert.That(container.IsInTransition, Is.False);
+
+                cleanup.SetResult(true);
+                await TransitionWaiter.WaitUntilAsync(() => details == null, "the exited modal to be destroyed");
+                await TransitionWaiter.WaitAsync(container.Pop(playAnimation: false));
+                Assert.That(container.OrderedModalIds, Is.Empty);
             }
         }
 
@@ -1000,6 +1061,19 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Modal
         {
             animation.SetupPerformed += () => animationLog.Add($"{name}.Setup");
             animation.Completed += () => animationLog.Add($"{name}.Completed");
+        }
+
+        private static void AddFailingAnimation(RuntimeModal modal,
+            List<ModalTransitionAnimationContainer.TransitionAnimation> animations,
+            TransitionAnimationFailurePoint failurePoint)
+        {
+            var animation = modal.gameObject.AddComponent<FailingTransitionAnimation>();
+            animation.FailurePoint = failurePoint;
+            animations.Add(new ModalTransitionAnimationContainer.TransitionAnimation
+            {
+                AssetType = AnimationAssetType.MonoBehaviour,
+                AnimationBehaviour = animation
+            });
         }
 
         private static RecordingTransitionAnimation AddAnimation(RuntimeModal modal,
