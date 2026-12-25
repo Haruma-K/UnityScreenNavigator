@@ -11,20 +11,16 @@ namespace UnityScreenNavigator
     public sealed class SheetContainer : MonoBehaviour, IScreenContainer
     {
 #if UNITY_6000_5_OR_NEWER
-        private static readonly Dictionary<EntityId, SheetContainer> InstanceCacheByTransform =
-            new Dictionary<EntityId, SheetContainer>();
+        private static readonly Dictionary<EntityId, SheetContainer> InstanceCacheByTransform = new();
 #else
-        private static readonly Dictionary<int, SheetContainer> InstanceCacheByTransform =
-            new Dictionary<int, SheetContainer>();
+        private static readonly Dictionary<int, SheetContainer> InstanceCacheByTransform = new();
 #endif
 
-        private static readonly Dictionary<string, SheetContainer> InstanceCacheByName =
-            new Dictionary<string, SheetContainer>();
+        private static readonly Dictionary<string, SheetContainer> InstanceCacheByName = new();
 
         [SerializeField] private string _name;
 
-        private readonly List<ISheetContainerCallbackReceiver> _callbackReceivers =
-            new List<ISheetContainerCallbackReceiver>();
+        private readonly List<ISheetContainerCallbackReceiver> _callbackReceivers = new();
 
         // All the sheets that the container has to destroy. In addition to the registered sheets,
         // this includes the sheets waiting for Cleanup after their registration fails.
@@ -35,15 +31,14 @@ namespace UnityScreenNavigator
 
         // SheetIds that share a resource key, sorted in the order they are registered. The last one is shown by the key.
         private readonly Dictionary<string, List<string>> _sheetNameToIds = new();
-        private readonly Dictionary<string, Sheet> _sheets = new Dictionary<string, Sheet>();
+        private readonly Dictionary<string, Sheet> _sheets = new();
 
         private IAssetLoader _assetLoader;
         private CanvasGroup _canvasGroup;
         private bool _isDestroyed;
-        public static List<SheetContainer> Instances { get; } = new List<SheetContainer>();
-
-        private ScreenContainerTransitionHandler _transitionHandler;
         private SheetLifecycleHandler _lifecycleHandler;
+        private ScreenContainerTransitionHandler _transitionHandler;
+        public static List<SheetContainer> Instances { get; } = new();
 
         // The container is not yet equal to null in OnDestroy, but the registration or the transition may resume synchronously there.
         private bool IsDestroyed => _isDestroyed || this == null;
@@ -90,8 +85,8 @@ namespace UnityScreenNavigator
         private void Awake()
         {
             _callbackReceivers.AddRange(GetComponents<ISheetContainerCallbackReceiver>());
-
             if (!string.IsNullOrWhiteSpace(_name)) InstanceCacheByName.Add(_name, this);
+
             _canvasGroup = gameObject.GetOrAddComponent<CanvasGroup>();
             _transitionHandler = new ScreenContainerTransitionHandler(this);
             _lifecycleHandler = new SheetLifecycleHandler(
@@ -163,17 +158,16 @@ namespace UnityScreenNavigator
         public static SheetContainer Of(RectTransform rectTransform, bool useCache = true)
         {
 #if UNITY_6000_5_OR_NEWER
-            var hashCode = rectTransform.GetEntityId();
+            var id = rectTransform.GetEntityId();
 #else
-            var hashCode = rectTransform.GetInstanceID();
+            var id = rectTransform.GetInstanceID();
 #endif
-
-            if (useCache && InstanceCacheByTransform.TryGetValue(hashCode, out var container)) return container;
+            if (useCache && InstanceCacheByTransform.TryGetValue(id, out var container)) return container;
 
             container = rectTransform.GetComponentInParent<SheetContainer>();
             if (container != null)
             {
-                InstanceCacheByTransform.Add(hashCode, container);
+                InstanceCacheByTransform.Add(id, container);
                 return container;
             }
 
@@ -373,7 +367,7 @@ namespace UnityScreenNavigator
         private void RemoveFromRegisteredSheets(SheetRegisterContext context)
         {
             // After UnregisterAll, another sheet may have been registered with the same ID.
-            if (!_sheets.TryGetValue(context.SheetId, out var registeredSheet) || registeredSheet != context.Sheet)
+            if (!IsRegistered(context.SheetId, context.Sheet))
                 return;
 
             _sheets.Remove(context.SheetId);
@@ -386,6 +380,11 @@ namespace UnityScreenNavigator
             // The sheet can be shown before its initialization finishes.
             if (ActiveSheetId == context.SheetId)
                 ActiveSheetId = null;
+        }
+
+        private bool IsRegistered(string sheetId, Sheet sheet)
+        {
+            return _sheets.TryGetValue(sheetId, out var registeredSheet) && registeredSheet == sheet;
         }
 
         /// <summary>
@@ -468,11 +467,6 @@ namespace UnityScreenNavigator
                 throw await CreateContainerDestroyedExceptionAsync(transitionExceptions);
 
             await ThrowFlattenedExceptions(transitionExceptions);
-        }
-
-        private bool IsRegistered(string sheetId, Sheet sheet)
-        {
-            return _sheets.TryGetValue(sheetId, out var registeredSheet) && registeredSheet == sheet;
         }
 
         private void ThrowIfCannotShow(string sheetId)
