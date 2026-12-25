@@ -45,8 +45,8 @@ Library for screen transitions, transition animations, transition history stacki
 - [Loading Screen Resources](#loading-screen-resources)
     - [Change the loading method of screen resources](#change-the-loading-method-of-screen-resources)
     - [Use Addressable Asset System for the loading](#use-addressable-asset-system-for-the-loading)
-    - [Load synchronously](#load-synchronously)
     - [Preloading](#preloading)
+- [Error Handling](#error-handling)
 - [Other Features](#other-features)
     - [Pop multiple screens at once](#pop-multiple-screens-at-once)
     - [Don't stack pages in history](#dont-stack-pages-in-history)
@@ -81,7 +81,7 @@ You can play the demo scene with the following steps.
 
 1. Clone this repository.
 2. Open and play the following scene.
-    * https://github.com/Haruma-K/UnityScreenNavigator/blob/master/Assets/Demo/Core/DemoEntryPoint.unity
+    * [DemoEntryPoint.unity](Assets/Demo/Core/DemoEntryPoint.unity)
 
 Please note that some of the images used in this demo are from the following free contents.  
 For more information, including copyright, please refer to the following website.
@@ -94,11 +94,13 @@ For more information, including copyright, please refer to the following website
 * Unity 6 (6000.0) or higher
 * uGUI (UIElements not supported)
 
+The library's public types are in the `UnityScreenNavigator` namespace.
+
 #### Install
 1. Open the Package Manager from Window > Package Manager
 2. "+" button > Add package from git URL
 3. Enter the following to install
-   * https://github.com/Haruma-K/UnityScreenNavigator.git?path=/Assets/UnityScreenNavigator
+   * https://github.com/Haruma-K/UnityScreenNavigator.git?path=/Assets/UnityScreenNavigator#v2
 
 <p align="center">
   <img width="80%" src="https://user-images.githubusercontent.com/47441314/118421190-97842b00-b6fb-11eb-9f94-4dc94e82367a.png" alt="Package Manager">
@@ -109,14 +111,12 @@ Or, open Packages/manifest.json and add the following to the dependencies block.
 ```json
 {
     "dependencies": {
-        "com.harumak.unityscreennavigator": "https://github.com/Haruma-K/UnityScreenNavigator.git?path=/Assets/UnityScreenNavigator"
+        "com.harumak.unityscreennavigator": "https://github.com/Haruma-K/UnityScreenNavigator.git?path=/Assets/UnityScreenNavigator#v2"
     }
 }
 ```
 
-If you want to set the target version, specify it like follow.
-
-* https://github.com/Haruma-K/UnityScreenNavigator.git?path=/Assets/UnityScreenNavigator#1.0.0
+To pin a version, replace `v2` in the URL with the full commit hash.
 
 ## Basic Screen Transition
 
@@ -143,17 +143,17 @@ History is not managed, and only one active screen is displayed.
 
 <p align="center">
   <img width="50%" src="https://user-images.githubusercontent.com/47441314/136700074-2a4fa134-dc5d-4b72-90d8-f6b12c91fc0f.gif" alt="Demo">
+</p>
 
 These screens can be nested.  
 And, the area of each screen can be freely specified (not necessarily the entire window).
 
-</p>
 <p align="center">
   <img width="50%" src="https://user-images.githubusercontent.com/47441314/137634860-ae202ce7-5d2d-48b1-a938-358381d16780.gif" alt="Demo">
 </p>
 
 #### Create page and transition
-To create the page transition, first attach the "Page Container" component to an GameObject under the Canvas.  
+To create the page transition, first attach the "Page Container" component to a GameObject under the Canvas.  
 The pages will be displayed to fit it, so adjust the size.
 
 Next, attach the `Page` component to the root GameObject of the page view.  
@@ -178,10 +178,10 @@ PageContainer pageContainer;
 await pageContainer.Pop(true);
 ```
 
-If you want to skip a certain page when call `Pop()`, you can [disable stacking to history](#Dont-stack-pages-in-history) by using the optional argument.
+If you want to skip a certain page when calling `Pop()`, you can [disable stacking to history](#dont-stack-pages-in-history) by using the optional argument.
 
 #### Create modal and transition
-To create the modal transition, first attach the "Modal Container" component to an GameObject under the Canvas.  
+To create the modal transition, first attach the "Modal Container" component to a GameObject under the Canvas.  
 In general, modals are designed to cover the entire window with their backdrop and block clicks.  
 Therefore, the size of the RectTransform of the GameObject should basically be set to match the window size.
 
@@ -195,7 +195,7 @@ So if you want to create the modal with margins, create a child GameObject with 
 
 Place this GameObject under the Resources folder with an arbitrary name.
 
-And call `ModalContainer.Push()` with the Resources path to display the page.  
+And call `ModalContainer.Push()` with the Resources path to display the modal.  
 The following is an example of pushing the modal placed in `Assets/Resources/ExampleModal.prefab`.
 
 ```cs
@@ -214,17 +214,17 @@ ModalContainer modalContainer;
 await modalContainer.Pop(true);
 ```
 
-Note that [you can change the modal backdrop](#Change-the-backdrop-of-modals) as you like.
+Note that [you can change the modal backdrop](#change-the-backdrop-of-modals) as you like.
 
 #### Create sheet and transition
-To create the sheet transition, first attach the "Sheet Container" component to an GameObject under the Canvas.  
+To create the sheet transition, first attach the "Sheet Container" component to a GameObject under the Canvas.  
 The sheets will be displayed to fit it, so adjust the size.
 
 Next, attach the `Sheet` component to the root GameObject of the sheet view.  
 Place this GameObject under the Resources folder with an arbitrary name.
 
 Call `SheetContainer.Register()` with the Resources path to create the sheet.  
-After it is created, you can change the active sheet by calling `SheetContainer.Show()`.  
+After it is created, you can change the active sheet by calling `SheetContainer.Show()` with the sheet ID or `SheetContainer.ShowByResourceKey()` with the resource key.  
 At this time, if there is already an active sheet, it will be deactivated.
 
 The following is an example of displaying the sheet placed in `Assets/Resources/ExampleSheet.prefab`.
@@ -236,11 +236,11 @@ SheetContainer sheetContainer;
 await sheetContainer.Register("ExampleSheet");
 
 // Show the sheet named "ExampleSheet"
-await sheetContainer.Show("ExampleSheet", false);
+await sheetContainer.ShowByResourceKey("ExampleSheet", false);
 ```
 
-Note that when multiple sheets with same resource keys are instantiated by the `Register()` method, the identity of the sheet instance cannot guaranteed by the resource key.  
-In such case, use the sheet ID instead of the resource key, as shown below.
+Note that when multiple sheets with the same resource key are instantiated by the `Register()` method, `ShowByResourceKey()` selects the last one added under that key.  
+To select a specific sheet, use the sheet ID instead of the resource key, as shown below. If you omit `sheetId`, `Register()` generates a GUID.
 
 ```cs
 SheetContainer sheetContainer;
@@ -270,18 +270,18 @@ await pageContainer.Push("ExamplePage", true);
 
 Note that the same `Awaitable` instance can be awaited only once.
 
-Also, `SheetContainer.Register()` returns `Awaitable<string>`, so `yield return` in a coroutine does not wait for the registration to finish. Always use await for it.
-
 #### Getting containers with static methods
 Each container (`PageContainer`/`ModalContainer`/`SheetContainer`) has static methods to get the instance.
 
-Using the `Container.Of()` as follows, you can get the container that is attached to the nearest parent from the given Transform or RectTransform.
+`Of()` finds the nearest container starting at the GameObject of the given `RectTransform` and searching its parents. The `Transform` overload also requires a `RectTransform`.
 
 ```cs
 var pageContainer = PageContainer.Of(transform);
 var modalContainer = ModalContainer.Of(transform);
 var sheetContainer = SheetContainer.Of(transform);
 ```
+
+If the GameObject changes parents, pass `useCache: false` to search again and update the cache.
 
 Also, you can set the `Name` property in the container's Inspector to get the container by its name.  
 In this case, use the `Container.Find()` method as follows.
@@ -311,7 +311,7 @@ public abstract void Setup();
 public abstract void SetTime(float time);
 ```
 
-Please refer to [SimpleTransitionAnimationObject](https://github.com/Haruma-K/UnityScreenNavigator/blob/master/Assets/UnityScreenNavigator/Runtime/Core/Shared/SimpleTransitionAnimationObject.cs) for the practical implementation.
+Please refer to [SimpleTransitionAnimationObject](Assets/UnityScreenNavigator/Runtime/Core/Shared/SimpleTransitionAnimationObject.cs) for the practical implementation.
 
 Then, instantiate this Scriptable Object, and assign it to `UnityScreenNavigatorSettings`.  
 You can create `UnityScreenNavigatorSettings` from `Assets > Create > Screen Navigator Settings`.
@@ -334,7 +334,7 @@ You can change the transition animation of this screen by setting the `Asset Typ
 
 Also, you can use the MonoBehaviour instead of the ScriptableObject.  
 In this case, first create a class that extends `TransitionAnimationBehaviour` .  
-Please refer to [SimpleTransitionAnimationBehaviour](https://github.com/Haruma-K/UnityScreenNavigator/blob/master/Assets/UnityScreenNavigator/Runtime/Core/Shared/SimpleTransitionAnimationBehaviour.cs) for the practical implementation.
+Please refer to [SimpleTransitionAnimationBehaviour](Assets/UnityScreenNavigator/Runtime/Core/Shared/SimpleTransitionAnimationBehaviour.cs) for the practical implementation.
 
 Then, attach this component and set the `Asset Type` to `Mono Behaviour` and assign the reference to `Animation Behaviour`.
 
@@ -347,14 +347,14 @@ If you enter the name of the partner screen in the property shown below, the tra
   <img width="60%" src="https://user-images.githubusercontent.com/47441314/137632918-9d777817-d2dc-43c9-bd7e-c6a1713a5f26.png">
 </p>
 
-In default, the prefab name is used as the screen name.  
-If you want to name it explicitly, uncheck `Use Prefab Name As Identifier` and enter a name in the `Identifier` property.
+By default, the prefab name is used as the screen name for pages and modals.  
+If you want to name it explicitly, uncheck `Use Prefab Name As Identifier` and enter a name in the `Identifier` property. For a sheet, set `Identifier` directly.
 
 <p align="center">
   <img width="60%" src="https://user-images.githubusercontent.com/47441314/137632986-f5727a42-4c27-48aa-930d-e7b0673b978f.png">
 </p>
 
-In addition, regular expressions can be used for the `Partner Page Identifier Regex`.  
+In addition, regular expressions can be used for the `Partner Page Identifier Regex`, `Partner Modal Identifier Regex`, and `Partner Sheet Identifier Regex` fields.  
 And if multiple animations are set, they will be evaluated in order from top.
 
 #### Screen transition animation and drawing order
@@ -367,7 +367,7 @@ If you want to control the drawing order, use the `Rendering Order` property.
   <img width="60%" src="https://user-images.githubusercontent.com/47441314/137633021-4e864c77-baa0-4d42-a8e7-b0183f7302f5.png">
 </p>
 
-During screen transitions, the screen is drawn in the order of decreasing this value.
+During screen transitions, screens with higher rendering order values are drawn in front.
 
 Note that modals do not have a `Rendering Order` property, since the newest one is always displayed in front.
 
@@ -414,7 +414,7 @@ To implement this, first create a class that derived from `TransitionAnimationOb
 Then, refer to the `PartnerRectTransform` property to get the partner screen.  
 If the partner screen does not exist, `PartnerRectTransform` will be null.
 
-Please refer to [CharacterImageModalTransitionAnimation](https://github.com/Haruma-K/UnityScreenNavigator/blob/master/Assets/Demo/Scripts/CharacterImageModalTransitionAnimation.cs) in demo for the practical implementation.
+Please refer to [UnitPortraitModalTransitionAnimation](Assets/Demo/Core/Scripts/View/UnitPortraitViewer/UnitPortraitModalTransitionAnimation.cs) in demo for the practical implementation.
 
 #### Create animation with Timeline
 You can use Timeline to create transition animation.  
@@ -450,6 +450,10 @@ In addition, I recommend [UnityUIPlayables](https://github.com/Haruma-K/UnityUIP
 </p>
 
 ## Lifecycle Events
+Events tied to a screen's lifecycle run during screen transitions.  
+You can hook into these events to run code when a screen is initialized or before or after a transition.
+
+`Initialize`, `Will...`, and `Cleanup` return `Awaitable`. The `Did...` methods return `void`.
 
 #### Lifecycle events of the page
 By overriding following methods in the class derived from the `Page` class,  
@@ -484,7 +488,7 @@ public class SomePage : Page
 }
 ```
 
-You can also register lifecycle events externally by `Page.AddLifecycleEvents()` as below.
+You can also register lifecycle events externally by `Page.AddLifecycleEvent()` as below.
 
 ```cs
 // IPageLifecycleEvent is the interface that has lifecycle events described above.
@@ -537,13 +541,13 @@ public class SomeModal : Modal
     public override async Awaitable Initialize() { await base.Initialize(); }
     // Called just before this modal is released.
     public override async Awaitable Cleanup() { await base.Cleanup(); }
-    // Called just before this model is displayed by the Push transition.
+    // Called just before this modal is displayed by the Push transition.
     public override async Awaitable WillPushEnter() { await base.WillPushEnter(); }
     // Called just after this modal is displayed by the Push transition.
     public override void DidPushEnter() { }
-    // Called just before this modal is hidden by the Push transition.
+    // Called just before another modal is pushed over this modal.
     public override async Awaitable WillPushExit() { await base.WillPushExit(); }
-    // Called just after this modal is hidden by the Push transition.
+    // Called just after another modal is pushed over this modal.
     public override void DidPushExit() { }
     // Called just before this modal is displayed by the Pop transition.
     public override async Awaitable WillPopEnter() { await base.WillPopEnter(); }
@@ -556,7 +560,7 @@ public class SomeModal : Modal
 }
 ```
 
-You can also register lifecycle events externally by `Modal.AddLifecycleEvents()` as below.
+You can also register lifecycle events externally by `Modal.AddLifecycleEvent()` as below.
 
 ```cs
 // IModalLifecycleEvent is the interface that has lifecycle events described above.
@@ -565,7 +569,7 @@ You can also register lifecycle events externally by `Modal.AddLifecycleEvents()
 //  Greater than 0: executed after Modal lifecycle event.
 IModalLifecycleEvent lifecycleEventImpl;
 Modal modal;
-Modal.AddLifecycleEvent(lifecycleEventImpl, -1);
+modal.AddLifecycleEvent(lifecycleEventImpl, -1);
 
 // It is also possible to register only some lifecycle events as follows.
 async Awaitable OnWillPushEnter()
@@ -620,7 +624,7 @@ public class SomeSheet : Sheet
 }
 ```
 
-You can also register lifecycle events externally by `Sheet.AddLifecycleEvents()` as below.
+You can also register lifecycle events externally by `Sheet.AddLifecycleEvent()` as below.
 
 ```cs
 // ISheetLifecycleEvent is the interface that has lifecycle events described above.
@@ -629,7 +633,7 @@ You can also register lifecycle events externally by `Sheet.AddLifecycleEvents()
 //  Greater than 0: executed after Sheet lifecycle event.
 ISheetLifecycleEvent lifecycleEventImpl;
 Sheet sheet;
-Sheet.AddLifecycleEvent(lifecycleEventImpl, -1);
+sheet.AddLifecycleEvent(lifecycleEventImpl, -1);
 
 // It is also possible to register only some lifecycle events as follows.
 async Awaitable OnWillEnter()
@@ -664,22 +668,23 @@ it will be registered to `SheetContainer` without calling `SheetContainer.AddCal
 #### Change the loading method of screen resources
 As mentioned above, by default, the resources of each screen are placed in the Resources folder as Prefab.
 
-If you want to change the loading method, first create the Scriptable Object derived from `AssetLoaderObject`.  
-`AssetLoaderObject` is an implementation of `IAssetLoader`, and has the following methods.
+If you want to change the loading method, first create a ScriptableObject derived from `AssetLoaderObject`.  
+`AssetLoaderObject` is an implementation of `IAssetLoader`. Implement the following method, which the container calls on the main thread.
 
 ```cs
-// Load the resource indicated by the key.
-public abstract AssetLoadHandle<T> Load<T>(string key) where T : Object;
-
 // Asynchronously load the resource indicated by the key.
-public abstract AssetLoadHandle<T>
-
-// Release the resource indicated by the handle.
-public abstract void Release(AssetLoadHandle handle);
+Awaitable<AssetHandle<T>> LoadAsync<T>(string key, CancellationToken cancellationToken = default)
+    where T : Object;
 ```
 
-Please refer to [ResourcesAssetLoader](https://github.com/Haruma-K/UnityScreenNavigator/blob/master/Assets/UnityScreenNavigator/Runtime/Foundation/AssetLoader/ResourcesAssetLoader.cs) for the practical implementation.  
-After create it, assign it's instance to `AssetLoader` property of `UnityScreenNavigatorSettings`.
+Here, `Object` is `UnityEngine.Object`. The declaration of `AssetHandle<T>` is `sealed class AssetHandle<T> : IDisposable where T : Object`. Its read-only `Asset` property holds the loaded asset, and `Dispose()` runs the release action at most once.
+
+The loader owns the resources until the load succeeds and releases them if it fails or is canceled. Each successful call returns a new handle that can be disposed independently. The caller disposes the handle when it no longer needs the asset. The `cancellationToken` only cancels a load in progress. Handles already returned are unaffected.
+
+v2 removes synchronous `Load<T>()`, the `loadAsync` argument, and `IAssetLoader.Release()`. The old `AssetLoadHandle<T>`, `IAssetLoadHandleSetter<T>`, `AssetLoadStatus`, and `PercentComplete` APIs were removed as well.
+
+Please refer to [ResourcesAssetLoader](Assets/UnityScreenNavigator/Runtime/Foundation/AssetLoader/ResourcesAssetLoader.cs) for the practical implementation.  
+After creating it, assign its instance to the `Asset Loader` field in `UnityScreenNavigatorSettings`.
 
 <p align="center">
   <img width="60%" src="https://user-images.githubusercontent.com/47441314/137721037-18c84aad-28d3-4dd8-9a4a-4450a80badd2.png">
@@ -687,41 +692,15 @@ After create it, assign it's instance to `AssetLoader` property of `UnityScreenN
 
 You can create `UnityScreenNavigatorSettings` from `Assets > Create > Screen Navigator Settings`.
 
-You can also set the `IAssetLoader`for each container by setting the `AssetLoader` property of each `Container`.
+You can also set the `IAssetLoader` for each container by setting the `AssetLoader` property of each `Container`.
 
 #### Use Addressable Asset System for the loading
 An implementation of `IAssetLoader` for the Addressable Asset System is provided by default.  
 If you want to load each screen with an address, follow the steps below to set it up.
 
-1. Select `Assets > Create > Resource Loader > Addressable Asset Loader`
-2. Assign the ScriptableObject created in step 1 to the `AssetLoader` property of `UnityScreenNavigatorSettings`.
-
-#### Load synchronously
-You can pass false as the `loadAsync` argument of each container's transition method to load the screen synchronously.  
-For example, `PageContainer.Push()` should be written as follows.
-
-```cs
-PageContainer container;
-
-// Load synchronously and wait for the end of the transition animation.
-await container.Push("FooPage", true, loadAsync: false);
-```
-
-In addition, you can initialize it in same frame as the transition method call by using `onLoad` callback together.
-
-```cs
-PageContainer container;
-
-// Load synchronously, receive the callback after loading, and wait for the end of the transition animation.
-await container.Push("FooPage", true, loadAsync: false, onLoad: x =>
-{
-    // Initialize page. (Called in the same frame as Push)
-    x.page.Setup();
-});
-```
-
-Note that if you use `AddressableAssetLoader` and load synchronously, Addressables 1.17.4 or higher is required.  
-In addition, there are performance cautions due to [Addressable's specifications](https://docs.unity3d.com/Packages/com.unity.addressables@1.17/manual/SynchronousAddressables.html).
+1. Install the Addressables package.
+2. Select `Assets > Create > Resource Loader > Addressable Asset Loader`.
+3. Assign the ScriptableObject created in step 2 to the `Asset Loader` field in `UnityScreenNavigatorSettings`.
 
 #### Preloading
 The pages and the modals are loaded only after a screen transition is requested.  
@@ -738,27 +717,69 @@ PageContainer container;
 await container.Preload(pageName);
 
 // Transition smoothly because FooPage has been preloaded.
-container.Push(pageName, true);
+await container.Push(pageName, true);
 
 // Release the preloaded FooPage.
 container.ReleasePreloaded(pageName);
 ```
 
-Please refer to [HomePage in demo](https://github.com/Haruma-K/UnityScreenNavigator/blob/master/Assets/Demo/Scripts/HomePage.cs) for the practical implementation.  
-When the `Home` page is initialized, the `Shop` page is also loaded and destroyed at the same time.
+`ReleasePreloaded()` releases the preload handle for that resource key.
+
+Check `IsPreloadRequested()` for a pending or completed preload, or `IsPreloaded()` for a completed one. Calling `ReleasePreloaded()` during loading causes `Preload()` to throw `OperationCanceledException` when awaited.
+
+If there is no preload for the key, for example after a failed preload or after the container is destroyed, `ReleasePreloaded()` throws `InvalidOperationException` immediately.
+
+Please refer to [TransitionService in demo](Assets/Demo/Core/Scripts/Composition/TransitionService.cs#L86) for the practical implementation.  
+The demo preloads the Shop prefab before Home appears and releases it in Home's `onWillPopExit` callback when Home is popped.
+
+## Error Handling
+
+Always `await` the `Awaitable` returned by a transition, `Register()`, or `Preload()`. These operations call `Debug.LogException()` before propagating an exception, even if the caller skips `await`. Cancellation caused by container destruction is excluded from this logging.
+
+Transition methods check their preconditions before taking the lock that prevents simultaneous transitions in the same container. Registration also validates its arguments before loading.
+
+| Exception | Examples |
+| --- | --- |
+| `InvalidOperationException` | A transition is already running in the same container, the sheet to show is already active, or there is no active sheet to hide. |
+| `ArgumentNullException` | The resource key passed to `Push()` or `Register()` is null, or the sheet ID or resource key passed to a show method is null. |
+| `ArgumentException` | The ID passed to `Push()` or `Register()` is already in use, including IDs reserved by a pending sheet registration. |
+| `KeyNotFoundException` | The sheet ID or resource key passed to a show method is unknown. |
+| `ArgumentOutOfRangeException` | `popCount` is outside the range from 1 to the number of screens, or the destination is the current screen. |
+
+If a destination ID is missing from the history, the destination ID overload of `Pop()` throws `Exception` directly, before it returns an `Awaitable` or logs anything.
+
+- **`Push()` and `Show()` (including `ShowByResourceKey()`)** roll back on failure before the transition is committed. This includes loading, `onLoad`, `Initialize`, and the `Before...` and `Will...` callbacks that apply to the operation. A failed `Push()` discards the new screen. A failed `Show()` leaves the sheet registered. Once committed, the transition reaches its final state even if an animation or a `Did...` or `After...` callback fails. In both cases, the container releases the lock before passing the exception to the caller.
+- **`Register()`** runs without taking the transition lock. On failure it rolls back the registration, schedules destruction and asset release, and propagates the exception. If `Initialize` has started, the container runs `Cleanup` in the background. If `onLoad` fails, the container skips `Cleanup`.
+- **`Pop()` and `Hide()`** reach their final state even if a step fails after the transition starts. They release the lock before passing the exception to the caller. A hidden sheet stays registered.
+
+If the container is destroyed during a transition, awaiting it throws `OperationCanceledException` without logging it. Any failures collected before cancellation are available through `InnerException`.
+
+Container destruction also cancels pending registrations and preloads. `UnregisterAll()` cancels pending registrations too.
+
+When `Push()` rolls back, it follows the same `Cleanup` rules as `Register()`. Write `Cleanup` so it can run even when initialization is incomplete.
+
+After `Pop()` or rollback, the container destroys the screen and releases its asset once `Cleanup` finishes. The transition or registration can finish while cleanup is still running. On container destruction or `UnregisterAll()`, the container proceeds with destruction and release without waiting for `Cleanup`. Turn off `Call Cleanup When Destroy` in the settings to skip calling it in those paths.
+
+When a screen is being destroyed, the container logs exceptions from `Cleanup` or asset release and continues destroying screens and releasing assets. The library suppresses cancellation from `Cleanup` during container destruction and from `Cleanup` started by `UnregisterAll()`.
+
+When a preload fails to load its asset, it releases its resources automatically, so you can retry with the same key. Destroying the container releases any remaining preloads.
+
+If asset release fails when you call `ReleasePreloaded()` on a completed preload, `ReleasePreloaded()` throws the exception directly to the caller and leaves logging to the caller.
+
+Exception collection preserves a single failure and groups multiple failures in an `AggregateException`. It drops direct `OperationCanceledException` instances when other failures are present, and propagates the first cancellation if all were cancellations. Transitions then flatten aggregate exceptions so their causes are available in `InnerExceptions`.
 
 ## Other Features
 
 #### Pop multiple screens at once
-In `PageContainer` and `Modal Container`, you can pop multiple screens at once.
+In `PageContainer` and `ModalContainer`, you can pop multiple screens at once.
 To do this, specify the number of screens to be popped in the second argument of `PageContainer.Pop()` or `ModalContainer.Pop()`.
 
 ```cs
 PageContainer pageContainer;
-pageContainer.Pop(true, 2);
+await pageContainer.Pop(true, 2);
 
 ModalContainer modalContainer;
-modalContainer.Pop(true, 2);
+await modalContainer.Pop(true, 2);
 ```
 
 You can also specify the destination `PageID` or `ModalID`.
@@ -767,13 +788,13 @@ You can also specify the destination `PageID` or `ModalID`.
 
 ```cs
 PageContainer pageContainer;
-pageContainer.Push("fooPage", true, onLoad: x =>
+await pageContainer.Push("fooPage", true, onLoad: x =>
 {
     var pageId = x.pageId;
 });
 
 ModalContainer modalContainer;
-modalContainer.Push("fooModal", true, onLoad: x =>
+await modalContainer.Push("fooModal", true, onLoad: x =>
 {
     var modalId = x.modalId;
 });
@@ -783,13 +804,13 @@ In addition, you can specify any ID by specifying the `pageId` or `modalId` argu
 
 ```cs
 PageContainer pageContainer;
-pageContainer.Push("fooPage", true, pageId: "MyPageID");
+await pageContainer.Push("fooPage", true, pageId: "MyPageID");
 
 ModalContainer modalContainer;
-modalContainer.Push("fooModal", true, modalId: "MyModalID");
+await modalContainer.Push("fooModal", true, modalId: "MyModalID");
 ```
 
-In addition, for the pages or modals that are skipped when popping multiple screens, the lifecycle events before and after transition will not be called, only the event before destroying will be called.
+Every popped page or modal receives `WillPopExit`, `DidPopExit`, and `Cleanup`, including screens between the active screen and the destination.
 In `PageContainer`, the transition animation of the skipping pages will not be played.
 In `ModalContainer`, the transition animation when the skipped modals are closed will be played simultaneously.
 
@@ -797,7 +818,7 @@ In `ModalContainer`, the transition animation when the skipped modals are closed
 There are some pages that you want to skip on transition back, such as loading screen.
 
 In such a case, you can prevent the page from being stacked in the history by setting the optional argument `stack` to `false` in the `PageContainer.Push()`.   
-The instance of this page will be disposed when transitioning to the next page, and thus skipped when backing.
+The instance of this page is removed from the history when transitioning to the next page and destroyed after `Cleanup` finishes, so it is skipped when going back.
 
 ```cs
 PageContainer container;
@@ -805,14 +826,14 @@ PageContainer container;
 // Transition to FooPage without stacking it in the history.
 await container.Push("FooPage", true, stack: false);
 
-// Transition to BarPage, and FooPage is disposed.
+// Transition to BarPage, and FooPage is disposed after Cleanup finishes.
 await container.Push("BarPage", true);
 
 // When Pop, it does not back to FooPage, but to the page before it.
 await container.Pop(true);
 ```
 
-Please refer to [TopPage in demo](https://github.com/Haruma-K/UnityScreenNavigator/blob/master/Assets/Demo/Scripts/TopPage.cs) for the practical implementation.  
+Please refer to [TransitionService in demo](Assets/Demo/Core/Scripts/Composition/TransitionService.cs#L74) for the practical implementation.  
 Transition to the loading page without stacking.
 
 #### Change the backdrop of modals
@@ -868,9 +889,9 @@ If you want to show the screen outside the container, uncheck the `Rect Mask 2D`
 </p>
 
 #### Get information about playing animation information
-You can get the information about the transition animation currently playing from the following properties of the `Page`, `Modal`, `Sheet` classes.
+You can get the information about the transition animation currently playing from the following members of the `Page`, `Modal`, and `Sheet` classes.
 
-| Property Name | Description |
+| Member | Description |
 |-|-|
 | IsTransitioning | Whether in transition or not. |
 | TransitionAnimationType | Type of the transition animation. If not in transition, return null. |
@@ -878,8 +899,8 @@ You can get the information about the transition animation currently playing fro
 | TransitionAnimationProgressChanged | Event when the progress of the transition animation changes. |
 
 #### Use loaded Prefab instances when loading screens
-The `PreloadedAssetLoaderObject` allows you to load preloaded prefab instances directly, instead of using Resources or Addressables when loading the screen.
-You can use it by entering the key and prefab in the Scriptable Object created from Assets > Create > Resource Loader > Preloaded Asset Loader as shown below.
+The `PreloadedAssetLoaderObject` allows you to instantiate screens from preloaded Prefabs without loading them through Resources or Addressables.
+Register the key and Prefab in the ScriptableObject created from `Assets > Create > Resource Loader > Preloaded Asset Loader` as shown below. Then assign the ScriptableObject to the `Asset Loader` field in `UnityScreenNavigatorSettings`.
 
 <p align="center">
   <img width="60%" src="https://user-images.githubusercontent.com/47441314/174422762-5942a833-3a89-43bb-ab5f-a59eecaff1f6.png">
@@ -900,8 +921,8 @@ You can change the behavior of the modal backdrop as follows by changing the Bac
 ## FAQ
 
 #### How to make each Screen with Scene instead of Prefab
-You can load the Screen placed in the Scene by implementing `AssetLoader`.
-Implement `IAssetLoader` to load the Scene file that contains the requested screen and return the GameObject of the screen.
+You can load the Screen placed in the Scene by implementing `IAssetLoader`.
+Implement `LoadAsync()` to load the Scene file that contains the requested screen and return its GameObject in an `AssetHandle<GameObject>`. The container instantiates a copy of the object in the handle.
 See [Change the loading method of screen resources](#change-the-loading-method-of-screen-resources) for details.
 
 #### How to separate view and logic
@@ -911,16 +932,14 @@ https://light11.hatenadiary.com/entry/2022/01/11/193925
 (Sorry but Japanese only)
 
 #### How to pass data to each screen
-First, as an example, data is passed to the screen when loading is completed in the demo scene, as shown below.
-
-https://github.com/Haruma-K/UnityScreenNavigator/blob/8a115b1b25ac1d9fcf4b1ab6d5f2c1cd1d915ee5/Assets/Demo/Scripts/CharacterModal.cs#L91
+First, as an example, data is passed to the screen when loading is completed in the demo scene. [TransitionService](Assets/Demo/Core/Scripts/Composition/TransitionService.cs#L134) uses the `onLoad` callback to set up a presenter with the loaded modal and the selected unit ID before `Initialize` runs.
 
 However, there are many other possible ways to pass data.
 For example, there may be a case where you want to use a DI Container to set data.
 Therefore, it is the policy of this library not to implement and enforce a specific way.
 
 #### How to reuse popped pages or modals
-Popped pages and modals are immediately destroyed and cannot be reused.
+Popped pages and modals are destroyed after `Cleanup` finishes and cannot be reused.
 
 The essence of the desire for reuse can be categorized into the following two types.
 
