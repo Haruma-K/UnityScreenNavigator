@@ -15,6 +15,10 @@ namespace UnityScreenNavigator
 
         public void Begin()
         {
+            // Cast because comparing the interface with null does not detect a destroyed object.
+            if (_container is UnityEngine.Object containerObject && containerObject == null)
+                throw new InvalidOperationException("Cannot transition because the container has been destroyed.");
+
             if (IsInTransition)
                 throw new InvalidOperationException("Transition already in progress.");
 
@@ -42,10 +46,13 @@ namespace UnityScreenNavigator
             IsInTransition = true;
         }
 
+        /// <summary>
+        ///     Release the transition lock. Does nothing if not in transition, so it is safe to call as cleanup.
+        /// </summary>
         public void End()
         {
             if (!IsInTransition)
-                throw new InvalidOperationException("Transition has not started.");
+                return;
 
             IsInTransition = false;
 

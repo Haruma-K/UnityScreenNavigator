@@ -78,24 +78,33 @@ namespace UnityScreenNavigator
 
         private void Awake()
         {
-            Instances.Add(this);
-
             _callbackReceivers.AddRange(GetComponents<ISheetContainerCallbackReceiver>());
 
             if (!string.IsNullOrWhiteSpace(_name)) InstanceCacheByName.Add(_name, this);
             _canvasGroup = gameObject.GetOrAddComponent<CanvasGroup>();
             _transitionHandler = new ScreenContainerTransitionHandler(this);
             _lifecycleHandler = new SheetLifecycleHandler((RectTransform)transform, _callbackReceivers);
+
+            // Add last so that a container whose Awake failed is not in Instances.
+            Instances.Add(this);
         }
 
         private void OnDestroy()
         {
-            UnregisterAll();
+            try
+            {
+                UnregisterAll();
 
-            InstanceCacheByName.Remove(_name);
-            RemoveFromInstanceCacheByTransform();
+                InstanceCacheByName.Remove(_name);
+                RemoveFromInstanceCacheByTransform();
+            }
+            finally
+            {
+                Instances.Remove(this);
 
-            Instances.Remove(this);
+                // Null if Awake failed before creating it.
+                _transitionHandler?.End();
+            }
         }
 
         private void RemoveFromInstanceCacheByTransform()
