@@ -1,5 +1,4 @@
 using System;
-using System.Collections;
 using System.Collections.Generic;
 using System.Linq;
 using System.Reflection;
@@ -29,10 +28,10 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Modal
             _scene = new ScreenContainerTestScene();
         }
 
-        [UnityTearDown]
-        public IEnumerator TearDown()
+        [TearDown]
+        public async Task TearDown()
         {
-            yield return _scene.Destroy();
+            await _scene.DestroyAsync();
         }
 
         public sealed class Push : ModalContainerTest
