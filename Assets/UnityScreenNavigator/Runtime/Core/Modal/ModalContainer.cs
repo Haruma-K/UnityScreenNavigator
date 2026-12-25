@@ -1,6 +1,7 @@
 ﻿using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Threading;
 using UnityEngine;
 using UnityEngine.UI;
 
@@ -24,6 +25,9 @@ namespace UnityScreenNavigator
         [SerializeField] private ModalBackdrop _overrideBackdropPrefab;
 
         private readonly List<IModalContainerCallbackReceiver> _callbackReceivers = new();
+
+        // Not destroyCancellationToken, because the load has to be canceled after the modals are released in OnDestroy.
+        private readonly CancellationTokenSource _destroyCancellation = new();
 
         // All the modals that the container has to destroy. In addition to the modals in the history,
         // this includes the modal being pushed and the modals waiting for Cleanup after leaving the history.
@@ -126,10 +130,12 @@ namespace UnityScreenNavigator
             }
             finally
             {
+                Instances.Remove(this);
+
                 // Release them after the modals because Cleanup of a modal may call ReleasePreloaded.
                 ReleaseAllPreloadedResources();
 
-                Instances.Remove(this);
+                _destroyCancellation.CancelAndLogException();
 
                 // Null if Awake failed before creating it.
                 _transitionHandler?.End();
@@ -233,14 +239,12 @@ namespace UnityScreenNavigator
         /// <param name="resourceKey"></param>
         /// <param name="playAnimation"></param>
         /// <param name="modalId"></param>
-        /// <param name="loadAsync"></param>
         /// <param name="onLoad"></param>
         /// <returns></returns>
         public Awaitable Push(
             string resourceKey,
             bool playAnimation,
             string modalId = null,
-            bool loadAsync = true,
             Action<(string modalId, Modal modal)> onLoad = null
         )
         {
@@ -248,7 +252,6 @@ namespace UnityScreenNavigator
                 resourceKey,
                 playAnimation,
                 onLoad,
-                loadAsync,
                 modalId));
         }
 
@@ -259,7 +262,6 @@ namespace UnityScreenNavigator
         /// <param name="resourceKey"></param>
         /// <param name="playAnimation"></param>
         /// <param name="modalId"></param>
-        /// <param name="loadAsync"></param>
         /// <param name="onLoad"></param>
         /// <returns></returns>
         public Awaitable Push(
@@ -267,7 +269,6 @@ namespace UnityScreenNavigator
             string resourceKey,
             bool playAnimation,
             string modalId = null,
-            bool loadAsync = true,
             Action<(string modalId, Modal modal)> onLoad = null
         )
         {
@@ -275,7 +276,6 @@ namespace UnityScreenNavigator
                 resourceKey,
                 playAnimation,
                 onLoad,
-                loadAsync,
                 modalId));
         }
 
@@ -285,7 +285,6 @@ namespace UnityScreenNavigator
         /// <param name="resourceKey"></param>
         /// <param name="playAnimation"></param>
         /// <param name="modalId"></param>
-        /// <param name="loadAsync"></param>
         /// <param name="onLoad"></param>
         /// <typeparam name="TModal"></typeparam>
         /// <returns></returns>
@@ -293,7 +292,6 @@ namespace UnityScreenNavigator
             string resourceKey,
             bool playAnimation,
             string modalId = null,
-            bool loadAsync = true,
             Action<(string modalId, TModal modal)> onLoad = null
         )
             where TModal : Modal
@@ -302,7 +300,6 @@ namespace UnityScreenNavigator
                 resourceKey,
                 playAnimation,
                 x => onLoad?.Invoke((x.modalId, (TModal)x.modal)),
-                loadAsync,
                 modalId));
         }
 
@@ -346,7 +343,6 @@ namespace UnityScreenNavigator
             string resourceKey,
             bool playAnimation,
             Action<(string modalId, Modal modal)> onLoad = null,
-            bool loadAsync = true,
             string modalId = null
         )
         {
@@ -368,7 +364,7 @@ namespace UnityScreenNavigator
                 // If the user explicitly specifies modalId, use it, otherwise generate it
                 modalId ??= Guid.NewGuid().ToString();
 
-                var enterModal = await LoadModalAsync(modalType, resourceKey, loadAsync);
+                var enterModal = await LoadModalAsync(modalType, resourceKey);
                 var context = ModalPushContext.Create(modalId, enterModal, _orderedModalIds, _modals);
                 await PreparePushAsync(context, onLoad);
 
@@ -601,20 +597,7 @@ namespace UnityScreenNavigator
 
             if (modal != null)
                 Destroy(modal.gameObject);
-            ReleaseAsset(loadedModal.AssetLoader, loadedModal.AssetLoadHandle);
-        }
-
-        private static void ReleaseAsset(IAssetLoader assetLoader, AssetLoadHandle<GameObject> assetLoadHandle)
-        {
-            try
-            {
-                assetLoader.Release(assetLoadHandle);
-            }
-            catch (Exception exception)
-            {
-                // Log it here so that it neither replaces the exception of the transition nor stops releasing the other modals.
-                Debug.LogException(exception);
-            }
+            loadedModal.AssetHandle.DisposeAndLogException();
         }
 
         private void ThrowIfContainerDestroyed()
@@ -634,7 +617,6 @@ namespace UnityScreenNavigator
         ///     If it fails, the resource is released automatically, so the same key can be preloaded again.
         /// </summary>
         /// <param name="resourceKey"></param>
-        /// <param name="loadAsync"></param>
         /// <returns></returns>
         /// <exception cref="ArgumentNullException"></exception>
         /// <exception cref="InvalidOperationException">The resource has already been preloaded.</exception>
@@ -642,12 +624,12 @@ namespace UnityScreenNavigator
         ///     The resource was released by <see cref="ReleasePreloaded" /> before the load finished,
         ///     or the container has been destroyed.
         /// </exception>
-        public Awaitable Preload(string resourceKey, bool loadAsync = true)
+        public Awaitable Preload(string resourceKey)
         {
-            return LogPreloadExceptionsAndRethrow(PreloadAsync(resourceKey, loadAsync));
+            return LogPreloadExceptionsAndRethrow(PreloadAsync(resourceKey));
         }
 
-        private async Awaitable PreloadAsync(string resourceKey, bool loadAsync = true)
+        private async Awaitable PreloadAsync(string resourceKey)
         {
             if (IsDestroyed)
                 throw CreatePreloadCanceledException();
@@ -656,36 +638,24 @@ namespace UnityScreenNavigator
                 throw new InvalidOperationException(
                     $"The resource with key \"${resourceKey}\" has already been preloaded.");
 
-            // AssetLoader may be replaced before the release, so keep the one that loads the asset.
-            var assetLoader = AssetLoader;
-            var assetLoadHandle = loadAsync
-                ? assetLoader.LoadAsync<GameObject>(resourceKey)
-                : assetLoader.Load<GameObject>(resourceKey);
-            var preloadedResource = new PreloadedResource(assetLoader, assetLoadHandle);
+            // Add it before the load because the asset loader may finish immediately or access the container.
+            var preloadedResource = new PreloadedResource();
             _preloadedResources.Add(resourceKey, preloadedResource);
 
             try
             {
-                // Stop waiting once the handle is released, because the asset loader may never complete it after that.
-                while (!assetLoadHandle.IsDone)
-                {
-                    await Awaitable.NextFrameAsync();
-
-                    if (IsDestroyed || !IsRegisteredAsPreloaded(resourceKey, preloadedResource))
-                        throw CreatePreloadCanceledException();
-                }
-
-                await assetLoadHandle.WaitForCompletionAsync();
+                preloadedResource.AssetHandle = await AssetLoader.LoadUntilCanceledAsync<GameObject>(resourceKey,
+                    preloadedResource.LoadCancellation.Token);
+            }
+            catch when (preloadedResource.LoadCancellation.IsCancellationRequested)
+            {
+                // It has already been removed, and another preload may be using the same key.
+                throw CreatePreloadCanceledException();
             }
             catch
             {
-                // If it has already been released, another preload may be using the same key.
-                if (IsRegisteredAsPreloaded(resourceKey, preloadedResource))
-                {
-                    _preloadedResources.Remove(resourceKey);
-                    ReleaseAsset(assetLoader, assetLoadHandle);
-                }
-
+                _preloadedResources.Remove(resourceKey);
+                preloadedResource.LoadCancellation.Dispose();
                 throw;
             }
         }
@@ -699,7 +669,7 @@ namespace UnityScreenNavigator
         {
             if (!_preloadedResources.TryGetValue(resourceKey, out var preloadedResource)) return false;
 
-            return preloadedResource.AssetLoadHandle.Status == AssetLoadStatus.Success;
+            return preloadedResource.AssetHandle != null;
         }
 
         public void ReleasePreloaded(string resourceKey)
@@ -707,7 +677,7 @@ namespace UnityScreenNavigator
             if (!_preloadedResources.Remove(resourceKey, out var preloadedResource))
                 throw new InvalidOperationException($"The resource with key \"${resourceKey}\" is not preloaded.");
 
-            preloadedResource.AssetLoader.Release(preloadedResource.AssetLoadHandle);
+            preloadedResource.Dispose();
         }
 
         private void ReleaseAllPreloadedResources()
@@ -716,16 +686,7 @@ namespace UnityScreenNavigator
             _preloadedResources.Clear();
 
             foreach (var preloadedResource in preloadedResources)
-                ReleaseAsset(preloadedResource.AssetLoader, preloadedResource.AssetLoadHandle);
-        }
-
-        /// <summary>
-        ///     Returns false if the resource has been released, even if another preload is using the same key.
-        /// </summary>
-        private bool IsRegisteredAsPreloaded(string resourceKey, PreloadedResource preloadedResource)
-        {
-            return _preloadedResources.TryGetValue(resourceKey, out var registeredResource)
-                   && ReferenceEquals(registeredResource, preloadedResource);
+                preloadedResource.DisposeAndLogException();
         }
 
         /// <summary>
@@ -762,21 +723,20 @@ namespace UnityScreenNavigator
         ///     Loads the modal and adds it to <see cref="_loadedModals" />.
         ///     If it fails, nothing remains in the scene and the asset is released.
         /// </summary>
-        private async Awaitable<Modal> LoadModalAsync(Type modalType, string resourceKey, bool loadAsync)
+        private async Awaitable<Modal> LoadModalAsync(Type modalType, string resourceKey)
         {
-            // AssetLoader may be replaced before the release, so keep the one that loads the asset.
-            var assetLoader = AssetLoader;
-            var assetLoadHandle = loadAsync
-                ? assetLoader.LoadAsync<GameObject>(resourceKey)
-                : assetLoader.Load<GameObject>(resourceKey);
+            ThrowIfContainerDestroyed();
+
+            var assetHandle = await AssetLoader.LoadUntilCanceledAsync<GameObject>(resourceKey,
+                _destroyCancellation.Token);
 
             GameObject instance = null;
             try
             {
-                await assetLoadHandle.WaitForCompletionAsync();
+                // The load may finish in OnDestroy before it is canceled.
                 ThrowIfContainerDestroyed();
 
-                instance = Instantiate(assetLoadHandle.Result);
+                instance = Instantiate(assetHandle.Asset);
                 if (!instance.TryGetComponent(modalType, out var c))
                     c = instance.AddComponent(modalType);
 
@@ -785,30 +745,28 @@ namespace UnityScreenNavigator
                     throw new InvalidCastException(
                         $"The component of type '{modalType}' could not be obtained as a modal from the resource '{resourceKey}'.");
 
-                _loadedModals.Add(modal, new LoadedModal(modal, assetLoader, assetLoadHandle));
+                _loadedModals.Add(modal, new LoadedModal(modal, assetHandle));
                 return modal;
             }
             catch
             {
                 if (instance != null)
                     Destroy(instance);
-                ReleaseAsset(assetLoader, assetLoadHandle);
+                assetHandle.DisposeAndLogException();
                 throw;
             }
         }
 
         private sealed class LoadedModal
         {
-            public LoadedModal(Modal modal, IAssetLoader assetLoader, AssetLoadHandle<GameObject> assetLoadHandle)
+            public LoadedModal(Modal modal, AssetHandle<GameObject> assetHandle)
             {
                 Modal = modal;
-                AssetLoader = assetLoader;
-                AssetLoadHandle = assetLoadHandle;
+                AssetHandle = assetHandle;
             }
 
             public Modal Modal { get; }
-            public IAssetLoader AssetLoader { get; }
-            public AssetLoadHandle<GameObject> AssetLoadHandle { get; }
+            public AssetHandle<GameObject> AssetHandle { get; }
 
             /// <summary>
             ///     True from the start of the initialization until the start of Cleanup.
@@ -816,16 +774,26 @@ namespace UnityScreenNavigator
             public bool NeedsCleanup { get; set; }
         }
 
-        private sealed class PreloadedResource
+        private sealed class PreloadedResource : IDisposable
         {
-            public PreloadedResource(IAssetLoader assetLoader, AssetLoadHandle<GameObject> assetLoadHandle)
-            {
-                AssetLoader = assetLoader;
-                AssetLoadHandle = assetLoadHandle;
-            }
+            public CancellationTokenSource LoadCancellation { get; } = new();
 
-            public IAssetLoader AssetLoader { get; }
-            public AssetLoadHandle<GameObject> AssetLoadHandle { get; }
+            /// <summary>
+            ///     Null until the load finishes.
+            /// </summary>
+            public AssetHandle<GameObject> AssetHandle { get; set; }
+
+            /// <summary>
+            ///     Resumes the preload synchronously if it is still being loaded, so remove this from the container first.
+            /// </summary>
+            public void Dispose()
+            {
+                if (AssetHandle == null)
+                    LoadCancellation.Cancel();
+
+                LoadCancellation.Dispose();
+                AssetHandle?.Dispose();
+            }
         }
     }
 }

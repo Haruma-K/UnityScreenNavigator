@@ -1,6 +1,7 @@
 ﻿using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Threading;
 using UnityEngine;
 using UnityEngine.UI;
 
@@ -20,6 +21,9 @@ namespace UnityScreenNavigator
         [SerializeField] private string _name;
 
         private readonly List<IPageContainerCallbackReceiver> _callbackReceivers = new();
+
+        // Not destroyCancellationToken, because the load has to be canceled after the pages are released in OnDestroy.
+        private readonly CancellationTokenSource _destroyCancellation = new();
 
         // All the pages that the container has to destroy. In addition to the pages in the history,
         // this includes the page being pushed and the pages waiting for Cleanup after leaving the history.
@@ -43,7 +47,7 @@ namespace UnityScreenNavigator
         private ScreenContainerTransitionHandler _transitionHandler;
         public static List<PageContainer> Instances { get; } = new();
 
-        // The container is not yet equal to null in OnDestroy, but Cleanup may request the preload there.
+        // The container is not yet equal to null in OnDestroy, but the transition or the preload may resume synchronously there.
         private bool IsDestroyed => _isDestroyed || this == null;
 
         /// <summary>
@@ -109,10 +113,12 @@ namespace UnityScreenNavigator
             }
             finally
             {
+                Instances.Remove(this);
+
                 // Release them after the pages because Cleanup of a page may call ReleasePreloaded.
                 ReleaseAllPreloadedResources();
 
-                Instances.Remove(this);
+                _destroyCancellation.CancelAndLogException();
 
                 // Null if Awake failed before creating it.
                 _transitionHandler?.End();
@@ -217,7 +223,6 @@ namespace UnityScreenNavigator
         /// <param name="playAnimation"></param>
         /// <param name="stack"></param>
         /// <param name="pageId"></param>
-        /// <param name="loadAsync"></param>
         /// <param name="onLoad"></param>
         /// <returns></returns>
         public Awaitable Push(
@@ -225,7 +230,6 @@ namespace UnityScreenNavigator
             bool playAnimation,
             bool stack = true,
             string pageId = null,
-            bool loadAsync = true,
             Action<(string pageId, Page page)> onLoad = null
         )
         {
@@ -234,7 +238,6 @@ namespace UnityScreenNavigator
                 playAnimation,
                 stack,
                 onLoad,
-                loadAsync,
                 pageId));
         }
 
@@ -246,7 +249,6 @@ namespace UnityScreenNavigator
         /// <param name="playAnimation"></param>
         /// <param name="stack"></param>
         /// <param name="pageId"></param>
-        /// <param name="loadAsync"></param>
         /// <param name="onLoad"></param>
         /// <returns></returns>
         public Awaitable Push(
@@ -255,7 +257,6 @@ namespace UnityScreenNavigator
             bool playAnimation,
             bool stack = true,
             string pageId = null,
-            bool loadAsync = true,
             Action<(string pageId, Page page)> onLoad = null
         )
         {
@@ -264,7 +265,6 @@ namespace UnityScreenNavigator
                 playAnimation,
                 stack,
                 onLoad,
-                loadAsync,
                 pageId));
         }
 
@@ -275,7 +275,6 @@ namespace UnityScreenNavigator
         /// <param name="playAnimation"></param>
         /// <param name="stack"></param>
         /// <param name="pageId"></param>
-        /// <param name="loadAsync"></param>
         /// <param name="onLoad"></param>
         /// <typeparam name="TPage"></typeparam>
         /// <returns></returns>
@@ -284,7 +283,6 @@ namespace UnityScreenNavigator
             bool playAnimation,
             bool stack = true,
             string pageId = null,
-            bool loadAsync = true,
             Action<(string pageId, TPage page)> onLoad = null
         )
             where TPage : Page
@@ -294,7 +292,6 @@ namespace UnityScreenNavigator
                 playAnimation,
                 stack,
                 x => onLoad?.Invoke((x.pageId, (TPage)x.page)),
-                loadAsync,
                 pageId));
         }
 
@@ -339,7 +336,6 @@ namespace UnityScreenNavigator
             bool playAnimation,
             bool stack = true,
             Action<(string pageId, Page page)> onLoad = null,
-            bool loadAsync = true,
             string pageId = null
         )
         {
@@ -361,7 +357,7 @@ namespace UnityScreenNavigator
             {
                 pageId ??= Guid.NewGuid().ToString();
 
-                var enterPage = await LoadPageAsync(pageType, resourceKey, loadAsync);
+                var enterPage = await LoadPageAsync(pageType, resourceKey);
                 var context = PagePushContext.Create(pageId, enterPage, _orderedPageIds, _pages, stack,
                     _isActivePageStacked);
                 await PreparePushAsync(context, onLoad);
@@ -369,10 +365,10 @@ namespace UnityScreenNavigator
                 // The transition is committed here. Even if the subsequent steps fail, it proceeds to the final state.
                 transitionExceptions.AddRange(
                     await _lifecycleHandler.PushAndCollectExceptions(context, playAnimation));
-                if (this != null)
+                if (!IsDestroyed)
                     transitionExceptions.AddRange(_lifecycleHandler.AfterPushAndCollectExceptions(context));
 
-                if (this != null)
+                if (!IsDestroyed)
                 {
                     if (context.ShouldRemoveExitPage)
                     {
@@ -394,7 +390,7 @@ namespace UnityScreenNavigator
                 _transitionHandler.End();
             }
 
-            if (this == null)
+            if (IsDestroyed)
                 throw await CreateContainerDestroyedExceptionAsync(transitionExceptions);
 
             // Resource cleanup isn't tied to the transition itself, so it should be handled asynchronously in the background.
@@ -459,13 +455,13 @@ namespace UnityScreenNavigator
 
                 // Pop is never rolled back. Even if any of the steps fail, it proceeds to the final state.
                 transitionExceptions.AddRange(await _lifecycleHandler.BeforePopAndCollectExceptions(context));
-                if (this != null)
+                if (!IsDestroyed)
                     transitionExceptions.AddRange(
                         await _lifecycleHandler.PopAndCollectExceptions(context, playAnimation));
-                if (this != null)
+                if (!IsDestroyed)
                     transitionExceptions.AddRange(_lifecycleHandler.AfterPopAndCollectExceptions(context));
 
-                if (this != null)
+                if (!IsDestroyed)
                 {
                     foreach (var exitPageId in context.ExitPageIds)
                         RemoveFromHistory(exitPageId);
@@ -479,7 +475,7 @@ namespace UnityScreenNavigator
                 _transitionHandler.End();
             }
 
-            if (this == null)
+            if (IsDestroyed)
                 throw await CreateContainerDestroyedExceptionAsync(transitionExceptions);
 
             // Resource cleanup isn't tied to the transition itself, so it should be handled asynchronously in the background.
@@ -499,7 +495,7 @@ namespace UnityScreenNavigator
             {
                 await transition;
             }
-            catch (OperationCanceledException) when (this == null)
+            catch (OperationCanceledException) when (IsDestroyed)
             {
                 throw;
             }
@@ -596,25 +592,12 @@ namespace UnityScreenNavigator
 
             if (page != null)
                 Destroy(page.gameObject);
-            ReleaseAsset(loadedPage.AssetLoader, loadedPage.AssetLoadHandle);
-        }
-
-        private static void ReleaseAsset(IAssetLoader assetLoader, AssetLoadHandle<GameObject> assetLoadHandle)
-        {
-            try
-            {
-                assetLoader.Release(assetLoadHandle);
-            }
-            catch (Exception exception)
-            {
-                // Log it here so that it neither replaces the exception of the transition nor stops releasing the other pages.
-                Debug.LogException(exception);
-            }
+            loadedPage.AssetHandle.DisposeAndLogException();
         }
 
         private void ThrowIfContainerDestroyed()
         {
-            if (this == null)
+            if (IsDestroyed)
                 throw CreateContainerDestroyedException();
         }
 
@@ -629,7 +612,6 @@ namespace UnityScreenNavigator
         ///     If it fails, the resource is released automatically, so the same key can be preloaded again.
         /// </summary>
         /// <param name="resourceKey"></param>
-        /// <param name="loadAsync"></param>
         /// <returns></returns>
         /// <exception cref="ArgumentNullException"></exception>
         /// <exception cref="InvalidOperationException">The resource has already been preloaded.</exception>
@@ -637,12 +619,12 @@ namespace UnityScreenNavigator
         ///     The resource was released by <see cref="ReleasePreloaded" /> before the load finished,
         ///     or the container has been destroyed.
         /// </exception>
-        public Awaitable Preload(string resourceKey, bool loadAsync = true)
+        public Awaitable Preload(string resourceKey)
         {
-            return LogPreloadExceptionsAndRethrow(PreloadAsync(resourceKey, loadAsync));
+            return LogPreloadExceptionsAndRethrow(PreloadAsync(resourceKey));
         }
 
-        private async Awaitable PreloadAsync(string resourceKey, bool loadAsync = true)
+        private async Awaitable PreloadAsync(string resourceKey)
         {
             if (IsDestroyed)
                 throw CreatePreloadCanceledException();
@@ -651,36 +633,24 @@ namespace UnityScreenNavigator
                 throw new InvalidOperationException(
                     $"The resource with key \"${resourceKey}\" has already been preloaded.");
 
-            // AssetLoader may be replaced before the release, so keep the one that loads the asset.
-            var assetLoader = AssetLoader;
-            var assetLoadHandle = loadAsync
-                ? assetLoader.LoadAsync<GameObject>(resourceKey)
-                : assetLoader.Load<GameObject>(resourceKey);
-            var preloadedResource = new PreloadedResource(assetLoader, assetLoadHandle);
+            // Add it before the load because the asset loader may finish immediately or access the container.
+            var preloadedResource = new PreloadedResource();
             _preloadedResources.Add(resourceKey, preloadedResource);
 
             try
             {
-                // Stop waiting once the handle is released, because the asset loader may never complete it after that.
-                while (!assetLoadHandle.IsDone)
-                {
-                    await Awaitable.NextFrameAsync();
-
-                    if (IsDestroyed || !IsRegisteredAsPreloaded(resourceKey, preloadedResource))
-                        throw CreatePreloadCanceledException();
-                }
-
-                await assetLoadHandle.WaitForCompletionAsync();
+                preloadedResource.AssetHandle = await AssetLoader.LoadUntilCanceledAsync<GameObject>(resourceKey,
+                    preloadedResource.LoadCancellation.Token);
+            }
+            catch when (preloadedResource.LoadCancellation.IsCancellationRequested)
+            {
+                // It has already been removed, and another preload may be using the same key.
+                throw CreatePreloadCanceledException();
             }
             catch
             {
-                // If it has already been released, another preload may be using the same key.
-                if (IsRegisteredAsPreloaded(resourceKey, preloadedResource))
-                {
-                    _preloadedResources.Remove(resourceKey);
-                    ReleaseAsset(assetLoader, assetLoadHandle);
-                }
-
+                _preloadedResources.Remove(resourceKey);
+                preloadedResource.LoadCancellation.Dispose();
                 throw;
             }
         }
@@ -694,7 +664,7 @@ namespace UnityScreenNavigator
         {
             if (!_preloadedResources.TryGetValue(resourceKey, out var preloadedResource)) return false;
 
-            return preloadedResource.AssetLoadHandle.Status == AssetLoadStatus.Success;
+            return preloadedResource.AssetHandle != null;
         }
 
         public void ReleasePreloaded(string resourceKey)
@@ -702,7 +672,7 @@ namespace UnityScreenNavigator
             if (!_preloadedResources.Remove(resourceKey, out var preloadedResource))
                 throw new InvalidOperationException($"The resource with key \"${resourceKey}\" is not preloaded.");
 
-            preloadedResource.AssetLoader.Release(preloadedResource.AssetLoadHandle);
+            preloadedResource.Dispose();
         }
 
         private void ReleaseAllPreloadedResources()
@@ -711,16 +681,7 @@ namespace UnityScreenNavigator
             _preloadedResources.Clear();
 
             foreach (var preloadedResource in preloadedResources)
-                ReleaseAsset(preloadedResource.AssetLoader, preloadedResource.AssetLoadHandle);
-        }
-
-        /// <summary>
-        ///     Returns false if the resource has been released, even if another preload is using the same key.
-        /// </summary>
-        private bool IsRegisteredAsPreloaded(string resourceKey, PreloadedResource preloadedResource)
-        {
-            return _preloadedResources.TryGetValue(resourceKey, out var registeredResource)
-                   && ReferenceEquals(registeredResource, preloadedResource);
+                preloadedResource.DisposeAndLogException();
         }
 
         /// <summary>
@@ -757,21 +718,20 @@ namespace UnityScreenNavigator
         ///     Loads the page and adds it to <see cref="_loadedPages" />.
         ///     If it fails, nothing remains in the scene and the asset is released.
         /// </summary>
-        private async Awaitable<Page> LoadPageAsync(Type pageType, string resourceKey, bool loadAsync)
+        private async Awaitable<Page> LoadPageAsync(Type pageType, string resourceKey)
         {
-            // AssetLoader may be replaced before the release, so keep the one that loads the asset.
-            var assetLoader = AssetLoader;
-            var assetLoadHandle = loadAsync
-                ? assetLoader.LoadAsync<GameObject>(resourceKey)
-                : assetLoader.Load<GameObject>(resourceKey);
+            ThrowIfContainerDestroyed();
+
+            var assetHandle = await AssetLoader.LoadUntilCanceledAsync<GameObject>(resourceKey,
+                _destroyCancellation.Token);
 
             GameObject instance = null;
             try
             {
-                await assetLoadHandle.WaitForCompletionAsync();
+                // The load may finish in OnDestroy before it is canceled.
                 ThrowIfContainerDestroyed();
 
-                instance = Instantiate(assetLoadHandle.Result);
+                instance = Instantiate(assetHandle.Asset);
                 if (!instance.TryGetComponent(pageType, out var c))
                     c = instance.AddComponent(pageType);
 
@@ -780,30 +740,28 @@ namespace UnityScreenNavigator
                     throw new InvalidCastException(
                         $"The component of type '{pageType}' could not be obtained as a page from the resource '{resourceKey}'.");
 
-                _loadedPages.Add(page, new LoadedPage(page, assetLoader, assetLoadHandle));
+                _loadedPages.Add(page, new LoadedPage(page, assetHandle));
                 return page;
             }
             catch
             {
                 if (instance != null)
                     Destroy(instance);
-                ReleaseAsset(assetLoader, assetLoadHandle);
+                assetHandle.DisposeAndLogException();
                 throw;
             }
         }
 
         private sealed class LoadedPage
         {
-            public LoadedPage(Page page, IAssetLoader assetLoader, AssetLoadHandle<GameObject> assetLoadHandle)
+            public LoadedPage(Page page, AssetHandle<GameObject> assetHandle)
             {
                 Page = page;
-                AssetLoader = assetLoader;
-                AssetLoadHandle = assetLoadHandle;
+                AssetHandle = assetHandle;
             }
 
             public Page Page { get; }
-            public IAssetLoader AssetLoader { get; }
-            public AssetLoadHandle<GameObject> AssetLoadHandle { get; }
+            public AssetHandle<GameObject> AssetHandle { get; }
 
             /// <summary>
             ///     True from the start of the initialization until the start of Cleanup.
@@ -811,16 +769,26 @@ namespace UnityScreenNavigator
             public bool NeedsCleanup { get; set; }
         }
 
-        private sealed class PreloadedResource
+        private sealed class PreloadedResource : IDisposable
         {
-            public PreloadedResource(IAssetLoader assetLoader, AssetLoadHandle<GameObject> assetLoadHandle)
-            {
-                AssetLoader = assetLoader;
-                AssetLoadHandle = assetLoadHandle;
-            }
+            public CancellationTokenSource LoadCancellation { get; } = new();
 
-            public IAssetLoader AssetLoader { get; }
-            public AssetLoadHandle<GameObject> AssetLoadHandle { get; }
+            /// <summary>
+            ///     Null until the load finishes.
+            /// </summary>
+            public AssetHandle<GameObject> AssetHandle { get; set; }
+
+            /// <summary>
+            ///     Resumes the preload synchronously if it is still being loaded, so remove this from the container first.
+            /// </summary>
+            public void Dispose()
+            {
+                if (AssetHandle == null)
+                    LoadCancellation.Cancel();
+
+                LoadCancellation.Dispose();
+                AssetHandle?.Dispose();
+            }
         }
     }
 }

@@ -1,7 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
-using System.Threading.Tasks;
+using System.Threading;
 using UnityEngine;
 using Object = UnityEngine.Object;
 
@@ -10,12 +10,19 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Shared
     internal sealed class FakeAssetLoader : IAssetLoader
     {
         private readonly Dictionary<string, GameObject> _prefabs = new();
-        private readonly Dictionary<string, int> _syncLoadCounts = new();
-        private readonly Dictionary<string, int> _asyncLoadCounts = new();
+        private readonly Dictionary<string, int> _loadCounts = new();
         private readonly List<string> _releasedKeys = new();
-        private readonly Dictionary<AssetLoadHandle, string> _loadedKeys = new();
-        private readonly Dictionary<string, Action<Exception>> _pendingLoads = new();
-        private int _nextControlId;
+        private readonly List<PendingLoad> _pendingLoads = new();
+
+        /// <summary>
+        ///     If false, the loads started after that wait for <see cref="CompleteLoad" /> or <see cref="FailLoad" />.
+        /// </summary>
+        public bool CompletesImmediately { get; set; } = true;
+
+        /// <summary>
+        ///     If true, the pending loads keep waiting even if they are canceled.
+        /// </summary>
+        public bool IgnoresCancellation { get; set; }
 
         public void Register(string key, GameObject prefab)
         {
@@ -26,69 +33,62 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Shared
             _prefabs.Add(key, prefab);
         }
 
-        public int SyncLoadCount(string key) => _syncLoadCounts.GetValueOrDefault(key);
-        public int AsyncLoadCount(string key) => _asyncLoadCounts.GetValueOrDefault(key);
+        public int LoadCount(string key) => _loadCounts.GetValueOrDefault(key);
+        public int PendingLoadCount(string key) => _pendingLoads.Count(pendingLoad => pendingLoad.Key == key);
+
+        // The keys of the disposed handles. The failed or canceled loads are not included because they return no handle.
         public IReadOnlyList<string> ReleasedKeys => _releasedKeys;
         public int ReleaseCount(string key) => _releasedKeys.Count(releasedKey => releasedKey == key);
 
-        public AssetLoadHandle<T> Load<T>(string key) where T : Object
+        public async Awaitable<AssetHandle<T>> LoadAsync<T>(string key, CancellationToken cancellationToken = default)
+            where T : Object
         {
-            _syncLoadCounts[key] = SyncLoadCount(key) + 1;
-            return StartLoad<T>(key, loadAsync: false);
+            _loadCounts[key] = LoadCount(key) + 1;
+
+            if (!CompletesImmediately)
+                await WaitForCompletionAsync(key, IgnoresCancellation ? CancellationToken.None : cancellationToken);
+
+            if (!(_prefabs.GetValueOrDefault(key) is T asset))
+                throw new InvalidOperationException($"No {typeof(T).Name} prefab registered for '{key}'.");
+
+            return new AssetHandle<T>(asset, () => _releasedKeys.Add(key));
         }
 
-        public AssetLoadHandle<T> LoadAsync<T>(string key) where T : Object
+        // If the same key is being loaded more than once, the oldest load finishes.
+        public void CompleteLoad(string key) => RemoveOldestPendingLoad(key).Completion.SetResult();
+
+        public void FailLoad(string key, Exception exception) =>
+            RemoveOldestPendingLoad(key).Completion.SetException(exception);
+
+        private PendingLoad RemoveOldestPendingLoad(string key)
         {
-            _asyncLoadCounts[key] = AsyncLoadCount(key) + 1;
-            return StartLoad<T>(key, loadAsync: true);
+            var pendingLoad = _pendingLoads.First(load => load.Key == key);
+            _pendingLoads.Remove(pendingLoad);
+            return pendingLoad;
         }
 
-        public void CompleteAsyncLoad(string key) => FinishAsyncLoad(key, null);
-
-        public void FailAsyncLoad(string key, Exception exception) =>
-            FinishAsyncLoad(key, exception ?? throw new ArgumentNullException(nameof(exception)));
-
-        private void FinishAsyncLoad(string key, Exception exception)
+        private async Awaitable WaitForCompletionAsync(string key, CancellationToken cancellationToken)
         {
-            var finish = _pendingLoads[key];
-            _pendingLoads.Remove(key);
-            finish(exception);
+            var pendingLoad = new PendingLoad(key);
+            _pendingLoads.Add(pendingLoad);
+
+            using (cancellationToken.Register(() =>
+                   {
+                       _pendingLoads.Remove(pendingLoad);
+                       pendingLoad.Completion.SetCanceled();
+                   }))
+                await pendingLoad.Completion.Awaitable;
         }
 
-        public void Release(AssetLoadHandle handle)
+        private sealed class PendingLoad
         {
-            var key = _loadedKeys[handle];
-            _loadedKeys.Remove(handle);
-            _releasedKeys.Add(key);
-        }
-
-        private AssetLoadHandle<T> StartLoad<T>(string key, bool loadAsync) where T : Object
-        {
-            var handle = new AssetLoadHandle<T>(_nextControlId++);
-            var setter = (IAssetLoadHandleSetter<T>)handle;
-            var completionSource = new TaskCompletionSource<T>();
-            setter.SetTask(completionSource.Task);
-            setter.SetPercentCompleteFunc(() => handle.IsDone ? 1f : 0f);
-            _loadedKeys.Add(handle, key);
-
-            void FinishLoad(Exception exception)
+            public PendingLoad(string key)
             {
-                var asset = exception == null ? _prefabs.GetValueOrDefault(key) as T : null;
-                if (asset == null && exception == null)
-                    exception = new InvalidOperationException($"No {typeof(T).Name} prefab registered for '{key}'.");
-
-                setter.SetResult(asset);
-                setter.SetOperationException(exception);
-                setter.SetStatus(exception == null ? AssetLoadStatus.Success : AssetLoadStatus.Failed);
-                completionSource.SetResult(asset);
+                Key = key;
             }
 
-            if (loadAsync)
-                _pendingLoads.Add(key, FinishLoad);
-            else
-                FinishLoad(null);
-
-            return handle;
+            public string Key { get; }
+            public AwaitableCompletionSource Completion { get; } = new();
         }
     }
 }
