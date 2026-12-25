@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using UnityEngine;
@@ -9,6 +10,7 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Modal
     {
         internal List<(string eventName, RuntimeModal enterModal, RuntimeModal exitModal)> Calls { get; } = new();
         internal List<string> EventLog { get; set; }
+        internal string FailingEvent { get; set; }
         internal ModalContainer ObservedContainer { get; set; }
         internal string[] ModalIdsAtCallback { get; private set; }
         internal string[] OrderedModalIdsAtCallback { get; private set; }
@@ -36,6 +38,9 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Modal
                 OrderedModalIdsAtCallback = ObservedContainer.OrderedModalIds.ToArray();
                 IsInTransitionAtCallback = ObservedContainer.IsInTransition;
             }
+
+            if (eventName == FailingEvent)
+                throw new InvalidOperationException($"{eventName} failed.");
         }
     }
 }

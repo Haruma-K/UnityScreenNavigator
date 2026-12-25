@@ -18,16 +18,12 @@ namespace UnityScreenNavigator
 
         public void PrepareModalEnter(Modal modal, int modalIndex)
         {
-            var parent = (RectTransform)modal.transform.parent;
-            var backdrop = Object.Instantiate(_prefab);
-            _backdropsByModal.Add(modal, backdrop);
-            backdrop.Setup(parent, modalIndex);
-            backdrop.PlaceDirectlyBehind(modal);
+            _backdropsByModal.Add(modal, ModalBackdrop.CreateDirectlyBehind(_prefab, modal, modalIndex));
         }
 
         public Awaitable PlayModalEnter(Modal modal, int modalIndex, bool playAnimation)
         {
-            return _backdropsByModal[modal].Enter(playAnimation).LogExceptionsAndContinue();
+            return _backdropsByModal[modal].Enter(playAnimation);
         }
 
         public void AfterModalEnter(Modal modal, int modalIndex, bool playAnimation)
@@ -40,7 +36,7 @@ namespace UnityScreenNavigator
 
         public Awaitable PlayModalExit(Modal modal, int modalIndex, bool playAnimation)
         {
-            return _backdropsByModal[modal].Exit(playAnimation).LogExceptionsAndContinue();
+            return _backdropsByModal[modal].Exit(playAnimation);
         }
 
         public void AfterModalExit(Modal modal, int modalIndex, Modal partnerModal, bool playAnimation)
@@ -48,6 +44,15 @@ namespace UnityScreenNavigator
             var backdrop = _backdropsByModal[modal];
             _backdropsByModal.Remove(modal);
             Object.Destroy(backdrop.gameObject);
+        }
+
+        public void DestroyAllBackdrops()
+        {
+            foreach (var backdrop in _backdropsByModal.Values)
+                if (backdrop != null)
+                    Object.Destroy(backdrop.gameObject);
+
+            _backdropsByModal.Clear();
         }
     }
 }

@@ -9,6 +9,11 @@ namespace UnityScreenNavigator
     /// </summary>
     internal interface IModalBackdropHandler
     {
+        /// <summary>
+        ///     Creates or reorders the backdrop for the modal being pushed.
+        ///     This is the last step before Push is committed. If it fails, it must leave no trace,
+        ///     neither a new backdrop nor a change of the order, because it is not rolled back afterward.
+        /// </summary>
         void PrepareModalEnter(Modal modal, int modalIndex);
 
         Awaitable PlayModalEnter(Modal modal, int modalIndex, bool playAnimation);
@@ -27,5 +32,10 @@ namespace UnityScreenNavigator
         /// <param name="partnerModal">The modal stacked just below <paramref name="modal" />. Null if it is the first modal.</param>
         /// <param name="playAnimation"></param>
         void AfterModalExit(Modal modal, int modalIndex, Modal partnerModal, bool playAnimation);
+
+        /// <summary>
+        ///     Destroys all the remaining backdrops when the container is destroyed.
+        /// </summary>
+        void DestroyAllBackdrops();
     }
 }

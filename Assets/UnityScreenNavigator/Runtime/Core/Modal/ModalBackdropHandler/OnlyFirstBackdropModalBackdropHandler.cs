@@ -22,9 +22,7 @@ namespace UnityScreenNavigator
             if (modalIndex != 0)
                 return;
 
-            var parent = (RectTransform)modal.transform.parent;
-            _instance = Object.Instantiate(_prefab);
-            _instance.Setup(parent, modalIndex);
+            _instance = ModalBackdrop.CreateDirectlyBehind(_prefab, modal, modalIndex);
             // This strategy keeps the backdrop at the very back of the container, not just behind the modal.
             _instance.transform.SetAsFirstSibling();
         }
@@ -35,7 +33,7 @@ namespace UnityScreenNavigator
             if (modalIndex != 0)
                 return AwaitableUtility.Completed();
 
-            return _instance.Enter(playAnimation).LogExceptionsAndContinue();
+            return _instance.Enter(playAnimation);
         }
 
         public void AfterModalEnter(Modal modal, int modalIndex, bool playAnimation)
@@ -52,7 +50,7 @@ namespace UnityScreenNavigator
             if (modalIndex != 0)
                 return AwaitableUtility.Completed();
 
-            return _instance.Exit(playAnimation).LogExceptionsAndContinue();
+            return _instance.Exit(playAnimation);
         }
 
         public void AfterModalExit(Modal modal, int modalIndex, Modal partnerModal, bool playAnimation)
@@ -62,6 +60,14 @@ namespace UnityScreenNavigator
                 return;
 
             Object.Destroy(_instance.gameObject);
+            _instance = null;
+        }
+
+        public void DestroyAllBackdrops()
+        {
+            if (_instance != null)
+                Object.Destroy(_instance.gameObject);
+
             _instance = null;
         }
     }

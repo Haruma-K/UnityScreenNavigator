@@ -1,5 +1,6 @@
 ﻿using System;
 using System.Collections.Generic;
+using System.Linq;
 using UnityEngine;
 using UnityEngine.UI;
 
@@ -22,9 +23,11 @@ namespace UnityScreenNavigator
 
         [SerializeField] private ModalBackdrop _overrideBackdropPrefab;
 
-        private readonly Dictionary<string, AssetLoadHandle<GameObject>> _assetLoadHandles = new();
-
         private readonly List<IModalContainerCallbackReceiver> _callbackReceivers = new();
+
+        // All the modals that the container has to destroy. In addition to the modals in the history,
+        // this includes the modal being pushed and the modals waiting for Cleanup after leaving the history.
+        private readonly Dictionary<Modal, LoadedModal> _loadedModals = new();
 
         private readonly Dictionary<string, Modal> _modals = new();
 
@@ -38,9 +41,13 @@ namespace UnityScreenNavigator
 
         private ModalBackdrop _backdropPrefab;
         private CanvasGroup _canvasGroup;
+        private bool _isDestroyed;
         private ModalLifecycleHandler _lifecycleHandler;
         private ScreenContainerTransitionHandler _transitionHandler;
         public static List<ModalContainer> Instances { get; } = new();
+
+        // The container is not yet equal to null in OnDestroy, but the transition may resume synchronously there.
+        private bool IsDestroyed => _isDestroyed || this == null;
 
         /// <summary>
         ///     By default, <see cref="IAssetLoader" /> in <see cref="UnityScreenNavigatorSettings" /> is used.
@@ -77,7 +84,8 @@ namespace UnityScreenNavigator
             _lifecycleHandler = new ModalLifecycleHandler(
                 (RectTransform)transform,
                 _callbackReceivers,
-                _backdropHandler);
+                _backdropHandler,
+                () => IsDestroyed);
 
             // Add last so that a container whose Awake failed is not in Instances.
             Instances.Add(this);
@@ -85,20 +93,31 @@ namespace UnityScreenNavigator
 
         private void OnDestroy()
         {
+            _isDestroyed = true;
+
             try
             {
-                foreach (var modalId in _orderedModalIds)
-                {
-                    var modal = _modals[modalId];
-                    var assetLoadHandle = _assetLoadHandles[modalId];
+                // Release the modals in the history first, in the order they are stacked.
+                var loadedModalsInHistory = _orderedModalIds.Select(modalId => _loadedModals[_modals[modalId]]).ToArray();
+                var remainingLoadedModals = _loadedModals.Values.Except(loadedModalsInHistory);
 
-                    if (UnityScreenNavigatorSettings.Instance.CallCleanupWhenDestroy)
-                        modal.BeforeReleaseAndForget();
-                    Destroy(modal.gameObject);
-                    AssetLoader.Release(assetLoadHandle);
+                // Enumerate a copy because Cleanup may complete the release of another modal.
+                foreach (var loadedModal in loadedModalsInHistory.Concat(remainingLoadedModals).ToArray())
+                {
+                    if (UnityScreenNavigatorSettings.Instance.CallCleanupWhenDestroy && loadedModal.NeedsCleanup)
+                    {
+                        loadedModal.NeedsCleanup = false;
+                        loadedModal.Modal.BeforeReleaseAndForget();
+                    }
+
+                    DestroyModalAndReleaseAsset(loadedModal.Modal);
                 }
 
-                _assetLoadHandles.Clear();
+                // The backdrops remain in the scene if only the component of the container is destroyed.
+                // Null if Awake failed before creating it.
+                _backdropHandler?.DestroyAllBackdrops();
+
+                _modals.Clear();
                 _orderedModalIds.Clear();
 
                 InstanceCacheByName.Remove(_name);
@@ -221,12 +240,12 @@ namespace UnityScreenNavigator
             Action<(string modalId, Modal modal)> onLoad = null
         )
         {
-            return PushAsync(typeof(Modal),
+            return LogTransitionExceptionsAndRethrow(PushAsync(typeof(Modal),
                 resourceKey,
                 playAnimation,
                 onLoad,
                 loadAsync,
-                modalId).LogExceptionsAndRethrow();
+                modalId));
         }
 
         /// <summary>
@@ -248,12 +267,12 @@ namespace UnityScreenNavigator
             Action<(string modalId, Modal modal)> onLoad = null
         )
         {
-            return PushAsync(modalType,
+            return LogTransitionExceptionsAndRethrow(PushAsync(modalType,
                 resourceKey,
                 playAnimation,
                 onLoad,
                 loadAsync,
-                modalId).LogExceptionsAndRethrow();
+                modalId));
         }
 
         /// <summary>
@@ -275,12 +294,12 @@ namespace UnityScreenNavigator
         )
             where TModal : Modal
         {
-            return PushAsync(typeof(TModal),
+            return LogTransitionExceptionsAndRethrow(PushAsync(typeof(TModal),
                 resourceKey,
                 playAnimation,
                 x => onLoad?.Invoke((x.modalId, (TModal)x.modal)),
                 loadAsync,
-                modalId).LogExceptionsAndRethrow();
+                modalId));
         }
 
         /// <summary>
@@ -291,7 +310,7 @@ namespace UnityScreenNavigator
         /// <returns></returns>
         public Awaitable Pop(bool playAnimation, int popCount = 1)
         {
-            return PopAsync(playAnimation, popCount).LogExceptionsAndRethrow();
+            return LogTransitionExceptionsAndRethrow(PopAsync(playAnimation, popCount));
         }
 
         /// <summary>
@@ -315,7 +334,7 @@ namespace UnityScreenNavigator
             if (popCount == _orderedModalIds.Count)
                 throw new Exception($"The modal with id '{destinationModalId}' is not found.");
 
-            return PopAsync(playAnimation, popCount).LogExceptionsAndRethrow();
+            return LogTransitionExceptionsAndRethrow(PopAsync(playAnimation, popCount));
         }
 
         private async Awaitable PushAsync(
@@ -334,36 +353,79 @@ namespace UnityScreenNavigator
                 throw new InvalidOperationException(
                     "Cannot transition because the screen is already in transition.");
 
+            if (modalId != null && _modals.ContainsKey(modalId))
+                throw new ArgumentException($"The modal with id '{modalId}' already exists.", nameof(modalId));
+
             _transitionHandler.Begin();
 
-            // If the user explicitly specifies modalId, use it, otherwise generate it
-            modalId ??= Guid.NewGuid().ToString();
+            var transitionExceptions = new List<Exception>();
+            try
+            {
+                // If the user explicitly specifies modalId, use it, otherwise generate it
+                modalId ??= Guid.NewGuid().ToString();
 
-            Modal modal = null;
-            await LoadModalAsync(modalType,
-                resourceKey,
-                loadAsync,
-                (m, lh) =>
+                var enterModal = await LoadModalAsync(modalType, resourceKey, loadAsync);
+                var context = ModalPushContext.Create(modalId, enterModal, _orderedModalIds, _modals);
+                await PreparePushAsync(context, onLoad);
+
+                // The transition is committed here. Even if the subsequent steps fail, it proceeds to the final state.
+                transitionExceptions.AddRange(
+                    await _lifecycleHandler.PushAndCollectExceptions(context, playAnimation));
+                if (!IsDestroyed)
+                    transitionExceptions.AddRange(
+                        _lifecycleHandler.AfterPushAndCollectExceptions(context, playAnimation));
+
+                if (!IsDestroyed)
                 {
-                    modal = m;
-                    _assetLoadHandles.Add(modalId, lh);
-                    onLoad?.Invoke((modalId, m));
-                }).LogExceptionsAndStayPending();
+                    _modals.Add(context.ModalId, context.EnterModal);
+                    _orderedModalIds.Add(context.ModalId);
+                }
+            }
+            catch (Exception exception)
+            {
+                transitionExceptions.Add(exception);
+            }
+            finally
+            {
+                _transitionHandler.End();
+            }
 
-            var context = ModalPushContext.Create(modalId, modal, _orderedModalIds, _modals);
+            if (IsDestroyed)
+                throw await CreateContainerDestroyedExceptionAsync(transitionExceptions);
 
-            await _lifecycleHandler.AfterLoad(context).LogExceptionsAndStayPending();
+            await ThrowFlattenedExceptions(transitionExceptions);
+        }
 
-            await _lifecycleHandler.BeforePush(context).LogExceptionsAndStayPending();
+        /// <summary>
+        ///     Executes the steps before the transition is committed.
+        ///     If any of them fail, the modal being pushed is discarded and the exception is passed to the caller.
+        /// </summary>
+        private async Awaitable PreparePushAsync(
+            ModalPushContext context,
+            Action<(string modalId, Modal modal)> onLoad
+        )
+        {
+            try
+            {
+                onLoad?.Invoke((context.ModalId, context.EnterModal));
+                ThrowIfContainerDestroyed();
 
-            await _lifecycleHandler.Push(context, playAnimation).LogExceptionsAndStayPending();
+                _loadedModals[context.EnterModal].NeedsCleanup = true;
+                await _lifecycleHandler.AfterLoad(context);
+                ThrowIfContainerDestroyed();
 
-            _lifecycleHandler.AfterPush(context);
+                await _lifecycleHandler.BeforePush(context);
+                ThrowIfContainerDestroyed();
+            }
+            catch
+            {
+                // Hide it now because it is not destroyed until Cleanup finishes.
+                if (context.EnterModal != null)
+                    context.EnterModal.gameObject.SetActive(false);
 
-            _modals.Add(context.ModalId, context.EnterModal);
-            _orderedModalIds.Add(context.ModalId);
-
-            _transitionHandler.End();
+                CleanupAndReleaseAsync(new[] { context.EnterModal }).Forget();
+                throw;
+            }
         }
 
         private async Awaitable PopAsync(bool playAnimation, int popCount = 1)
@@ -382,48 +444,185 @@ namespace UnityScreenNavigator
 
             _transitionHandler.Begin();
 
-            var context = ModalPopContext.Create(_orderedModalIds, _modals, popCount);
-
-            await _lifecycleHandler.BeforePop(context).LogExceptionsAndStayPending();
-
-            await _lifecycleHandler.Pop(context, playAnimation).LogExceptionsAndStayPending();
-
-            _lifecycleHandler.AfterPop(context);
-
-            for (var i = 0; i < context.ExitModalIds.Count; i++)
+            var transitionExceptions = new List<Exception>();
+            var removedModals = new List<Modal>();
+            try
             {
-                var exitModal = context.ExitModals[i];
-                var exitModalId = context.ExitModalIds[i];
+                var context = ModalPopContext.Create(_orderedModalIds, _modals, popCount);
 
-                exitModal.gameObject.SetActive(false);
-                _modals.Remove(exitModalId);
-                _orderedModalIds.Remove(exitModalId);
+                // Pop is never rolled back. Even if any of the steps fail, it proceeds to the final state.
+                transitionExceptions.AddRange(await _lifecycleHandler.BeforePopAndCollectExceptions(context));
+                if (!IsDestroyed)
+                    transitionExceptions.AddRange(
+                        await _lifecycleHandler.PopAndCollectExceptions(context, playAnimation));
+                if (!IsDestroyed)
+                    transitionExceptions.AddRange(
+                        _lifecycleHandler.AfterPopAndCollectExceptions(context, playAnimation));
+
+                if (!IsDestroyed)
+                {
+                    foreach (var exitModal in context.ExitModals)
+                        if (exitModal != null)
+                            exitModal.gameObject.SetActive(false);
+
+                    foreach (var exitModalId in context.ExitModalIds)
+                        RemoveFromHistory(exitModalId);
+
+                    removedModals.AddRange(context.ExitModals);
+                }
+            }
+            finally
+            {
+                _transitionHandler.End();
             }
 
-            _transitionHandler.End();
+            if (IsDestroyed)
+                throw await CreateContainerDestroyedExceptionAsync(transitionExceptions);
 
             // Resource cleanup isn't tied to the transition itself, so it should be handled asynchronously in the background.
-            AfterPopAsync(context).LogExceptionsAndContinue().Forget();
+            CleanupAndReleaseAsync(removedModals).Forget();
+
+            await ThrowFlattenedExceptions(transitionExceptions);
         }
 
-        private async Awaitable AfterPopAsync(
-            ModalPopContext context
+        /// <summary>
+        ///     Unity drops the exception of an <see cref="Awaitable" /> that nobody awaits, so log it before passing it to the caller.
+        ///     The cancellation by the destruction of the container is not logged because it also happens
+        ///     when the scene is unloaded normally.
+        /// </summary>
+        private async Awaitable LogTransitionExceptionsAndRethrow(Awaitable transition)
+        {
+            try
+            {
+                await transition;
+            }
+            catch (OperationCanceledException) when (IsDestroyed)
+            {
+                throw;
+            }
+            catch (Exception exception)
+            {
+                Debug.LogException(exception);
+                throw;
+            }
+        }
+
+        /// <summary>
+        ///     Throws the exceptions by the same rules as <see cref="LifecycleEventExecutor.ThrowCollectedExceptions" />,
+        ///     but does not nest <see cref="AggregateException" /> even if multiple lifecycle events of a modal fail.
+        /// </summary>
+        private static async Awaitable ThrowFlattenedExceptions(IReadOnlyList<Exception> exceptions)
+        {
+            try
+            {
+                await LifecycleEventExecutor.ThrowCollectedExceptions(exceptions);
+            }
+            catch (AggregateException aggregateException)
+            {
+                throw aggregateException.Flatten();
+            }
+        }
+
+        /// <summary>
+        ///     Creates the only exception that is passed to the caller when the container is destroyed during the transition.
+        ///     The exceptions collected until then are set to <see cref="Exception.InnerException" />.
+        /// </summary>
+        private static async Awaitable<OperationCanceledException> CreateContainerDestroyedExceptionAsync(
+            IReadOnlyList<Exception> transitionExceptions
         )
         {
-            await _lifecycleHandler.AfterPopAsync(context);
-            if (this == null)
+            try
+            {
+                await ThrowFlattenedExceptions(transitionExceptions);
+            }
+            catch (OperationCanceledException)
+            {
+                // The exception created below represents the cancellation, so there is no failure to add.
+            }
+            catch (Exception exception)
+            {
+                return CreateContainerDestroyedException(exception);
+            }
+
+            return CreateContainerDestroyedException();
+        }
+
+        private void RemoveFromHistory(string modalId)
+        {
+            _modals.Remove(modalId);
+            _orderedModalIds.Remove(modalId);
+        }
+
+        /// <summary>
+        ///     Executes Cleanup of the modals in order, and destroys each modal after its Cleanup finishes.
+        ///     The exceptions are logged so that the remaining modals are always released.
+        /// </summary>
+        private async Awaitable CleanupAndReleaseAsync(IReadOnlyList<Modal> modals)
+        {
+            foreach (var modal in modals)
+            {
+                // If the container is destroyed while waiting for Cleanup, OnDestroy releases the remaining modals.
+                if (!_loadedModals.TryGetValue(modal, out var loadedModal))
+                    continue;
+
+                if (loadedModal.NeedsCleanup)
+                {
+                    loadedModal.NeedsCleanup = false;
+                    try
+                    {
+                        await modal.BeforeRelease();
+                    }
+                    catch (OperationCanceledException) when (IsDestroyed)
+                    {
+                        // The cancellation by the destruction of the container also happens when the scene is unloaded normally.
+                    }
+                    catch (Exception exception)
+                    {
+                        Debug.LogException(exception);
+                    }
+                }
+
+                DestroyModalAndReleaseAsset(modal);
+            }
+        }
+
+        /// <summary>
+        ///     Does nothing if the modal has already been released, so that the asset is released only once
+        ///     even if the container is destroyed while waiting for Cleanup.
+        /// </summary>
+        private void DestroyModalAndReleaseAsset(Modal modal)
+        {
+            if (!_loadedModals.Remove(modal, out var loadedModal))
                 return;
 
-            for (var i = 0; i < context.ExitModalIds.Count; i++)
-            {
-                var exitModalId = context.ExitModalIds[i];
-                var exitModal = context.ExitModals[i];
-                var loadHandle = _assetLoadHandles[exitModalId];
+            if (modal != null)
+                Destroy(modal.gameObject);
+            ReleaseAsset(loadedModal.AssetLoader, loadedModal.AssetLoadHandle);
+        }
 
-                Destroy(exitModal.gameObject);
-                AssetLoader.Release(loadHandle);
-                _assetLoadHandles.Remove(exitModalId);
+        private static void ReleaseAsset(IAssetLoader assetLoader, AssetLoadHandle<GameObject> assetLoadHandle)
+        {
+            try
+            {
+                assetLoader.Release(assetLoadHandle);
             }
+            catch (Exception exception)
+            {
+                // Log it here so that it neither replaces the exception of the transition nor stops releasing the other modals.
+                Debug.LogException(exception);
+            }
+        }
+
+        private void ThrowIfContainerDestroyed()
+        {
+            if (IsDestroyed)
+                throw CreateContainerDestroyedException();
+        }
+
+        private static OperationCanceledException CreateContainerDestroyedException(Exception innerException = null)
+        {
+            return new OperationCanceledException(
+                "The transition was canceled because the container has been destroyed.", innerException);
         }
 
         public Awaitable Preload(string resourceKey, bool loadAsync = true)
@@ -466,25 +665,62 @@ namespace UnityScreenNavigator
             AssetLoader.Release(handle);
         }
 
-        private async Awaitable LoadModalAsync(
-            Type modalType,
-            string resourceKey,
-            bool loadAsync,
-            Action<Modal, AssetLoadHandle<GameObject>> onLoaded
-        )
+        /// <summary>
+        ///     Loads the modal and adds it to <see cref="_loadedModals" />.
+        ///     If it fails, nothing remains in the scene and the asset is released.
+        /// </summary>
+        private async Awaitable<Modal> LoadModalAsync(Type modalType, string resourceKey, bool loadAsync)
         {
+            // AssetLoader may be replaced before the release, so keep the one that loads the asset.
+            var assetLoader = AssetLoader;
             var assetLoadHandle = loadAsync
-                ? AssetLoader.LoadAsync<GameObject>(resourceKey)
-                : AssetLoader.Load<GameObject>(resourceKey);
+                ? assetLoader.LoadAsync<GameObject>(resourceKey)
+                : assetLoader.Load<GameObject>(resourceKey);
 
-            await assetLoadHandle.WaitForCompletionAsync();
+            GameObject instance = null;
+            try
+            {
+                await assetLoadHandle.WaitForCompletionAsync();
+                ThrowIfContainerDestroyed();
 
-            var instance = Instantiate(assetLoadHandle.Result);
-            if (!instance.TryGetComponent(modalType, out var c))
-                c = instance.AddComponent(modalType);
+                instance = Instantiate(assetLoadHandle.Result);
+                if (!instance.TryGetComponent(modalType, out var c))
+                    c = instance.AddComponent(modalType);
 
-            var modal = (Modal)c;
-            onLoaded?.Invoke(modal, assetLoadHandle);
+                // AddComponent returns null if the prefab already has another type of modal.
+                if (!(c is Modal modal))
+                    throw new InvalidCastException(
+                        $"The component of type '{modalType}' could not be obtained as a modal from the resource '{resourceKey}'.");
+
+                _loadedModals.Add(modal, new LoadedModal(modal, assetLoader, assetLoadHandle));
+                return modal;
+            }
+            catch
+            {
+                if (instance != null)
+                    Destroy(instance);
+                ReleaseAsset(assetLoader, assetLoadHandle);
+                throw;
+            }
+        }
+
+        private sealed class LoadedModal
+        {
+            public LoadedModal(Modal modal, IAssetLoader assetLoader, AssetLoadHandle<GameObject> assetLoadHandle)
+            {
+                Modal = modal;
+                AssetLoader = assetLoader;
+                AssetLoadHandle = assetLoadHandle;
+            }
+
+            public Modal Modal { get; }
+            public IAssetLoader AssetLoader { get; }
+            public AssetLoadHandle<GameObject> AssetLoadHandle { get; }
+
+            /// <summary>
+            ///     True from the start of the initialization until the start of Cleanup.
+            /// </summary>
+            public bool NeedsCleanup { get; set; }
         }
     }
 }
