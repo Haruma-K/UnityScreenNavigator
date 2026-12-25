@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.Threading.Tasks;
 using UnityEngine;
@@ -18,11 +19,17 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Sheet
         public Task InitializeCompletion { get; set; } = Task.CompletedTask;
         public Task WillEnterCompletion { get; set; } = Task.CompletedTask;
         public Task WillExitCompletion { get; set; } = Task.CompletedTask;
+        public Task CleanupCompletion { get; set; } = Task.CompletedTask;
+
+        /// <summary>
+        ///     The recorded event, such as "home.Initialize", that throws an exception.
+        /// </summary>
+        public string FailingEvent { get; set; }
 
         public Awaitable Initialize() => RecordAsync(nameof(Initialize), InitializeCompletion);
         public Awaitable WillEnter() => RecordAsync(nameof(WillEnter), WillEnterCompletion);
         public Awaitable WillExit() => RecordAsync(nameof(WillExit), WillExitCompletion);
-        public Awaitable Cleanup() => RecordAsync(nameof(Cleanup), Task.CompletedTask);
+        public Awaitable Cleanup() => RecordAsync(nameof(Cleanup), CleanupCompletion);
         public void DidEnter() => Record(nameof(DidEnter));
         public void DidExit() => Record(nameof(DidExit));
 
@@ -36,7 +43,10 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Sheet
 
         private void Record(string eventName)
         {
-            _eventLog.Add($"{_listenerName}.{eventName}");
+            var recordedEvent = $"{_listenerName}.{eventName}";
+            _eventLog.Add(recordedEvent);
+            if (recordedEvent == FailingEvent)
+                throw new InvalidOperationException($"{recordedEvent} failed.");
         }
     }
 }

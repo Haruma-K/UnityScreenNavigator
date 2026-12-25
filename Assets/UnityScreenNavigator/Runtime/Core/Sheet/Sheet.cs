@@ -228,7 +228,12 @@ namespace UnityScreenNavigator
 
         internal void BeforeReleaseAndForget()
         {
-            _lifecycleEvents.ExecuteCleanupLifecycleEvents(x => x.Cleanup()).Forget();
+            BeforeRelease().Forget();
+        }
+
+        internal Awaitable BeforeRelease()
+        {
+            return _lifecycleEvents.ExecuteCleanupLifecycleEvents(x => x.Cleanup());
         }
 
         private int FindSiblingIndexForRenderingOrder()
