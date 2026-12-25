@@ -546,6 +546,18 @@ namespace UnityScreenNavigator
             return CreateContainerDestroyedException();
         }
 
+        private void ThrowIfContainerDestroyed()
+        {
+            if (IsDestroyed)
+                throw CreateContainerDestroyedException();
+        }
+
+        private static OperationCanceledException CreateContainerDestroyedException(Exception innerException = null)
+        {
+            return new OperationCanceledException(
+                "The transition was canceled because the container has been destroyed.", innerException);
+        }
+
         private void RemoveFromHistory(string pageId)
         {
             _pages.Remove(pageId);
@@ -593,18 +605,6 @@ namespace UnityScreenNavigator
             if (page != null)
                 Destroy(page.gameObject);
             loadedPage.AssetHandle.DisposeAndLogException();
-        }
-
-        private void ThrowIfContainerDestroyed()
-        {
-            if (IsDestroyed)
-                throw CreateContainerDestroyedException();
-        }
-
-        private static OperationCanceledException CreateContainerDestroyedException(Exception innerException = null)
-        {
-            return new OperationCanceledException(
-                "The transition was canceled because the container has been destroyed.", innerException);
         }
 
         /// <summary>

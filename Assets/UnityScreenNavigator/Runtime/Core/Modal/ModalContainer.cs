@@ -547,6 +547,18 @@ namespace UnityScreenNavigator
             return CreateContainerDestroyedException();
         }
 
+        private void ThrowIfContainerDestroyed()
+        {
+            if (IsDestroyed)
+                throw CreateContainerDestroyedException();
+        }
+
+        private static OperationCanceledException CreateContainerDestroyedException(Exception innerException = null)
+        {
+            return new OperationCanceledException(
+                "The transition was canceled because the container has been destroyed.", innerException);
+        }
+
         private void RemoveFromHistory(string modalId)
         {
             _modals.Remove(modalId);
@@ -598,18 +610,6 @@ namespace UnityScreenNavigator
             if (modal != null)
                 Destroy(modal.gameObject);
             loadedModal.AssetHandle.DisposeAndLogException();
-        }
-
-        private void ThrowIfContainerDestroyed()
-        {
-            if (IsDestroyed)
-                throw CreateContainerDestroyedException();
-        }
-
-        private static OperationCanceledException CreateContainerDestroyedException(Exception innerException = null)
-        {
-            return new OperationCanceledException(
-                "The transition was canceled because the container has been destroyed.", innerException);
         }
 
         /// <summary>
