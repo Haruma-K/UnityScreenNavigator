@@ -1,7 +1,6 @@
 ﻿using System;
 using System.Collections.Generic;
 using UnityEngine;
-using UnityEngine.Assertions;
 using UnityEngine.UI;
 
 namespace UnityScreenNavigator
@@ -262,7 +261,8 @@ namespace UnityScreenNavigator
         private async Awaitable<string> RegisterAsync(Type sheetType, string resourceKey,
             Action<(string sheetId, Sheet sheet)> onLoad = null, bool loadAsync = true, string sheetId = null)
         {
-            Assert.IsNotNull(resourceKey);
+            if (resourceKey == null)
+                throw new ArgumentNullException(nameof(resourceKey));
 
             sheetId ??= Guid.NewGuid().ToString();
 
@@ -291,15 +291,14 @@ namespace UnityScreenNavigator
         private async Awaitable ShowByResourceKeyAsync(string resourceKey, bool playAnimation)
         {
             var sheetId = _sheetNameToId[resourceKey];
+            ThrowIfCannotShow(sheetId);
+
             await ShowAsync(sheetId, playAnimation).LogExceptionsAndStayPending();
         }
 
         private async Awaitable ShowAsync(string sheetId, bool playAnimation)
         {
-            Assert.IsFalse(IsInTransition,
-                "Cannot transition because the screen is already in transition.");
-            Assert.IsFalse(ActiveSheetId != null && ActiveSheetId == sheetId,
-                "Cannot transition because the sheet is already active.");
+            ThrowIfCannotShow(sheetId);
 
             var context = SheetShowContext.Create(sheetId, ActiveSheetId, _sheets);
 
@@ -316,12 +315,26 @@ namespace UnityScreenNavigator
             _transitionHandler.End();
         }
 
+        private void ThrowIfCannotShow(string sheetId)
+        {
+            if (IsInTransition)
+                throw new InvalidOperationException(
+                    "Cannot transition because the screen is already in transition.");
+
+            if (ActiveSheetId != null && ActiveSheetId == sheetId)
+                throw new InvalidOperationException(
+                    "Cannot transition because the sheet is already active.");
+        }
+
         private async Awaitable HideAsync(bool playAnimation)
         {
-            Assert.IsFalse(IsInTransition,
-                "Cannot transition because the screen is already in transition.");
-            Assert.IsNotNull(ActiveSheetId,
-                "Cannot transition because there is no active sheets.");
+            if (IsInTransition)
+                throw new InvalidOperationException(
+                    "Cannot transition because the screen is already in transition.");
+
+            if (ActiveSheetId == null)
+                throw new InvalidOperationException(
+                    "Cannot transition because there is no active sheets.");
 
             _transitionHandler.Begin();
 
