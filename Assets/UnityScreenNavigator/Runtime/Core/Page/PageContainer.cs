@@ -583,6 +583,10 @@ namespace UnityScreenNavigator
                     {
                         await page.BeforeRelease();
                     }
+                    catch (OperationCanceledException) when (IsDestroyed)
+                    {
+                        // The cancellation by the destruction of the container also happens when the scene is unloaded normally.
+                    }
                     catch (Exception exception)
                     {
                         Debug.LogException(exception);

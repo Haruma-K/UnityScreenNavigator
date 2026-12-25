@@ -1784,6 +1784,27 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Page
             }
 
             [Test]
+            public async Task Cleanupがコンテナの破棄によりキャンセルされる_例外をログに出さずアセットを一度だけ解放する()
+            {
+                var container = CreateContainer();
+                await PushPagesAsync(container, "home");
+                var eventLog = new List<string>();
+                var cleanup = new TaskCompletionSource<bool>();
+                container.Pages["home"].AddLifecycleEvent(
+                    new RecordingPageLifecycleEvent(eventLog, "home") { CleanupCompletion = cleanup.Task });
+                await TransitionWaiter.WaitAsync(container.Pop(playAnimation: false));
+                Assert.That(eventLog, Does.Contain("home.Cleanup"));
+
+                await DestroyContainerAsync(container);
+                cleanup.SetCanceled();
+                await Awaitable.NextFrameAsync();
+                await Awaitable.NextFrameAsync();
+
+                Assert.That(_scene.AssetLoader.ReleaseCount("home"), Is.EqualTo(1));
+                LogAssert.NoUnexpectedReceived();
+            }
+
+            [Test]
             public async Task ロード後にAssetLoaderを差し替えた_ロードに使ったAssetLoaderで解放する()
             {
                 var container = CreateContainer();

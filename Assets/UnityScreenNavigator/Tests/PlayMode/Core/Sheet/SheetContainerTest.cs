@@ -2288,6 +2288,33 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Sheet
             }
 
             [Test]
+            public async Task Cleanupがコンテナの破棄によりキャンセルされる_例外をログに出さずアセットを一度だけ解放する()
+            {
+                var container = CreateContainer();
+                _scene.CreatePrefab("home");
+                var eventLog = new List<string>();
+                var cleanup = new TaskCompletionSource<bool>();
+                LogAssert.Expect(LogType.Exception, "InvalidOperationException: home.Initialize failed.");
+                await WaitForExceptionAsync(container.Register("home", onLoad: loaded =>
+                {
+                    loaded.sheet.AddLifecycleEvent(new RecordingSheetLifecycleEvent(eventLog, "home")
+                    {
+                        FailingEvent = "home.Initialize",
+                        CleanupCompletion = cleanup.Task
+                    });
+                }));
+                Assert.That(eventLog, Does.Contain("home.Cleanup"));
+
+                await DestroyContainerAsync(container);
+                cleanup.SetCanceled();
+                await Awaitable.NextFrameAsync();
+                await Awaitable.NextFrameAsync();
+
+                Assert.That(_scene.AssetLoader.ReleaseCount("home"), Is.EqualTo(1));
+                LogAssert.NoUnexpectedReceived();
+            }
+
+            [Test]
             public async Task ロード後にAssetLoaderを差し替えた_ロードに使ったAssetLoaderで解放する()
             {
                 var container = CreateContainer();
