@@ -8,11 +8,9 @@ using System.Threading.Tasks;
 using NUnit.Framework;
 using UnityEngine;
 using UnityEngine.TestTools;
-using UnityScreenNavigator.Runtime.Core.Shared;
-using UnityScreenNavigator.Runtime.Core.Sheet;
 using UnityScreenNavigator.Tests.PlayMode.Core.Shared;
 using Object = UnityEngine.Object;
-using RuntimeSheet = UnityScreenNavigator.Runtime.Core.Sheet.Sheet;
+using RuntimeSheet = UnityScreenNavigator.Sheet;
 #if UNITY_ASSERTIONS
 using TransitionGuardException = UnityEngine.Assertions.AssertionException;
 #else

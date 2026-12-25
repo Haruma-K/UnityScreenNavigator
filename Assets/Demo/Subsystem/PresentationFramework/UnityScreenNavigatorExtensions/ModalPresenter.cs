@@ -1,6 +1,5 @@
 using UnityEngine;
 using UnityScreenNavigator;
-using UnityScreenNavigator.Runtime.Core.Modal;
 
 namespace Demo.Subsystem.PresentationFramework.UnityScreenNavigatorExtensions
 {

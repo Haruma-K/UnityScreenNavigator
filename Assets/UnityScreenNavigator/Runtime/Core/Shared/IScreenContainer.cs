@@ -1,6 +1,6 @@
-namespace UnityScreenNavigator.Runtime.Core.Shared
+namespace UnityScreenNavigator
 {
-    public interface IScreenContainer
+    internal interface IScreenContainer
     {
         bool IsInTransition { get; }
 

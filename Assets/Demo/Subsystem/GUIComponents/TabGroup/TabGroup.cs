@@ -4,7 +4,7 @@ using Cysharp.Threading.Tasks;
 using R3;
 using UnityEngine;
 using UnityEngine.UI;
-using UnityScreenNavigator.Runtime.Core.Sheet;
+using UnityScreenNavigator;
 
 namespace Demo.Subsystem.GUIComponents.TabGroup
 {

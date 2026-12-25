@@ -1,6 +1,6 @@
 ﻿using UnityEngine;
 
-namespace UnityScreenNavigator.Runtime.Core.Shared
+namespace UnityScreenNavigator
 {
     public sealed class SimpleTransitionAnimationBehaviour : TransitionAnimationBehaviour
     {

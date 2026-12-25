@@ -1,6 +1,6 @@
 using UnityEngine;
 using UnityEngine.Assertions;
-using UnityScreenNavigator.Runtime.Core.Modal;
+using UnityScreenNavigator;
 
 namespace Demo.Subsystem.PresentationFramework
 {

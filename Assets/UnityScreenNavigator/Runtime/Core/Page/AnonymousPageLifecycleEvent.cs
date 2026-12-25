@@ -3,7 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using UnityEngine;
 
-namespace UnityScreenNavigator.Runtime.Core.Page
+namespace UnityScreenNavigator
 {
     public sealed class AnonymousPageLifecycleEvent : IPageLifecycleEvent
     {

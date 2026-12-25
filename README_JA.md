@@ -463,7 +463,7 @@ Timelineを使って画面遷移アニメーションを作成することもで
 
 ```cs
 using UnityEngine;
-using UnityScreenNavigator.Runtime.Core.Page;
+using UnityScreenNavigator;
 
 public class SomePage : Page
 {
@@ -535,7 +535,7 @@ public interface IPageContainerCallbackReceiver
 
 ```cs
 using UnityEngine;
-using UnityScreenNavigator.Runtime.Core.Modal;
+using UnityScreenNavigator;
 
 public class SomeModal : Modal
 {
@@ -607,7 +607,7 @@ public interface IModalContainerCallbackReceiver
 
 ```cs
 using UnityEngine;
-using UnityScreenNavigator.Runtime.Core.Sheet;
+using UnityScreenNavigator;
 
 public class SomeSheet : Sheet
 {

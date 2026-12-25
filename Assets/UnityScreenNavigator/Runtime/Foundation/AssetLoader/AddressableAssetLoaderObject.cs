@@ -1,7 +1,7 @@
 #if USN_USE_ADDRESSABLES
 using UnityEngine;
 
-namespace UnityScreenNavigator.Runtime.Foundation.AssetLoader
+namespace UnityScreenNavigator
 {
     [CreateAssetMenu(fileName = "AddressableAssetLoader", menuName = "Resource Loader/Addressable Asset Loader")]
     public sealed class AddressableAssetLoaderObject : AssetLoaderObject, IAssetLoader

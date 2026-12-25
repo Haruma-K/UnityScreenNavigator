@@ -1,6 +1,6 @@
 ﻿using UnityEngine;
 
-namespace UnityScreenNavigator.Runtime.Core.Sheet
+namespace UnityScreenNavigator
 {
     public interface ISheetLifecycleEvent
     {

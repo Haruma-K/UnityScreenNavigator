@@ -1,10 +1,8 @@
 using System;
 using UnityEngine;
-using UnityScreenNavigator.Runtime.Core.Shared;
-using UnityScreenNavigator.Runtime.Foundation;
 using Object = UnityEngine.Object;
 
-namespace UnityScreenNavigator.Runtime.Core.Modal
+namespace UnityScreenNavigator
 {
     [Serializable]
     public sealed class ModalBackdropTransitionAnimationContainer

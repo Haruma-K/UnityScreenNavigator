@@ -1,7 +1,6 @@
 ﻿using UnityEngine;
-using UnityScreenNavigator.Runtime.Foundation.Animation;
 
-namespace UnityScreenNavigator.Runtime.Core.Shared
+namespace UnityScreenNavigator
 {
     public interface ITransitionAnimation : IAnimation
     {

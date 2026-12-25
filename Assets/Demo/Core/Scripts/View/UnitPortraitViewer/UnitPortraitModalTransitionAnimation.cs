@@ -1,6 +1,6 @@
 ﻿using Demo.Core.Scripts.View.UnitTypeInformation;
 using UnityEngine;
-using UnityScreenNavigator.Runtime.Core.Shared;
+using UnityScreenNavigator;
 
 namespace Demo.Core.Scripts.View.UnitPortraitViewer
 {

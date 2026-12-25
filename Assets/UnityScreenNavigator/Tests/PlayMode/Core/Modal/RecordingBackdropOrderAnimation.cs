@@ -1,6 +1,3 @@
-using UnityScreenNavigator.Runtime.Core.Modal;
-using UnityScreenNavigator.Runtime.Core.Shared;
-
 namespace UnityScreenNavigator.Tests.PlayMode.Core.Modal
 {
     public sealed class RecordingBackdropOrderAnimation : TransitionAnimationBehaviour

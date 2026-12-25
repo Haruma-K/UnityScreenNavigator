@@ -1,6 +1,6 @@
 using System.Collections.Generic;
 
-namespace UnityScreenNavigator.Runtime.Core.Modal
+namespace UnityScreenNavigator
 {
     internal readonly struct ModalPushContext
     {

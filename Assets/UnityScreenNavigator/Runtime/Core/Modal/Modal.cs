@@ -1,10 +1,7 @@
 ﻿using System;
 using UnityEngine;
-using UnityScreenNavigator.Runtime.Core.Shared;
-using UnityScreenNavigator.Runtime.Foundation;
-using UnityScreenNavigator.Runtime.Foundation.Animation;
 
-namespace UnityScreenNavigator.Runtime.Core.Modal
+namespace UnityScreenNavigator
 {
     [DisallowMultipleComponent]
     public class Modal : MonoBehaviour, IModalLifecycleEvent

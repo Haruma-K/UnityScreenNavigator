@@ -1,6 +1,6 @@
 ﻿using UnityEngine;
 
-namespace UnityScreenNavigator.Runtime.Core.Shared
+namespace UnityScreenNavigator
 {
     [CreateAssetMenu(menuName = "Screen Navigator/Simple Transition Animation")]
     public sealed class SimpleTransitionAnimationObject : TransitionAnimationObject

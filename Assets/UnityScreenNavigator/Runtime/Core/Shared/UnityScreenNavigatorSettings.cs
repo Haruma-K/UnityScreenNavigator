@@ -2,15 +2,12 @@
 using System.IO;
 using System.Linq;
 using UnityEngine;
-using UnityScreenNavigator.Runtime.Core.Modal;
-using UnityScreenNavigator.Runtime.Foundation;
-using UnityScreenNavigator.Runtime.Foundation.AssetLoader;
 #if UNITY_EDITOR
 using UnityEditor;
 
 #endif
 
-namespace UnityScreenNavigator.Runtime.Core.Shared
+namespace UnityScreenNavigator
 {
     internal sealed class UnityScreenNavigatorSettings : ScriptableObject
     {

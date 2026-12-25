@@ -457,7 +457,7 @@ you can write the processes associated with the lifecycle of the page.
 
 ```cs
 using UnityEngine;
-using UnityScreenNavigator.Runtime.Core.Page;
+using UnityScreenNavigator;
 
 public class SomePage : Page
 {
@@ -529,7 +529,7 @@ you can write the processes associated with the lifecycle of the modal.
 
 ```cs
 using UnityEngine;
-using UnityScreenNavigator.Runtime.Core.Modal;
+using UnityScreenNavigator;
 
 public class SomeModal : Modal
 {
@@ -601,7 +601,7 @@ you can write the processes associated with the lifecycle of the sheet.
 
 ```cs
 using UnityEngine;
-using UnityScreenNavigator.Runtime.Core.Sheet;
+using UnityScreenNavigator;
 
 public class SomeSheet : Sheet
 {

@@ -1,7 +1,7 @@
 using System;
 using System.Threading.Tasks;
 
-namespace UnityScreenNavigator.Runtime.Foundation.AssetLoader
+namespace UnityScreenNavigator
 {
     public interface IAssetLoadHandleSetter<T>
     {

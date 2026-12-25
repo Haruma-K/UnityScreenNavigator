@@ -3,9 +3,9 @@ using System.Collections.Generic;
 using System.Linq;
 using UnityEngine;
 
-namespace UnityScreenNavigator.Runtime.Core.Shared
+namespace UnityScreenNavigator
 {
-    public sealed class CompositeLifecycleEvent<TLifecycleEvent>
+    internal sealed class CompositeLifecycleEvent<TLifecycleEvent>
     {
         private readonly Dictionary<int, List<TLifecycleEvent>> _priorityToLifecycleEvent = new();
 

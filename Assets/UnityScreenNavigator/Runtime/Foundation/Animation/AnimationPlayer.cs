@@ -1,7 +1,7 @@
 ﻿using System;
 using System.Runtime.ExceptionServices;
 
-namespace UnityScreenNavigator.Runtime.Foundation.Animation
+namespace UnityScreenNavigator
 {
     internal class AnimationPlayer : IUpdatable
     {

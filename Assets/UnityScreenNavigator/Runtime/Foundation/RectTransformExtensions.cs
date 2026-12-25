@@ -1,6 +1,6 @@
 ﻿using UnityEngine;
 
-namespace UnityScreenNavigator.Runtime.Foundation
+namespace UnityScreenNavigator
 {
     internal static class RectTransformExtensions
     {

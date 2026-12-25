@@ -1,7 +1,7 @@
 ﻿using System.Collections.Generic;
 using UnityEngine;
 
-namespace UnityScreenNavigator.Runtime.Foundation.Animation
+namespace UnityScreenNavigator
 {
     internal delegate float CalcDeltaTime(float deltaTime);
 

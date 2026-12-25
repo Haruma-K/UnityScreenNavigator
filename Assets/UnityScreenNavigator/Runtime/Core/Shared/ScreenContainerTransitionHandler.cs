@@ -1,12 +1,9 @@
 using System;
 using System.Linq;
-using UnityScreenNavigator.Runtime.Core.Modal;
-using UnityScreenNavigator.Runtime.Core.Page;
-using UnityScreenNavigator.Runtime.Core.Sheet;
 
-namespace UnityScreenNavigator.Runtime.Core.Shared
+namespace UnityScreenNavigator
 {
-    public sealed class ScreenContainerTransitionHandler
+    internal sealed class ScreenContainerTransitionHandler
     {
         private readonly IScreenContainer _container;
         public bool IsInTransition { get; private set; }

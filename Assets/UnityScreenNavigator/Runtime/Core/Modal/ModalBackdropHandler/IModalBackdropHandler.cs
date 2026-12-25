@@ -1,6 +1,6 @@
 using UnityEngine;
 
-namespace UnityScreenNavigator.Runtime.Core.Modal
+namespace UnityScreenNavigator
 {
     internal interface IModalBackdropHandler
     {

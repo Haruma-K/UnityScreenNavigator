@@ -1,6 +1,6 @@
-namespace UnityScreenNavigator.Runtime.Core.Sheet
+namespace UnityScreenNavigator
 {
-    public sealed class SheetHideContext
+    internal sealed class SheetHideContext
     {
         private SheetHideContext(Sheet exitSheet)
         {

@@ -1,5 +1,4 @@
 ﻿using NUnit.Framework;
-using UnityScreenNavigator.Runtime.Foundation.Animation;
 
 namespace UnityScreenNavigator.Tests.PlayMode.Foundation
 {
