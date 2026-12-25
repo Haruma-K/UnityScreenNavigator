@@ -194,11 +194,12 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Page
                 RegisterPage("extra");
                 var transition = container.Push("details", playAnimation: false, pageId: "details", loadAsync: true);
 
-                var rejectedPush = IgnoreGuardLogsAsync(() => container.Push("extra", playAnimation: false, loadAsync: false));
-                var rejectedPop = IgnoreGuardLogsAsync(() => container.Pop(playAnimation: false));
+                await TransitionWaiter.WaitForFailureAsync<InvalidOperationException>(
+                    () => container.Push("extra", playAnimation: false, loadAsync: false));
+                await TransitionWaiter.WaitForFailureAsync<InvalidOperationException>(
+                    () => container.Pop(playAnimation: false));
 
-                Assert.That(rejectedPush.Exception, Is.Not.Null);
-                Assert.That(rejectedPop.Exception, Is.Not.Null);
+                Assert.That(container.IsInTransition, Is.True);
                 Assert.That(container.OrderedPagesIds, Is.EqualTo(new[] { "home" }));
                 Assert.That(container.Pages.Keys, Is.EquivalentTo(new[] { "home" }));
 
@@ -209,6 +210,17 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Page
 
                 await TransitionWaiter.WaitAsync(container.Pop(playAnimation: false));
                 Assert.That(container.OrderedPagesIds, Is.EqualTo(new[] { "home" }));
+            }
+
+            [Test]
+            public async Task リソースキーがnull_遷移を始めず拒否する()
+            {
+                var container = CreateContainer();
+
+                await TransitionWaiter.WaitForFailureAsync<ArgumentNullException>(
+                    () => container.Push(resourceKey: null, playAnimation: false));
+
+                Assert.That(container.IsInTransition, Is.False);
             }
 
             [Test]
@@ -396,18 +408,15 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Page
             }
 
             [Test]
-#if !UNITY_ASSERTIONS
-            [Ignore("PageContainer validates popCount only when Unity assertions are enabled.")]
-#endif
             public async Task 履歴が1枚で0枚または2枚戻ろうとする_履歴を変えず次の遷移を受け付ける(
                 [ValueSource(nameof(InvalidPopCounts))] int popCount)
             {
                 var container = CreateContainer();
                 await PushPagesAsync(container, "home");
 
-                var rejectedPop = IgnoreGuardLogsAsync(() => container.Pop(playAnimation: false, popCount: popCount));
+                await TransitionWaiter.WaitForFailureAsync<ArgumentOutOfRangeException>(
+                    () => container.Pop(playAnimation: false, popCount: popCount));
 
-                Assert.That(rejectedPop.Exception, Is.Not.Null);
                 Assert.That(container.IsInTransition, Is.False);
                 Assert.That(container.OrderedPagesIds, Is.EqualTo(new[] { "home" }));
                 Assert.That(container.Pages.Keys, Is.EquivalentTo(new[] { "home" }));
@@ -899,20 +908,6 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Page
                 var pageTransform = container.Pages["home"].transform;
 
                 Assert.That(PageContainer.Of(pageTransform), Is.SameAs(container));
-            }
-        }
-
-        private static Task IgnoreGuardLogsAsync(Func<Awaitable> request)
-        {
-            var previousIgnore = LogAssert.ignoreFailingMessages;
-            try
-            {
-                LogAssert.ignoreFailingMessages = true;
-                return request().AsTask();
-            }
-            finally
-            {
-                LogAssert.ignoreFailingMessages = previousIgnore;
             }
         }
 

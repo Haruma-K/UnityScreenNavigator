@@ -1,7 +1,6 @@
 ﻿using System;
 using System.Collections.Generic;
 using UnityEngine;
-using UnityEngine.Assertions;
 using UnityEngine.UI;
 
 namespace UnityScreenNavigator
@@ -318,9 +317,12 @@ namespace UnityScreenNavigator
             string pageId = null
         )
         {
-            Assert.IsNotNull(resourceKey);
-            Assert.IsFalse(IsInTransition,
-                "Cannot transition because the screen is already in transition.");
+            if (resourceKey == null)
+                throw new ArgumentNullException(nameof(resourceKey));
+
+            if (IsInTransition)
+                throw new InvalidOperationException(
+                    "Cannot transition because the screen is already in transition.");
 
             _transitionHandler.Begin();
 
@@ -378,11 +380,17 @@ namespace UnityScreenNavigator
 
         private async Awaitable PopAsync(bool playAnimation, int popCount = 1)
         {
-            Assert.IsTrue(popCount >= 1);
-            Assert.IsTrue(_pages.Count >= popCount,
-                "Cannot transition because the page count is less than the pop count.");
-            Assert.IsFalse(IsInTransition,
-                "Cannot transition because the screen is already in transition.");
+            if (popCount < 1)
+                throw new ArgumentOutOfRangeException(nameof(popCount), popCount,
+                    "Cannot transition because the pop count is less than 1.");
+
+            if (_pages.Count < popCount)
+                throw new ArgumentOutOfRangeException(nameof(popCount), popCount,
+                    "Cannot transition because the page count is less than the pop count.");
+
+            if (IsInTransition)
+                throw new InvalidOperationException(
+                    "Cannot transition because the screen is already in transition.");
 
             _transitionHandler.Begin();
 

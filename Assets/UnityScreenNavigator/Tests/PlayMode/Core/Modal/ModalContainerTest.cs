@@ -10,11 +10,6 @@ using UnityEngine.TestTools;
 using UnityScreenNavigator.Tests.PlayMode.Core.Shared;
 using Object = UnityEngine.Object;
 using RuntimeModal = UnityScreenNavigator.Modal;
-#if UNITY_ASSERTIONS
-using TransitionGuardException = UnityEngine.Assertions.AssertionException;
-#else
-using TransitionGuardException = System.InvalidOperationException;
-#endif
 
 namespace UnityScreenNavigator.Tests.PlayMode.Core.Modal
 {
@@ -204,9 +199,9 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Modal
                 RegisterModal("extra");
                 var transition = container.Push("details", playAnimation: false, modalId: "details", loadAsync: true);
 
-                await TransitionWaiter.WaitForFailureAsync<TransitionGuardException>(
+                await TransitionWaiter.WaitForFailureAsync<InvalidOperationException>(
                     () => container.Push("extra", playAnimation: false, loadAsync: false));
-                await TransitionWaiter.WaitForFailureAsync<TransitionGuardException>(
+                await TransitionWaiter.WaitForFailureAsync<InvalidOperationException>(
                     () => container.Pop(playAnimation: false));
 
                 Assert.That(_scene.AssetLoader.SyncLoadCount("extra"), Is.Zero);
@@ -221,6 +216,17 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Modal
 
                 await TransitionWaiter.WaitAsync(container.Pop(playAnimation: false));
                 Assert.That(container.OrderedModalIds, Is.EqualTo(new[] { "home" }));
+            }
+
+            [Test]
+            public async Task リソースキーがnull_遷移を始めず拒否する()
+            {
+                var container = CreateContainer();
+
+                await TransitionWaiter.WaitForFailureAsync<ArgumentNullException>(
+                    () => container.Push(resourceKey: null, playAnimation: false));
+
+                Assert.That(container.IsInTransition, Is.False);
             }
 
             [Test]
@@ -383,16 +389,13 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Modal
             }
 
             [Test]
-#if !UNITY_ASSERTIONS
-            [Ignore("ModalContainer validates popCount only when Unity assertions are enabled.")]
-#endif
             public async Task 履歴が1枚で0枚または2枚戻ろうとする_履歴を変えず次の遷移を受け付ける(
                 [ValueSource(nameof(InvalidPopCounts))] int popCount)
             {
                 var container = CreateContainer();
                 await PushModalsAsync(container, "home");
 
-                await TransitionWaiter.WaitForFailureAsync<UnityEngine.Assertions.AssertionException>(
+                await TransitionWaiter.WaitForFailureAsync<ArgumentOutOfRangeException>(
                     () => container.Pop(playAnimation: false, popCount: popCount));
 
                 Assert.That(container.IsInTransition, Is.False);

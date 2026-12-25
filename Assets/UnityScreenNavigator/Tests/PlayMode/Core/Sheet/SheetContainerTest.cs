@@ -10,11 +10,6 @@ using UnityEngine.TestTools;
 using UnityScreenNavigator.Tests.PlayMode.Core.Shared;
 using Object = UnityEngine.Object;
 using RuntimeSheet = UnityScreenNavigator.Sheet;
-#if UNITY_ASSERTIONS
-using TransitionGuardException = UnityEngine.Assertions.AssertionException;
-#else
-using TransitionGuardException = System.InvalidOperationException;
-#endif
 
 namespace UnityScreenNavigator.Tests.PlayMode.Core.Sheet
 {
@@ -209,19 +204,17 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Sheet
                 Assert.That(_scene.AssetLoader.ReleasedKeys, Is.Empty);
             }
 
-#if UNITY_ASSERTIONS
             [Test]
             public async Task リソースキーがnull_ロード前に登録を拒否する()
             {
                 var container = CreateContainer();
 
-                await TransitionWaiter.WaitForFailureAsync<UnityEngine.Assertions.AssertionException>(
+                await TransitionWaiter.WaitForFailureAsync<ArgumentNullException>(
                     async () => await container.Register(resourceKey: null));
 
                 Assert.That(container.Sheets, Is.Empty);
                 Assert.That(container.IsInTransition, Is.False);
             }
-#endif
 
             [Test]
             public async Task 描画順を指定する_RenderingOrderの昇順で同じ値は登録順に並べる()
@@ -674,9 +667,9 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Sheet
 
                 var transition = container.Show("details", playAnimation: false);
                 await RegisterSheetsAsync(container, "extra");
-                await TransitionWaiter.WaitForFailureAsync<TransitionGuardException>(
+                await TransitionWaiter.WaitForFailureAsync<InvalidOperationException>(
                     () => container.Show("extra", playAnimation: false));
-                await TransitionWaiter.WaitForFailureAsync<TransitionGuardException>(
+                await TransitionWaiter.WaitForFailureAsync<InvalidOperationException>(
                     () => container.Hide(playAnimation: false));
 
                 Assert.That(container.IsInTransition, Is.True);
@@ -706,24 +699,16 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Sheet
             }
 
             [Test]
-#if UNITY_ASSERTIONS
             public async Task 表示中のIDを指定する_再表示を拒否する()
-#else
-            public async Task アサーション無効で表示中のIDを指定する_IDを維持したままシートが非アクティブになる()
-#endif
             {
                 var container = CreateContainer();
                 await RegisterSheetsAsync(container, "home");
                 await TransitionWaiter.WaitAsync(container.Show("home", playAnimation: false));
 
-#if UNITY_ASSERTIONS
-                await TransitionWaiter.WaitForFailureAsync<UnityEngine.Assertions.AssertionException>(
+                await TransitionWaiter.WaitForFailureAsync<InvalidOperationException>(
                     () => container.Show("home", playAnimation: false));
+
                 Assert.That(container.ActiveSheet.gameObject.activeInHierarchy, Is.True);
-#else
-                await TransitionWaiter.WaitAsync(container.Show("home", playAnimation: false));
-                Assert.That(container.ActiveSheet.gameObject.activeInHierarchy, Is.False);
-#endif
                 Assert.That(container.IsInTransition, Is.False);
                 Assert.That(container.ActiveSheetId, Is.EqualTo("home"));
             }
@@ -805,27 +790,20 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Sheet
                 Assert.That(container.ActiveSheetId, Is.Null);
             }
 
-#if UNITY_ASSERTIONS
             [Test]
-            public async Task 表示中のキーを指定する_再表示の失敗をログに出して処理が未完了のまま残る()
+            public async Task 表示中のキーを指定する_再表示を拒否する()
             {
                 var container = CreateContainer();
                 await RegisterSheetsAsync(container, "home");
                 await TransitionWaiter.WaitAsync(container.Show("home", playAnimation: false));
 
-                // ShowAsync runs as a nested operation when the caller supplies a resource key.
-                LogAssert.Expect(LogType.Exception,
-                    new Regex("Cannot transition because the sheet is already active[.]"));
-                var transition = container.ShowByResourceKey("home", playAnimation: false).AsTask();
-                await Awaitable.NextFrameAsync();
-                await Awaitable.NextFrameAsync();
+                await TransitionWaiter.WaitForFailureAsync<InvalidOperationException>(
+                    () => container.ShowByResourceKey("home", playAnimation: false));
 
-                Assert.That(transition.IsCompleted, Is.False);
                 Assert.That(container.IsInTransition, Is.False);
                 Assert.That(container.ActiveSheetId, Is.EqualTo("home"));
                 Assert.That(container.ActiveSheet.gameObject.activeInHierarchy, Is.True);
             }
-#endif
         }
 
         public sealed class Hide : SheetContainerTest
@@ -880,23 +858,14 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Sheet
             }
 
             [Test]
-#if UNITY_ASSERTIONS
             public async Task 表示中のシートがない_遷移を始めず非表示を拒否する()
-#else
-            public async Task アサーション無効で表示中のシートがない_遷移開始後に失敗して遷移中のまま残る()
-#endif
             {
                 var container = CreateContainer();
 
-#if UNITY_ASSERTIONS
-                await TransitionWaiter.WaitForFailureAsync<UnityEngine.Assertions.AssertionException>(
+                await TransitionWaiter.WaitForFailureAsync<InvalidOperationException>(
                     () => container.Hide(playAnimation: false));
+
                 Assert.That(container.IsInTransition, Is.False);
-#else
-                await TransitionWaiter.WaitForFailureAsync<ArgumentNullException>(
-                    () => container.Hide(playAnimation: false));
-                Assert.That(container.IsInTransition, Is.True);
-#endif
                 Assert.That(container.ActiveSheetId, Is.Null);
             }
         }
