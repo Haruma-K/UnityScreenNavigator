@@ -1,6 +1,5 @@
 ﻿using System;
 using System.Collections.Generic;
-using System.Linq;
 using UnityEngine;
 
 namespace UnityScreenNavigator
@@ -36,13 +35,13 @@ namespace UnityScreenNavigator
 
         Awaitable ISheetLifecycleEvent.Initialize()
         {
-            return AwaitableExtensions.WhenAll(OnInitialize.Select(x => x.Invoke()).ToArray());
+            return LifecycleEventExecutor.ExecuteInParallel(OnInitialize, x => x.Invoke());
         }
 
 
         Awaitable ISheetLifecycleEvent.WillEnter()
         {
-            return AwaitableExtensions.WhenAll(OnWillEnter.Select(x => x.Invoke()).ToArray());
+            return LifecycleEventExecutor.ExecuteInParallel(OnWillEnter, x => x.Invoke());
         }
 
         void ISheetLifecycleEvent.DidEnter()
@@ -53,7 +52,7 @@ namespace UnityScreenNavigator
 
         Awaitable ISheetLifecycleEvent.WillExit()
         {
-            return AwaitableExtensions.WhenAll(OnWillExit.Select(x => x.Invoke()).ToArray());
+            return LifecycleEventExecutor.ExecuteInParallel(OnWillExit, x => x.Invoke());
         }
 
         void ISheetLifecycleEvent.DidExit()
@@ -64,7 +63,7 @@ namespace UnityScreenNavigator
 
         Awaitable ISheetLifecycleEvent.Cleanup()
         {
-            return AwaitableExtensions.WhenAll(OnCleanup.Select(x => x.Invoke()).ToArray());
+            return LifecycleEventExecutor.ExecuteInParallel(OnCleanup, x => x.Invoke());
         }
 
         public event Action OnDidEnter;
