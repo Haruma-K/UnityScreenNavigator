@@ -49,7 +49,7 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Page
                         loadedPage.page.AddLifecycleEvent(new RecordingPageLifecycleEvent(eventLog, "home"));
                     });
                 Assert.That(loadedPages, Has.Count.EqualTo(1));
-                await TransitionWaiter.Wait(transition);
+                await TransitionWaiter.WaitAsync(transition);
 
                 Assert.That(container.OrderedPagesIds, Is.EqualTo(new[] { "initial" }));
                 Assert.That(container.Pages.Keys, Is.EquivalentTo(new[] { "initial" }));
@@ -79,7 +79,7 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Page
                 var container = CreateContainer();
                 var homePrefab = RegisterPage("home");
                 AddAnimation(homePrefab, homePrefab.AnimationContainer.PushExitAnimations);
-                await TransitionWaiter.Wait(container.Push("home", playAnimation: false, loadAsync: false));
+                await TransitionWaiter.WaitAsync(container.Push("home", playAnimation: false, loadAsync: false));
                 var homeId = container.OrderedPagesIds[0];
                 var home = container.Pages[homeId];
 
@@ -102,7 +102,7 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Page
                 Assert.That(home.gameObject.activeInHierarchy, Is.True);
 
                 _scene.AssetLoader.CompleteAsyncLoad("details");
-                await TransitionWaiter.Wait(transition);
+                await TransitionWaiter.WaitAsync(transition);
 
                 Assert.That(_scene.AssetLoader.AsyncLoadCount("details"), Is.EqualTo(1));
                 Assert.That(_scene.AssetLoader.SyncLoadCount("details"), Is.Zero);
@@ -174,7 +174,7 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Page
                     Assert.That(other.Interactable, Is.EqualTo(!controlAllContainers));
 
                     _scene.AssetLoader.CompleteAsyncLoad("home");
-                    await TransitionWaiter.Wait(transition);
+                    await TransitionWaiter.WaitAsync(transition);
                     Assert.That(container.Interactable, Is.True);
                     Assert.That(other.Interactable, Is.True);
                 }
@@ -189,13 +189,13 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Page
             public async Task 遷移中にPushとPopを要求する_どちらも拒否し元の遷移完了後に再び遷移できる()
             {
                 var container = CreateContainer();
-                await PushPages(container, "home");
+                await PushPagesAsync(container, "home");
                 RegisterPage("details");
                 RegisterPage("extra");
                 var transition = container.Push("details", playAnimation: false, pageId: "details", loadAsync: true);
 
-                var rejectedPush = IgnoreGuardLogs(() => container.Push("extra", playAnimation: false, loadAsync: false));
-                var rejectedPop = IgnoreGuardLogs(() => container.Pop(playAnimation: false));
+                var rejectedPush = IgnoreGuardLogsAsync(() => container.Push("extra", playAnimation: false, loadAsync: false));
+                var rejectedPop = IgnoreGuardLogsAsync(() => container.Pop(playAnimation: false));
 
                 Assert.That(rejectedPush.Exception, Is.Not.Null);
                 Assert.That(rejectedPop.Exception, Is.Not.Null);
@@ -203,11 +203,11 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Page
                 Assert.That(container.Pages.Keys, Is.EquivalentTo(new[] { "home" }));
 
                 _scene.AssetLoader.CompleteAsyncLoad("details");
-                await TransitionWaiter.Wait(transition);
+                await TransitionWaiter.WaitAsync(transition);
                 Assert.That(container.OrderedPagesIds, Is.EqualTo(new[] { "home", "details" }));
                 Assert.That(container.IsInTransition, Is.False);
 
-                await TransitionWaiter.Wait(container.Pop(playAnimation: false));
+                await TransitionWaiter.WaitAsync(container.Pop(playAnimation: false));
                 Assert.That(container.OrderedPagesIds, Is.EqualTo(new[] { "home" }));
             }
 
@@ -215,17 +215,17 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Page
             public async Task 最上位ページがstack無効_次のページに置き換わり元の履歴を保持する()
             {
                 var container = CreateContainer();
-                await PushPages(container, "home");
+                await PushPagesAsync(container, "home");
                 RegisterPage("loading");
-                await TransitionWaiter.Wait(container.Push("loading", playAnimation: false, stack: false,
+                await TransitionWaiter.WaitAsync(container.Push("loading", playAnimation: false, stack: false,
                     pageId: "loading", loadAsync: false));
                 var loadingPage = container.Pages["loading"];
                 var loadingObject = loadingPage.gameObject;
                 Assert.That(loadingObject.activeInHierarchy, Is.True);
                 Assert.That(container.OrderedPagesIds, Is.EqualTo(new[] { "home", "loading" }));
 
-                await PushPages(container, "details");
-                await TransitionWaiter.WaitUntil(() => loadingObject == null, "the unstacked page to be destroyed");
+                await PushPagesAsync(container, "details");
+                await TransitionWaiter.WaitUntilAsync(() => loadingObject == null, "the unstacked page to be destroyed");
 
                 Assert.That(container.OrderedPagesIds, Is.EqualTo(new[] { "home", "details" }));
                 Assert.That(container.Pages.Keys, Is.EquivalentTo(new[] { "home", "details" }));
@@ -241,7 +241,7 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Page
                 _scene.CreatePrefab("home");
                 TestPage loadedPage = null;
 
-                await TransitionWaiter.Wait(container.Push<TestPage>("home", playAnimation: false,
+                await TransitionWaiter.WaitAsync(container.Push<TestPage>("home", playAnimation: false,
                     pageId: "home", loadAsync: false, onLoad: loaded => loadedPage = loaded.page));
 
                 Assert.That(loadedPage, Is.Not.Null);
@@ -255,7 +255,7 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Page
                 var container = CreateContainer();
                 _scene.CreatePrefab("home");
 
-                await TransitionWaiter.Wait(container.Push(typeof(TestPage), "home", playAnimation: false,
+                await TransitionWaiter.WaitAsync(container.Push(typeof(TestPage), "home", playAnimation: false,
                     pageId: "home", loadAsync: false));
 
                 Assert.That(container.Pages["home"], Is.TypeOf<TestPage>());
@@ -275,9 +275,9 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Page
                 AddAnimation(homePrefab, homePrefab.AnimationContainer.PopEnterAnimations);
                 var detailsPrefab = RegisterPage("details");
                 AddAnimation(detailsPrefab, detailsPrefab.AnimationContainer.PopExitAnimations);
-                await TransitionWaiter.Wait(container.Push("home", playAnimation: false,
+                await TransitionWaiter.WaitAsync(container.Push("home", playAnimation: false,
                     pageId: "home", loadAsync: false));
-                await TransitionWaiter.Wait(container.Push("details", playAnimation: false,
+                await TransitionWaiter.WaitAsync(container.Push("details", playAnimation: false,
                     pageId: "details", loadAsync: false));
                 var home = container.Pages["home"];
                 var homeRect = (RectTransform)home.transform;
@@ -285,8 +285,8 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Page
                 var exitPageObject = container.Pages["details"].gameObject;
                 var exitAnimation = exitPageObject.GetComponent<RecordingTransitionAnimation>();
 
-                await TransitionWaiter.Wait(container.Pop(playAnimation: false));
-                await TransitionWaiter.WaitUntil(() => exitPageObject == null, "the popped page to be destroyed");
+                await TransitionWaiter.WaitAsync(container.Pop(playAnimation: false));
+                await TransitionWaiter.WaitUntilAsync(() => exitPageObject == null, "the popped page to be destroyed");
 
                 Assert.That(container.OrderedPagesIds, Is.EqualTo(new[] { "home" }));
                 Assert.That(container.Pages.Keys, Is.EquivalentTo(new[] { "home" }));
@@ -312,11 +312,11 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Page
                 AddAnimation(middlePrefab, middlePrefab.AnimationContainer.PopExitAnimations);
                 var topPrefab = RegisterPage("top");
                 AddAnimation(topPrefab, topPrefab.AnimationContainer.PopExitAnimations);
-                await TransitionWaiter.Wait(container.Push("home", playAnimation: false,
+                await TransitionWaiter.WaitAsync(container.Push("home", playAnimation: false,
                     pageId: "home", loadAsync: false));
-                await TransitionWaiter.Wait(container.Push("middle", playAnimation: false,
+                await TransitionWaiter.WaitAsync(container.Push("middle", playAnimation: false,
                     pageId: "middle", loadAsync: false));
-                await TransitionWaiter.Wait(container.Push("top", playAnimation: false,
+                await TransitionWaiter.WaitAsync(container.Push("top", playAnimation: false,
                     pageId: "top", loadAsync: false));
                 var home = container.Pages["home"];
                 var middleObject = container.Pages["middle"].gameObject;
@@ -328,9 +328,9 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Page
 
                 var transition = container.Pop(playAnimation: true, popCount: 2);
                 Assert.That(container.IsInTransition, Is.True);
-                await TransitionWaiter.Wait(transition);
+                await TransitionWaiter.WaitAsync(transition);
                 Assert.That(container.IsInTransition, Is.False);
-                await TransitionWaiter.WaitUntil(() => middleObject == null && topObject == null,
+                await TransitionWaiter.WaitUntilAsync(() => middleObject == null && topObject == null,
                     "both popped pages to be destroyed");
 
                 Assert.That(container.OrderedPagesIds, Is.EqualTo(new[] { "home" }));
@@ -352,13 +352,13 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Page
             public async Task 履歴内の戻り先IDを指定する_指定ページまで戻る()
             {
                 var container = CreateContainer();
-                await PushPages(container, "home", "destination", "middle", "top");
+                await PushPagesAsync(container, "home", "destination", "middle", "top");
                 var destination = container.Pages["destination"];
                 var middleObject = container.Pages["middle"].gameObject;
                 var topObject = container.Pages["top"].gameObject;
 
-                await TransitionWaiter.Wait(container.Pop(playAnimation: false, destinationPageId: "destination"));
-                await TransitionWaiter.WaitUntil(() => middleObject == null && topObject == null,
+                await TransitionWaiter.WaitAsync(container.Pop(playAnimation: false, destinationPageId: "destination"));
+                await TransitionWaiter.WaitUntilAsync(() => middleObject == null && topObject == null,
                     "the pages above the destination to be destroyed");
 
                 Assert.That(container.OrderedPagesIds, Is.EqualTo(new[] { "home", "destination" }));
@@ -372,7 +372,7 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Page
             public async Task 最後のページのCleanupが未完了_先に履歴が空になりCleanup完了後にページを破棄する()
             {
                 var container = CreateContainer();
-                await PushPages(container, "home");
+                await PushPagesAsync(container, "home");
                 var exitPageObject = container.Pages["home"].gameObject;
                 var eventLog = new List<string>();
                 var cleanup = new TaskCompletionSource<bool>();
@@ -381,8 +381,8 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Page
                     CleanupCompletion = cleanup.Task
                 });
 
-                await TransitionWaiter.Wait(container.Pop(playAnimation: false));
-                await TransitionWaiter.WaitUntil(() => eventLog.Contains("home.Cleanup"), "Cleanup to start");
+                await TransitionWaiter.WaitAsync(container.Pop(playAnimation: false));
+                await TransitionWaiter.WaitUntilAsync(() => eventLog.Contains("home.Cleanup"), "Cleanup to start");
                 await Awaitable.NextFrameAsync();
 
                 Assert.That(container.OrderedPagesIds, Is.Empty);
@@ -391,7 +391,7 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Page
                 Assert.That(_scene.AssetLoader.ReleaseCount("home"), Is.Zero);
 
                 cleanup.SetResult(true);
-                await TransitionWaiter.WaitUntil(() => exitPageObject == null, "the last page to be destroyed");
+                await TransitionWaiter.WaitUntilAsync(() => exitPageObject == null, "the last page to be destroyed");
                 Assert.That(_scene.AssetLoader.ReleaseCount("home"), Is.EqualTo(1));
             }
 
@@ -403,16 +403,16 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Page
                 [ValueSource(nameof(InvalidPopCounts))] int popCount)
             {
                 var container = CreateContainer();
-                await PushPages(container, "home");
+                await PushPagesAsync(container, "home");
 
-                var rejectedPop = IgnoreGuardLogs(() => container.Pop(playAnimation: false, popCount: popCount));
+                var rejectedPop = IgnoreGuardLogsAsync(() => container.Pop(playAnimation: false, popCount: popCount));
 
                 Assert.That(rejectedPop.Exception, Is.Not.Null);
                 Assert.That(container.IsInTransition, Is.False);
                 Assert.That(container.OrderedPagesIds, Is.EqualTo(new[] { "home" }));
                 Assert.That(container.Pages.Keys, Is.EquivalentTo(new[] { "home" }));
 
-                await TransitionWaiter.Wait(container.Pop(playAnimation: false));
+                await TransitionWaiter.WaitAsync(container.Pop(playAnimation: false));
                 Assert.That(container.OrderedPagesIds, Is.Empty);
             }
 
@@ -420,7 +420,7 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Page
             public async Task 存在しない戻り先IDを指定する_遷移を始めず例外を返す()
             {
                 var container = CreateContainer();
-                await PushPages(container, "home");
+                await PushPagesAsync(container, "home");
                 var home = container.Pages["home"];
 
                 Assert.That(() => container.Pop(playAnimation: false, destinationPageId: "missing"),
@@ -449,12 +449,12 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Page
 
                 var transition = container.Push("home", playAnimation: false, loadAsync: false,
                     onLoad: loaded => loaded.page.AddLifecycleEvent(listener));
-                await TransitionWaiter.WaitUntil(() => eventLog.Contains("home.Initialize"), "Initialize to start");
+                await TransitionWaiter.WaitUntilAsync(() => eventLog.Contains("home.Initialize"), "Initialize to start");
                 await Awaitable.NextFrameAsync();
                 Assert.That(eventLog, Is.EqualTo(new[] { "home.Initialize" }));
 
                 initialize.SetResult(true);
-                await TransitionWaiter.Wait(transition);
+                await TransitionWaiter.WaitAsync(transition);
                 Assert.That(eventLog, Does.Contain("BeforePush"));
             }
 
@@ -462,7 +462,7 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Page
             public async Task WillPushExitが未完了_WillPushEnterを並行して始めて退場準備の完了を待つ()
             {
                 var container = CreateContainer();
-                await PushPages(container, "home");
+                await PushPagesAsync(container, "home");
                 RegisterPage("details");
                 var eventLog = new List<string>();
                 var willPushExit = new TaskCompletionSource<bool>();
@@ -474,7 +474,7 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Page
                 var transition = container.Push("details", playAnimation: false, loadAsync: false,
                     onLoad: loaded => loaded.page.AddLifecycleEvent(new RecordingPageLifecycleEvent(eventLog, "details")))
                     .AsTask();
-                await TransitionWaiter.WaitUntil(() => eventLog.Contains("home.WillPushExit"),
+                await TransitionWaiter.WaitUntilAsync(() => eventLog.Contains("home.WillPushExit"),
                     "WillPushExit to start");
                 await Awaitable.NextFrameAsync();
                 Assert.That(eventLog, Is.EqualTo(new[]
@@ -484,7 +484,7 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Page
                 Assert.That(transition.IsCompleted, Is.False);
 
                 willPushExit.SetResult(true);
-                await TransitionWaiter.Wait(transition);
+                await TransitionWaiter.WaitAsync(transition);
                 Assert.That(eventLog, Does.Contain("home.DidPushExit"));
             }
 
@@ -492,7 +492,7 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Page
             public async Task WillPopExitが未完了_WillPopEnterを並行して始めて退場準備の完了を待つ()
             {
                 var container = CreateContainer();
-                await PushPages(container, "home", "details");
+                await PushPagesAsync(container, "home", "details");
                 var eventLog = new List<string>();
                 var willPopExit = new TaskCompletionSource<bool>();
                 container.Pages["details"].AddLifecycleEvent(new RecordingPageLifecycleEvent(eventLog, "details")
@@ -502,14 +502,14 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Page
                 container.Pages["home"].AddLifecycleEvent(new RecordingPageLifecycleEvent(eventLog, "home"));
 
                 var transition = container.Pop(playAnimation: false).AsTask();
-                await TransitionWaiter.WaitUntil(() => eventLog.Contains("details.WillPopExit"),
+                await TransitionWaiter.WaitUntilAsync(() => eventLog.Contains("details.WillPopExit"),
                     "WillPopExit to start");
                 await Awaitable.NextFrameAsync();
                 Assert.That(eventLog, Is.EqualTo(new[] { "details.WillPopExit", "home.WillPopEnter" }));
                 Assert.That(transition.IsCompleted, Is.False);
 
                 willPopExit.SetResult(true);
-                await TransitionWaiter.Wait(transition);
+                await TransitionWaiter.WaitAsync(transition);
                 Assert.That(eventLog, Does.Contain("details.DidPopExit"));
             }
 
@@ -536,7 +536,7 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Page
                     }, priority: -1);
                 });
 
-                await TransitionWaiter.WaitUntil(
+                await TransitionWaiter.WaitUntilAsync(
                     () => eventLog.Contains("first.WillPushEnter") && eventLog.Contains("second.WillPushEnter"),
                     "both listeners with the lower priority to start");
                 await Awaitable.NextFrameAsync();
@@ -548,7 +548,7 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Page
                 Assert.That(eventLog, Does.Not.Contain("first.DidPushEnter"));
 
                 secondCompletion.SetResult(true);
-                await TransitionWaiter.WaitUntil(() => eventLog.Contains("second.WillPushEnterCompleted"),
+                await TransitionWaiter.WaitUntilAsync(() => eventLog.Contains("second.WillPushEnterCompleted"),
                     "the second lifecycle listener to finish");
                 await Awaitable.NextFrameAsync();
 
@@ -556,7 +556,7 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Page
                 Assert.That(eventLog, Does.Not.Contain("page.WillPushEnter"));
 
                 firstCompletion.SetResult(true);
-                await TransitionWaiter.Wait(transition);
+                await TransitionWaiter.WaitAsync(transition);
 
                 Assert.That(eventLog, Does.Contain("page.Initialize"));
                 Assert.That(eventLog, Does.Contain("first.WillPushEnterCompleted"));
@@ -596,7 +596,7 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Page
 
                 var transition = container.Push("home", playAnimation: false, loadAsync: false,
                     onLoad: loaded => loaded.page.AddLifecycleEvent(lifecycleEvent)).AsTask();
-                await TransitionWaiter.WaitUntil(() => startedHandlers.Contains("first"),
+                await TransitionWaiter.WaitUntilAsync(() => startedHandlers.Contains("first"),
                     "the first handler to start");
                 await Awaitable.NextFrameAsync();
                 Assert.That(startedHandlers, Is.EqualTo(new[] { "first", "second" }));
@@ -604,7 +604,7 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Page
 
                 firstCompletion.SetResult(true);
                 secondCompletion.SetResult(true);
-                await TransitionWaiter.Wait(transition);
+                await TransitionWaiter.WaitAsync(transition);
             }
 
             [Test]
@@ -625,7 +625,7 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Page
                     loaded.page.AddLifecycleEvent(failingListener);
                     loaded.page.AddLifecycleEvent(new RecordingPageLifecycleEvent(eventLog, "later"), priority: 1);
                 }).AsTask();
-                await TransitionWaiter.WaitUntil(() => eventLog.Contains("failing.WillPushEnter"),
+                await TransitionWaiter.WaitUntilAsync(() => eventLog.Contains("failing.WillPushEnter"),
                     "WillPushEnter to start");
                 await Awaitable.NextFrameAsync();
                 await Awaitable.NextFrameAsync();
@@ -654,7 +654,7 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Page
                 receiver.EventLog = eventLog;
                 receiver.ObservedContainer = container;
                 container.AddCallbackReceiver(receiver);
-                await TransitionWaiter.Wait(container.Push("home", playAnimation: false,
+                await TransitionWaiter.WaitAsync(container.Push("home", playAnimation: false,
                     pageId: "home", loadAsync: false,
                     onLoad: loaded => loaded.page.AddLifecycleEvent(new RecordingPageLifecycleEvent(eventLog, "home"))));
                 var home = container.Pages["home"];
@@ -666,7 +666,7 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Page
                 }));
                 eventLog.Clear();
 
-                await TransitionWaiter.Wait(container.Push("details", playAnimation: false,
+                await TransitionWaiter.WaitAsync(container.Push("details", playAnimation: false,
                     pageId: "details", loadAsync: false,
                     onLoad: loaded => loaded.page.AddLifecycleEvent(new RecordingPageLifecycleEvent(eventLog, "details"))));
                 Assert.That(receiver.PageIdsAtCallback, Is.EquivalentTo(new[] { "home" }));
@@ -675,11 +675,11 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Page
                 var details = container.Pages["details"];
                 var detailsObject = details.gameObject;
 
-                await TransitionWaiter.Wait(container.Pop(playAnimation: false));
+                await TransitionWaiter.WaitAsync(container.Pop(playAnimation: false));
                 Assert.That(receiver.PageIdsAtCallback, Is.EquivalentTo(new[] { "home", "details" }));
                 Assert.That(receiver.OrderedPageIdsAtCallback, Is.EqualTo(new[] { "home", "details" }));
                 Assert.That(receiver.IsInTransitionAtCallback, Is.True);
-                await TransitionWaiter.WaitUntil(() => detailsObject == null, "the details page to be destroyed");
+                await TransitionWaiter.WaitUntilAsync(() => detailsObject == null, "the details page to be destroyed");
 
                 Assert.That(eventLog, Is.EqualTo(new[]
                 {
@@ -706,15 +706,15 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Page
                 var container = CreateContainer();
                 var receiver = _scene.Canvas.gameObject.AddComponent<RecordingPageCallbackReceiver>();
                 container.AddCallbackReceiver(receiver);
-                await PushPages(container, "home");
+                await PushPagesAsync(container, "home");
                 Assert.That(receiver.Calls, Has.Count.EqualTo(2));
                 receiver.Calls.Clear();
 
                 container.RemoveCallbackReceiver(receiver);
-                await PushPages(container, "details");
+                await PushPagesAsync(container, "details");
                 var detailsObject = container.Pages["details"].gameObject;
-                await TransitionWaiter.Wait(container.Pop(playAnimation: false));
-                await TransitionWaiter.WaitUntil(() => detailsObject == null, "the details page to be destroyed");
+                await TransitionWaiter.WaitAsync(container.Pop(playAnimation: false));
+                await TransitionWaiter.WaitUntilAsync(() => detailsObject == null, "the details page to be destroyed");
 
                 Assert.That(receiver.Calls, Is.Empty);
             }
@@ -726,7 +726,7 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Page
                     pageContainer.gameObject.AddComponent<RecordingPageCallbackReceiver>());
                 var receiver = container.GetComponent<RecordingPageCallbackReceiver>();
 
-                await PushPages(container, "home");
+                await PushPagesAsync(container, "home");
 
                 var home = container.Pages["home"];
                 Assert.That(receiver.Calls, Is.EqualTo(new[]
@@ -753,7 +753,7 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Page
                 Assert.That(preload.IsCompleted, Is.False);
 
                 _scene.AssetLoader.CompleteAsyncLoad("home");
-                await TransitionWaiter.Wait(preload);
+                await TransitionWaiter.WaitAsync(preload);
 
                 Assert.That(container.IsPreloadRequested("home"), Is.True);
                 Assert.That(container.IsPreloaded("home"), Is.True);
@@ -769,7 +769,7 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Page
                 var container = CreateContainer();
                 RegisterPage("home");
 
-                await TransitionWaiter.WaitForFailure<TimeoutException>(() =>
+                await TransitionWaiter.WaitForFailureAsync<TimeoutException>(() =>
                 {
                     var preload = container.Preload("home", loadAsync: true);
                     _scene.AssetLoader.FailAsyncLoad("home", new TimeoutException());
@@ -787,7 +787,7 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Page
                 var container = CreateContainer();
                 RegisterPage("home");
 
-                await TransitionWaiter.Wait(container.Preload("home", loadAsync: false));
+                await TransitionWaiter.WaitAsync(container.Preload("home", loadAsync: false));
 
                 Assert.That(container.IsPreloadRequested("home"), Is.True);
                 Assert.That(container.IsPreloaded("home"), Is.True);
@@ -802,9 +802,9 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Page
             {
                 var container = CreateContainer();
                 RegisterPage("home");
-                await TransitionWaiter.Wait(container.Preload("home", loadAsync: false));
+                await TransitionWaiter.WaitAsync(container.Preload("home", loadAsync: false));
 
-                await TransitionWaiter.WaitForFailure<InvalidOperationException>(
+                await TransitionWaiter.WaitForFailureAsync<InvalidOperationException>(
                     () => container.Preload("home", loadAsync: false));
 
                 Assert.That(container.IsPreloadRequested("home"), Is.True);
@@ -822,7 +822,7 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Page
             {
                 var container = CreateContainer();
                 RegisterPage("home");
-                await TransitionWaiter.Wait(container.Preload("home", loadAsync: false));
+                await TransitionWaiter.WaitAsync(container.Preload("home", loadAsync: false));
 
                 container.ReleasePreloaded("home");
 
@@ -847,7 +847,7 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Page
             public async Task 破棄時のCleanupが有効_保持している全ページを後始末してアセットを解放する()
             {
                 var container = CreateContainer();
-                await PushPages(container, "home", "details");
+                await PushPagesAsync(container, "home", "details");
                 var eventLog = new List<string>();
                 container.Pages["home"].AddLifecycleEvent(new RecordingPageLifecycleEvent(eventLog, "home"));
                 container.Pages["details"].AddLifecycleEvent(new RecordingPageLifecycleEvent(eventLog, "details"));
@@ -857,7 +857,7 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Page
                 {
                     settings.CallCleanupWhenDestroy = true;
                     Object.Destroy(container.gameObject);
-                    await TransitionWaiter.WaitUntil(() => container == null, "the container to be destroyed");
+                    await TransitionWaiter.WaitUntilAsync(() => container == null, "the container to be destroyed");
                 }
                 finally
                 {
@@ -882,7 +882,7 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Page
                 Assert.That(PageContainer.Instances, Does.Contain(container));
 
                 Object.Destroy(containerObject);
-                await TransitionWaiter.WaitUntil(() => containerObject == null, "the container to be destroyed");
+                await TransitionWaiter.WaitUntilAsync(() => containerObject == null, "the container to be destroyed");
 
                 Assert.That(PageContainer.Find(containerName), Is.Null);
                 Assert.That(PageContainer.Instances.Exists(instance => ReferenceEquals(instance, container)), Is.False);
@@ -895,14 +895,14 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Page
             public async Task 表示中のページのTransformを指定する_所属するコンテナを返す()
             {
                 var container = CreateContainer();
-                await PushPages(container, "home");
+                await PushPagesAsync(container, "home");
                 var pageTransform = container.Pages["home"].transform;
 
                 Assert.That(PageContainer.Of(pageTransform), Is.SameAs(container));
             }
         }
 
-        private static Task IgnoreGuardLogs(Func<Awaitable> request)
+        private static Task IgnoreGuardLogsAsync(Func<Awaitable> request)
         {
             var previousIgnore = LogAssert.ignoreFailingMessages;
             try
@@ -933,12 +933,12 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Page
             return _scene.CreatePrefab(resourceKey).AddComponent<RuntimePage>();
         }
 
-        private async Task PushPages(PageContainer container, params string[] resourceKeys)
+        private async Task PushPagesAsync(PageContainer container, params string[] resourceKeys)
         {
             foreach (var resourceKey in resourceKeys)
             {
                 RegisterPage(resourceKey);
-                await TransitionWaiter.Wait(container.Push(resourceKey, playAnimation: false,
+                await TransitionWaiter.WaitAsync(container.Push(resourceKey, playAnimation: false,
                     pageId: resourceKey, loadAsync: false));
             }
         }
