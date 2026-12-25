@@ -167,10 +167,15 @@ namespace UnityScreenNavigator
 
         internal void AfterEnter(Sheet partnerSheet)
         {
-            _lifecycleEvents.ExecuteLifecycleEventsSequentially(x => x.DidEnter());
-
-            IsTransitioning = false;
-            TransitionAnimationType = null;
+            try
+            {
+                _lifecycleEvents.ExecuteLifecycleEventsSequentially(x => x.DidEnter());
+            }
+            finally
+            {
+                IsTransitioning = false;
+                TransitionAnimationType = null;
+            }
         }
 
         internal async Awaitable BeforeExit(Sheet partnerSheet)
@@ -218,12 +223,54 @@ namespace UnityScreenNavigator
 
         internal void AfterExit(Sheet partnerSheet)
         {
-            _lifecycleEvents.ExecuteLifecycleEventsSequentially(x => x.DidExit());
+            try
+            {
+                _lifecycleEvents.ExecuteLifecycleEventsSequentially(x => x.DidExit());
+            }
+            finally
+            {
+                // Accessing the destroyed sheet would replace the exception of the lifecycle event.
+                if (this != null)
+                    gameObject.SetActive(false);
+                IsTransitioning = false;
+                TransitionAnimationType = null;
+            }
+        }
 
-            gameObject.SetActive(false);
+        /// <summary>
+        ///     Captures the state that <see cref="BeforeEnter" /> and <see cref="BeforeExit" /> change,
+        ///     and returns the action to restore it.
+        /// </summary>
+        internal Action CaptureStateBeforeTransition()
+        {
+            var isActive = gameObject.activeSelf;
+            var alpha = _canvasGroup.alpha;
+            var progress = TransitionAnimationProgress;
+            var anchorMin = _rectTransform.anchorMin;
+            var anchorMax = _rectTransform.anchorMax;
+            var pivot = _rectTransform.pivot;
+            var sizeDelta = _rectTransform.sizeDelta;
+            var anchoredPosition = _rectTransform.anchoredPosition3D;
+            var localRotation = _rectTransform.localRotation;
+            var localScale = _rectTransform.localScale;
 
-            IsTransitioning = false;
-            TransitionAnimationType = null;
+            return () =>
+            {
+                IsTransitioning = false;
+                TransitionAnimationType = null;
+                // Do not notify it as progress because the transition animation has not been played.
+                TransitionAnimationProgress = progress;
+
+                _canvasGroup.alpha = alpha;
+                _rectTransform.anchorMin = anchorMin;
+                _rectTransform.anchorMax = anchorMax;
+                _rectTransform.pivot = pivot;
+                _rectTransform.sizeDelta = sizeDelta;
+                _rectTransform.anchoredPosition3D = anchoredPosition;
+                _rectTransform.localRotation = localRotation;
+                _rectTransform.localScale = localScale;
+                gameObject.SetActive(isActive);
+            };
         }
 
         internal void BeforeReleaseAndForget()

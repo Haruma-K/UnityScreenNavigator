@@ -1,4 +1,6 @@
+using System;
 using System.Collections.Generic;
+using System.Linq;
 using UnityEngine;
 
 namespace UnityScreenNavigator
@@ -7,14 +9,20 @@ namespace UnityScreenNavigator
     {
         private readonly RectTransform _containerTransform;
         private readonly IEnumerable<ISheetContainerCallbackReceiver> _callbackReceivers;
+        private readonly Func<bool> _isContainerDestroyed;
+        private readonly Func<string, Sheet, bool> _isRegistered;
 
         public SheetLifecycleHandler(
             RectTransform containerTransform,
-            IEnumerable<ISheetContainerCallbackReceiver> callbackReceivers
+            IEnumerable<ISheetContainerCallbackReceiver> callbackReceivers,
+            Func<bool> isContainerDestroyed,
+            Func<string, Sheet, bool> isRegistered
         )
         {
             _containerTransform = containerTransform;
             _callbackReceivers = callbackReceivers;
+            _isContainerDestroyed = isContainerDestroyed;
+            _isRegistered = isRegistered;
         }
 
         public Awaitable AfterLoad(SheetRegisterContext context)
@@ -22,62 +30,168 @@ namespace UnityScreenNavigator
             return context.Sheet.AfterLoad(_containerTransform);
         }
 
+        /// <summary>
+        ///     Executes the steps before the transition is committed.
+        ///     If any of them fail, the sheets are restored to the state before the transition
+        ///     and the exception is passed to the caller. The sheets unregistered in the meantime are not restored.
+        /// </summary>
         public async Awaitable BeforeShow(SheetShowContext context)
         {
-            foreach (var receiver in _callbackReceivers)
+            // The receivers may be modified by the callbacks, so enumerate a copy.
+            foreach (var receiver in _callbackReceivers.ToArray())
                 receiver.BeforeShow(context.EnterSheet, context.ExitSheet);
-            
-            var operations = new List<Awaitable>();
+
+            var restoreExitSheetState =
+                context.ExitSheet != null ? context.ExitSheet.CaptureStateBeforeTransition() : null;
+            var restoreEnterSheetState = context.EnterSheet.CaptureStateBeforeTransition();
+            try
+            {
+                var operations = new List<Awaitable>();
+                if (context.ExitSheet != null)
+                    operations.Add(ExecuteIfRegistered(context.ExitSheetId, context.ExitSheet,
+                        exitSheet => exitSheet.BeforeExit(context.EnterSheet)));
+
+                operations.Add(ExecuteIfRegistered(context.SheetId, context.EnterSheet,
+                    enterSheet => enterSheet.BeforeEnter(context.ExitSheet)));
+
+                await AwaitableExtensions.WhenAll(operations.ToArray());
+
+                // Check it here so that the state of the exit sheet is restored.
+                // If the container is also destroyed, the container cancels the transition instead.
+                // If the enter sheet was unregistered, the transition proceeds and finishes without an active sheet.
+                if (!_isContainerDestroyed()
+                    && context.EnterSheet == null
+                    && _isRegistered(context.SheetId, context.EnterSheet))
+                    throw new InvalidOperationException(
+                        "Cannot show the sheet because it was destroyed before the transition was committed.");
+            }
+            catch
+            {
+                // The sheets may have been destroyed while waiting.
+                // An unregistered sheet is only waiting for Cleanup or destruction, so do not show it again.
+                if (context.ExitSheet != null && _isRegistered(context.ExitSheetId, context.ExitSheet))
+                    restoreExitSheetState();
+                if (context.EnterSheet != null && _isRegistered(context.SheetId, context.EnterSheet))
+                    restoreEnterSheetState();
+                throw;
+            }
+        }
+
+        public Awaitable<IReadOnlyList<Exception>> ShowAndCollectExceptions(SheetShowContext context, bool playAnimation)
+        {
+            var operations = new List<Func<Awaitable>>();
+
             if (context.ExitSheet != null)
-                operations.Add(context.ExitSheet.BeforeExit(context.EnterSheet));
+                operations.Add(() => ExecuteIfRegistered(context.ExitSheetId, context.ExitSheet,
+                    exitSheet => exitSheet.Exit(playAnimation,
+                        GetPartnerIfRegistered(context.SheetId, context.EnterSheet))));
 
-            operations.Add(context.EnterSheet.BeforeEnter(context.ExitSheet));
+            operations.Add(() => ExecuteIfRegistered(context.SheetId, context.EnterSheet,
+                enterSheet => enterSheet.Enter(playAnimation,
+                    GetPartnerIfRegistered(context.ExitSheetId, context.ExitSheet))));
 
-            await AwaitableExtensions.WhenAll(operations.ToArray());
+            return LifecycleEventExecutor.ExecuteInParallelAndCollectExceptions(operations, x => x.Invoke());
         }
 
-        public async Awaitable Show(SheetShowContext context, bool playAnimation)
+        public IReadOnlyList<Exception> AfterShowAndCollectExceptions(SheetShowContext context)
         {
-            var operations = new List<Awaitable>();
+            var exceptions = new List<Exception>();
 
-            if (context.ExitSheet != null)
-                operations.Add(context.ExitSheet.Exit(playAnimation, context.EnterSheet).LogExceptionsAndContinue());
+            if (context.ExitSheet != null && _isRegistered(context.ExitSheetId, context.ExitSheet))
+                ExecuteAndCollectException(() => context.ExitSheet.AfterExit(context.EnterSheet), exceptions);
 
-            operations.Add(context.EnterSheet.Enter(playAnimation, context.ExitSheet).LogExceptionsAndContinue());
+            if (_isRegistered(context.SheetId, context.EnterSheet))
+                ExecuteAndCollectException(() => context.EnterSheet.AfterEnter(context.ExitSheet), exceptions);
 
-            await AwaitableExtensions.WhenAll(operations.ToArray());
-        }
-        
-        public void AfterShow(SheetShowContext context)
-        {
-            if (context.ExitSheet != null)
-                context.ExitSheet.AfterExit(context.EnterSheet);
+            // The receivers may be modified by the callbacks, so enumerate a copy.
+            foreach (var receiver in _callbackReceivers.ToArray())
+                ExecuteAndCollectException(() => receiver.AfterShow(context.EnterSheet, context.ExitSheet), exceptions);
 
-            context.EnterSheet.AfterEnter(context.ExitSheet);
-
-            foreach (var receiver in _callbackReceivers)
-                receiver.AfterShow(context.EnterSheet, context.ExitSheet);
+            return exceptions;
         }
 
-        public async Awaitable BeforeHide(SheetHideContext context)
+        public async Awaitable<IReadOnlyList<Exception>> BeforeHideAndCollectExceptions(SheetHideContext context)
         {
-            foreach (var receiver in _callbackReceivers)
-                receiver.BeforeHide(context.ExitSheet);
-            
-            await context.ExitSheet.BeforeExit(null);
+            var exceptions = new List<Exception>();
+
+            // The receivers may be modified by the callbacks, so enumerate a copy.
+            foreach (var receiver in _callbackReceivers.ToArray())
+                ExecuteAndCollectException(() => receiver.BeforeHide(context.ExitSheet), exceptions);
+
+            var operations = new List<Func<Awaitable>>
+            {
+                () => ExecuteIfRegistered(context.ExitSheetId, context.ExitSheet,
+                    exitSheet => exitSheet.BeforeExit(null))
+            };
+            exceptions.AddRange(
+                await LifecycleEventExecutor.ExecuteInParallelAndCollectExceptions(operations, x => x.Invoke()));
+            return exceptions;
         }
 
-        public Awaitable Hide(SheetHideContext context, bool playAnimation)
+        public Awaitable<IReadOnlyList<Exception>> HideAndCollectExceptions(SheetHideContext context, bool playAnimation)
         {
-            return context.ExitSheet.Exit(playAnimation, null).LogExceptionsAndContinue();
+            var operations = new List<Func<Awaitable>>
+            {
+                () => ExecuteIfRegistered(context.ExitSheetId, context.ExitSheet,
+                    exitSheet => exitSheet.Exit(playAnimation, null))
+            };
+            return LifecycleEventExecutor.ExecuteInParallelAndCollectExceptions(operations, x => x.Invoke());
         }
 
-        public void AfterHide(SheetHideContext context)
+        public IReadOnlyList<Exception> AfterHideAndCollectExceptions(SheetHideContext context)
         {
-            context.ExitSheet.AfterExit(null);
+            var exceptions = new List<Exception>();
 
-            foreach (var receiver in _callbackReceivers)
-                receiver.AfterHide(context.ExitSheet);
+            if (_isRegistered(context.ExitSheetId, context.ExitSheet))
+                ExecuteAndCollectException(() => context.ExitSheet.AfterExit(null), exceptions);
+
+            // The receivers may be modified by the callbacks, so enumerate a copy.
+            foreach (var receiver in _callbackReceivers.ToArray())
+                ExecuteAndCollectException(() => receiver.AfterHide(context.ExitSheet), exceptions);
+
+            return exceptions;
+        }
+
+        /// <summary>
+        ///     Executes the operation of the sheet only if the sheet is registered.
+        ///     If the sheet is unregistered during the operation, the exception thrown after that is ignored.
+        /// </summary>
+        private async Awaitable ExecuteIfRegistered(string sheetId, Sheet sheet, Func<Sheet, Awaitable> execute)
+        {
+            if (!_isRegistered(sheetId, sheet))
+                return;
+
+            try
+            {
+                await execute(sheet);
+            }
+            catch (Exception) when (!_isRegistered(sheetId, sheet))
+            {
+                // The unregistered sheet is destroyed later, so whether the operation fails depends on when it resumes.
+                // Ignore the exception so that the result of the transition does not depend on it.
+            }
+        }
+
+        /// <summary>
+        ///     Returns null if the partner has been unregistered, so that the result of the animation does not depend on
+        ///     whether the partner has already been destroyed.
+        /// </summary>
+        private Sheet GetPartnerIfRegistered(string partnerSheetId, Sheet partnerSheet)
+        {
+            // Return null, not the destroyed instance, because the sheets check the partner with the ?. operator.
+            return partnerSheet != null && _isRegistered(partnerSheetId, partnerSheet) ? partnerSheet : null;
+        }
+
+        private static void ExecuteAndCollectException(Action execute, List<Exception> exceptions)
+        {
+            try
+            {
+                execute();
+            }
+            catch (Exception exception)
+            {
+                exceptions.Add(exception);
+            }
         }
     }
-} 
+}
