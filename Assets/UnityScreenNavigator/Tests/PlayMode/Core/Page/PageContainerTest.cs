@@ -1097,6 +1097,26 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Page
             }
 
             [Test]
+            public async Task コンテナの生存中にCleanupがキャンセルされる_例外をログに出す()
+            {
+                var container = CreateContainer();
+                await PushPagesAsync(container, "home");
+                var page = container.Pages["home"];
+                var pageObject = page.gameObject;
+                var eventLog = new List<string>();
+                var cleanup = new TaskCompletionSource<bool>();
+                page.AddLifecycleEvent(
+                    new RecordingPageLifecycleEvent(eventLog, "home") { CleanupCompletion = cleanup.Task });
+                await TransitionWaiter.WaitAsync(container.Pop(playAnimation: false));
+                Assert.That(eventLog, Does.Contain("home.Cleanup"));
+
+                LogAssert.Expect(LogType.Exception,
+                    new Regex($"^({nameof(OperationCanceledException)}|{nameof(TaskCanceledException)}):"));
+                cleanup.SetCanceled();
+                await TransitionWaiter.WaitUntilAsync(() => pageObject == null, "the popped page to be destroyed");
+            }
+
+            [Test]
             public async Task WillPopExitの待機中にコンテナを破棄する_全アセットを一度だけ解放する()
             {
                 var container = CreateContainer();
@@ -1919,6 +1939,47 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Page
                 var pageTransform = container.Pages["home"].transform;
 
                 Assert.That(PageContainer.Of(pageTransform), Is.SameAs(container));
+            }
+
+            [Test]
+            public void 同じコンテナ内でキャッシュを使わずに再検索する_所属するコンテナを返す()
+            {
+                var container = CreateContainer();
+                var rectTransform = (RectTransform)new GameObject("Child", typeof(RectTransform)).transform;
+                rectTransform.SetParent(container.transform, false);
+                Assert.That(PageContainer.Of(rectTransform, useCache: true), Is.SameAs(container));
+
+                Assert.That(PageContainer.Of(rectTransform, useCache: false), Is.SameAs(container));
+                Assert.That(PageContainer.Of(rectTransform, useCache: true), Is.SameAs(container));
+            }
+
+            [Test]
+            public void 別のコンテナへ移動してキャッシュを使わずに再検索する_新しいコンテナを返す()
+            {
+                var originalContainer = CreateContainer();
+                var newContainer = CreateContainer();
+                var rectTransform = (RectTransform)new GameObject("Child", typeof(RectTransform)).transform;
+                rectTransform.SetParent(originalContainer.transform, false);
+                Assert.That(PageContainer.Of(rectTransform, useCache: true), Is.SameAs(originalContainer));
+
+                rectTransform.SetParent(newContainer.transform, false);
+
+                Assert.That(PageContainer.Of(rectTransform, useCache: false), Is.SameAs(newContainer));
+                Assert.That(PageContainer.Of(rectTransform, useCache: true), Is.SameAs(newContainer));
+            }
+
+            [Test]
+            public void コンテナの外へ移動してキャッシュを使わずに再検索する_古いキャッシュを削除する()
+            {
+                var container = CreateContainer();
+                var rectTransform = (RectTransform)new GameObject("Child", typeof(RectTransform)).transform;
+                rectTransform.SetParent(container.transform, false);
+                Assert.That(PageContainer.Of(rectTransform, useCache: true), Is.SameAs(container));
+
+                rectTransform.SetParent(_scene.Canvas.transform, false);
+
+                Assert.That(PageContainer.Of(rectTransform, useCache: false), Is.Null);
+                Assert.That(PageContainer.Of(rectTransform, useCache: true), Is.Null);
             }
         }
 

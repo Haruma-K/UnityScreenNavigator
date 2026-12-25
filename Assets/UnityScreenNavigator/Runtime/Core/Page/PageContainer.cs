@@ -179,10 +179,11 @@ namespace UnityScreenNavigator
             container = rectTransform.GetComponentInParent<PageContainer>();
             if (container != null)
             {
-                InstanceCacheByTransform.Add(id, container);
+                InstanceCacheByTransform[id] = container;
                 return container;
             }
 
+            InstanceCacheByTransform.Remove(id);
             return null;
         }
 

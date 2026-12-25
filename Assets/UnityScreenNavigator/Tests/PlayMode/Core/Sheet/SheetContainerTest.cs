@@ -2374,6 +2374,47 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Sheet
                 Assert.That(SheetContainer.Of(sheetTransform), Is.SameAs(container));
                 Assert.That(SheetContainer.Of((RectTransform)sheetTransform), Is.SameAs(container));
             }
+
+            [Test]
+            public void 同じコンテナ内でキャッシュを使わずに再検索する_所属するコンテナを返す()
+            {
+                var container = CreateContainer();
+                var rectTransform = (RectTransform)new GameObject("Child", typeof(RectTransform)).transform;
+                rectTransform.SetParent(container.transform, false);
+                Assert.That(SheetContainer.Of(rectTransform, useCache: true), Is.SameAs(container));
+
+                Assert.That(SheetContainer.Of(rectTransform, useCache: false), Is.SameAs(container));
+                Assert.That(SheetContainer.Of(rectTransform, useCache: true), Is.SameAs(container));
+            }
+
+            [Test]
+            public void 別のコンテナへ移動してキャッシュを使わずに再検索する_新しいコンテナを返す()
+            {
+                var originalContainer = CreateContainer();
+                var newContainer = CreateContainer();
+                var rectTransform = (RectTransform)new GameObject("Child", typeof(RectTransform)).transform;
+                rectTransform.SetParent(originalContainer.transform, false);
+                Assert.That(SheetContainer.Of(rectTransform, useCache: true), Is.SameAs(originalContainer));
+
+                rectTransform.SetParent(newContainer.transform, false);
+
+                Assert.That(SheetContainer.Of(rectTransform, useCache: false), Is.SameAs(newContainer));
+                Assert.That(SheetContainer.Of(rectTransform, useCache: true), Is.SameAs(newContainer));
+            }
+
+            [Test]
+            public void コンテナの外へ移動してキャッシュを使わずに再検索する_古いキャッシュを削除する()
+            {
+                var container = CreateContainer();
+                var rectTransform = (RectTransform)new GameObject("Child", typeof(RectTransform)).transform;
+                rectTransform.SetParent(container.transform, false);
+                Assert.That(SheetContainer.Of(rectTransform, useCache: true), Is.SameAs(container));
+
+                rectTransform.SetParent(_scene.Canvas.transform, false);
+
+                Assert.That(SheetContainer.Of(rectTransform, useCache: false), Is.Null);
+                Assert.That(SheetContainer.Of(rectTransform, useCache: true), Is.Null);
+            }
         }
 
         private static FieldInfo SerializedField<T>(string name)
