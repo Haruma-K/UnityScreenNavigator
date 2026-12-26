@@ -40,7 +40,7 @@ namespace UnityScreenNavigator
 
         private ResourcePreloader _resourcePreloader;
         private ScreenContainerTransitionHandler _transitionHandler;
-        public static List<PageContainer> Instances => Registry.Instances;
+        public static IReadOnlyList<PageContainer> Instances => Registry.Instances;
 
         // The container is not yet equal to null in OnDestroy, but the transition or the preload may resume synchronously there.
         private bool IsDestroyed => _isDestroyed || this == null;
@@ -61,7 +61,7 @@ namespace UnityScreenNavigator
         /// <summary>
         ///     List of PageIds sorted in the order they are stacked.
         /// </summary>
-        public IReadOnlyList<string> OrderedPagesIds => _orderedPageIds;
+        public IReadOnlyList<string> OrderedPageIds => _orderedPageIds;
 
         /// <summary>
         ///     Map of PageId to Page.
@@ -303,8 +303,7 @@ namespace UnityScreenNavigator
         /// <returns></returns>
         public Awaitable Pop(bool playAnimation, string destinationPageId)
         {
-            var popCount = PagePopContext.CalculatePopCount(_orderedPageIds, destinationPageId);
-            return LogTransitionExceptionsAndRethrow(PopAsync(playAnimation, popCount));
+            return LogTransitionExceptionsAndRethrow(PopToDestinationAsync(playAnimation, destinationPageId));
         }
 
         private async Awaitable PushAsync(
@@ -402,6 +401,12 @@ namespace UnityScreenNavigator
                 CleanupAndReleaseAsync(new[] { context.EnterPage }).Forget();
                 throw;
             }
+        }
+
+        private async Awaitable PopToDestinationAsync(bool playAnimation, string destinationPageId)
+        {
+            var popCount = PagePopContext.CalculatePopCount(_orderedPageIds, destinationPageId);
+            await PopAsync(playAnimation, popCount);
         }
 
         private async Awaitable PopAsync(bool playAnimation, int popCount = 1)

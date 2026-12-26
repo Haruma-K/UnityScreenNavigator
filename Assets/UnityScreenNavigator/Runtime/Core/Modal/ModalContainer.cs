@@ -44,7 +44,7 @@ namespace UnityScreenNavigator
         private ModalLifecycleHandler _lifecycleHandler;
         private ResourcePreloader _resourcePreloader;
         private ScreenContainerTransitionHandler _transitionHandler;
-        public static List<ModalContainer> Instances => Registry.Instances;
+        public static IReadOnlyList<ModalContainer> Instances => Registry.Instances;
 
         // The container is not yet equal to null in OnDestroy, but the transition may resume synchronously there.
         private bool IsDestroyed => _isDestroyed || this == null;
@@ -310,8 +310,7 @@ namespace UnityScreenNavigator
         /// <returns></returns>
         public Awaitable Pop(bool playAnimation, string destinationModalId)
         {
-            var popCount = ModalPopContext.CalculatePopCount(_orderedModalIds, destinationModalId);
-            return LogTransitionExceptionsAndRethrow(PopAsync(playAnimation, popCount));
+            return LogTransitionExceptionsAndRethrow(PopToDestinationAsync(playAnimation, destinationModalId));
         }
 
         private async Awaitable PushAsync(
@@ -398,6 +397,12 @@ namespace UnityScreenNavigator
                 CleanupAndReleaseAsync(new[] { context.EnterModal }).Forget();
                 throw;
             }
+        }
+
+        private async Awaitable PopToDestinationAsync(bool playAnimation, string destinationModalId)
+        {
+            var popCount = ModalPopContext.CalculatePopCount(_orderedModalIds, destinationModalId);
+            await PopAsync(playAnimation, popCount);
         }
 
         private async Awaitable PopAsync(bool playAnimation, int popCount = 1)

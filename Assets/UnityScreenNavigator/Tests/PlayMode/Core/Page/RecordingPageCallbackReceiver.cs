@@ -35,7 +35,7 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Page
             if (ObservedContainer != null)
             {
                 PageIdsAtCallback = ObservedContainer.Pages.Keys.ToArray();
-                OrderedPageIdsAtCallback = ObservedContainer.OrderedPagesIds.ToArray();
+                OrderedPageIdsAtCallback = ObservedContainer.OrderedPageIds.ToArray();
                 IsInTransitionAtCallback = ObservedContainer.IsInTransition;
             }
 

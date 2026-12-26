@@ -53,6 +53,26 @@ namespace UnityScreenNavigator.Tests.EditMode.Core.Shared
             }
         }
 
+        public sealed class Instances : ContainerRegistryTest
+        {
+            [Test]
+            public void 登録を追跡する読み取り専用の一覧を返す()
+            {
+                var container = CreatePageContainer("Page");
+                var instances = _registry.Instances;
+
+                _registry.AddInstance(container);
+
+                Assert.That(_registry.Instances, Is.SameAs(instances));
+                Assert.That(instances, Is.EqualTo(new[] { container }));
+                Assert.Throws<NotSupportedException>(() => ((IList<PageContainer>)instances).Clear());
+
+                _registry.RemoveInstance(container);
+
+                Assert.That(instances, Is.Empty);
+            }
+        }
+
         public sealed class AddInstance : ContainerRegistryTest
         {
             [Test]

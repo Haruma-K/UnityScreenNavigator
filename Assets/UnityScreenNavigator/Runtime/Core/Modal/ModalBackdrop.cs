@@ -63,7 +63,7 @@ namespace UnityScreenNavigator
             }
         }
 
-        public void Setup(RectTransform parentTransform, int modalIndex)
+        internal void Setup(RectTransform parentTransform, int modalIndex)
         {
             _parentTransform = parentTransform;
             _rectTransform.FillParent(_parentTransform);

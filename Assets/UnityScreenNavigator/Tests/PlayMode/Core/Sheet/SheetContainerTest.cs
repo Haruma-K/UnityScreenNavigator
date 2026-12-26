@@ -491,7 +491,7 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Sheet
                     {
                         foundContainer = SheetContainer.Find(containerName);
                         instancesContainDestroyedContainer =
-                            SheetContainer.Instances.Exists(instance => ReferenceEquals(instance, container));
+                            SheetContainer.Instances.Any(instance => ReferenceEquals(instance, container));
                     }
                 }
             }
@@ -2488,7 +2488,7 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Sheet
                 await TransitionWaiter.WaitUntilAsync(() => container == null, "the container to be destroyed");
 
                 Assert.That(SheetContainer.Find(containerName), Is.Null);
-                Assert.That(SheetContainer.Instances.Exists(instance => ReferenceEquals(instance, container)),
+                Assert.That(SheetContainer.Instances.Any(instance => ReferenceEquals(instance, container)),
                     Is.False);
             }
         }

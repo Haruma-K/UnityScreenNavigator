@@ -60,7 +60,12 @@ namespace UnityScreenNavigator
             }
 
             if (popCount == orderedPageIds.Count)
-                throw new Exception($"The page with id '{destinationPageId}' is not found.");
+                throw new ArgumentException($"The page with id '{destinationPageId}' is not found.",
+                    nameof(destinationPageId));
+
+            if (popCount == 0)
+                throw new ArgumentException($"The page with id '{destinationPageId}' is already the top page.",
+                    nameof(destinationPageId));
 
             return popCount;
         }

@@ -12,8 +12,14 @@ namespace UnityScreenNavigator
 #endif
 
         private readonly Dictionary<string, TContainer> _instanceCacheByName = new();
+        private readonly List<TContainer> _instances = new();
 
-        internal List<TContainer> Instances { get; } = new();
+        internal IReadOnlyList<TContainer> Instances { get; }
+
+        internal ContainerRegistry()
+        {
+            Instances = _instances.AsReadOnly();
+        }
 
         internal void AddName(string containerName, TContainer container)
         {
@@ -22,7 +28,7 @@ namespace UnityScreenNavigator
 
         internal void AddInstance(TContainer container)
         {
-            Instances.Add(container);
+            _instances.Add(container);
         }
 
         internal void RemoveName(string containerName, TContainer container)
@@ -48,7 +54,7 @@ namespace UnityScreenNavigator
 
         internal void RemoveInstance(TContainer container)
         {
-            Instances.Remove(container);
+            _instances.Remove(container);
         }
 
         internal TContainer Of(Transform transform, bool useCache)
