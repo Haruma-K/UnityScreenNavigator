@@ -1267,6 +1267,43 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Sheet
                 }
             }
 
+            [TestCase(false)]
+            [TestCase(true)]
+            public async Task 遷移中に操作可否を変更する_指定値を保持しつつ完了まで操作を禁止する(bool interactable)
+            {
+                var container = CreateContainer();
+                var canvasGroup = container.GetComponent<CanvasGroup>();
+                container.Interactable = !interactable;
+                await RegisterSheetsAsync(container, "home");
+                var willEnter = HoldWillEnter(container.Sheets["home"]);
+                var settings = UnityScreenNavigatorSettings.Instance;
+                var previousEnableInteraction = settings.EnableInteractionInTransition;
+                var previousControlAll = settings.ControlInteractionsOfAllContainers;
+                try
+                {
+                    settings.EnableInteractionInTransition = false;
+                    settings.ControlInteractionsOfAllContainers = false;
+                    var transition = container.Show("home", playAnimation: false);
+
+                    Assert.That(container.IsInTransition, Is.True);
+                    Assert.That(container.Interactable, Is.EqualTo(!interactable));
+                    Assert.That(canvasGroup.interactable, Is.False);
+                    container.Interactable = interactable;
+                    Assert.That(container.Interactable, Is.EqualTo(interactable));
+                    Assert.That(canvasGroup.interactable, Is.False);
+
+                    willEnter.SetResult(true);
+                    await TransitionWaiter.WaitAsync(transition);
+                    Assert.That(container.Interactable, Is.EqualTo(interactable));
+                    Assert.That(canvasGroup.interactable, Is.EqualTo(interactable));
+                }
+                finally
+                {
+                    settings.EnableInteractionInTransition = previousEnableInteraction;
+                    settings.ControlInteractionsOfAllContainers = previousControlAll;
+                }
+            }
+
             [Test]
             public async Task 遷移中_ShowとHideを拒否しRegisterは受け付ける()
             {

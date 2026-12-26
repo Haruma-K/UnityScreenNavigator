@@ -502,6 +502,43 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Modal
                 }
             }
 
+            [TestCase(false)]
+            [TestCase(true)]
+            public async Task 遷移中に操作可否を変更する_指定値を保持しつつ完了まで操作を禁止する(bool interactable)
+            {
+                var container = CreateContainer();
+                var canvasGroup = container.GetComponent<CanvasGroup>();
+                container.Interactable = !interactable;
+                RegisterModal("home");
+                var settings = UnityScreenNavigatorSettings.Instance;
+                var previousEnableInteraction = settings.EnableInteractionInTransition;
+                var previousControlAll = settings.ControlInteractionsOfAllContainers;
+                try
+                {
+                    settings.EnableInteractionInTransition = false;
+                    settings.ControlInteractionsOfAllContainers = false;
+                    _scene.AssetLoader.CompletesImmediately = false;
+                    var transition = container.Push("home", playAnimation: false);
+
+                    Assert.That(container.IsInTransition, Is.True);
+                    Assert.That(container.Interactable, Is.EqualTo(!interactable));
+                    Assert.That(canvasGroup.interactable, Is.False);
+                    container.Interactable = interactable;
+                    Assert.That(container.Interactable, Is.EqualTo(interactable));
+                    Assert.That(canvasGroup.interactable, Is.False);
+
+                    _scene.AssetLoader.CompleteLoad("home");
+                    await TransitionWaiter.WaitAsync(transition);
+                    Assert.That(container.Interactable, Is.EqualTo(interactable));
+                    Assert.That(canvasGroup.interactable, Is.EqualTo(interactable));
+                }
+                finally
+                {
+                    settings.EnableInteractionInTransition = previousEnableInteraction;
+                    settings.ControlInteractionsOfAllContainers = previousControlAll;
+                }
+            }
+
             [Test]
             public async Task 遷移中にPushとPopを要求する_どちらも拒否し元の遷移完了後に再び遷移できる()
             {
