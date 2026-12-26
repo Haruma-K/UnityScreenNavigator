@@ -44,7 +44,7 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Shared
             ChangeAlphaAndLayout();
             _playbackUpdateCount++;
 
-            // Fail on the second update because the progress reported at the start may arrive after the first one.
+            // Allow tests to destroy the container after observing the first playback update.
             if (_playbackUpdateCount == 2)
                 throw new InvalidOperationException("SetTime failed.");
         }

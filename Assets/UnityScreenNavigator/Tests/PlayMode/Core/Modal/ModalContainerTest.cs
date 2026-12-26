@@ -873,6 +873,44 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Modal
             private static readonly int[] SingleAndMultiplePopCounts = { 1, 2 };
 
             [Test]
+            public async Task アニメーション付きのPush直後にPopする_退場アニメーションの時刻に応じた進捗を通知する()
+            {
+                var container = CreateContainer(configureBeforeAwake: modalContainer =>
+                    SerializedField<ModalContainer>("_backdropStrategy")
+                        .SetValue(modalContainer, ModalBackdropStrategy.OnlyFirstBackdrop));
+                await PushModalsAsync(container, "home");
+                RegisterModal("details");
+                var popProgress = new List<float>();
+                var exitAnimationProgress = new List<float>();
+
+                await TransitionWaiter.WaitAsync(PushThenPopAsync());
+
+                Assert.That(popProgress.First(), Is.Zero);
+                Assert.That(popProgress.Last(), Is.EqualTo(1f));
+                Assert.That(popProgress, Is.EqualTo(exitAnimationProgress));
+                Assert.That(popProgress, Is.Ordered);
+
+                async Awaitable PushThenPopAsync()
+                {
+                    await container.Push("details", playAnimation: true, onLoad: loaded =>
+                    {
+                        var modal = loaded.modal;
+                        AddAnimation(modal, modal.AnimationContainer.EnterAnimations);
+                        var exitAnimation = AddAnimation(modal, modal.AnimationContainer.ExitAnimations);
+                        modal.TransitionAnimationProgressChanged += progress =>
+                        {
+                            if (modal.TransitionAnimationType != ModalTransitionAnimationType.Exit)
+                                return;
+
+                            popProgress.Add(progress);
+                            exitAnimationProgress.Add(exitAnimation.LastTime / exitAnimation.Duration);
+                        };
+                    });
+                    await container.Pop(playAnimation: true);
+                }
+            }
+
+            [Test]
             public async Task アニメーションありで複数枚戻る_上のモーダルから順に後始末して解放する()
             {
                 var container = CreateContainer();

@@ -777,8 +777,6 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Sheet
                 Assert.That(enter.RectTransform.offsetMin, Is.EqualTo(Vector2.zero));
                 Assert.That(enter.RectTransform.offsetMax, Is.EqualTo(Vector2.zero));
 
-                // Progress<T> posts playback updates, even when the animation finishes in one frame.
-                await Awaitable.NextFrameAsync();
                 Assert.That(exitProgress.First(), Is.Zero);
                 Assert.That(exitProgress.Last(), Is.EqualTo(1f));
                 Assert.That(enterProgress.Count, Is.GreaterThan(2));
