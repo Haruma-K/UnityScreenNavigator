@@ -1,6 +1,7 @@
 ﻿using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Runtime.ExceptionServices;
 using System.Threading;
 using UnityEngine;
 using UnityEngine.UI;
@@ -391,12 +392,12 @@ namespace UnityScreenNavigator
             }
 
             if (IsDestroyed)
-                throw await CreateContainerDestroyedExceptionAsync(transitionExceptions);
+                throw CreateContainerDestroyedExceptionFromTransitionExceptions(transitionExceptions);
 
             // Resource cleanup isn't tied to the transition itself, so it should be handled asynchronously in the background.
             CleanupAndReleaseAsync(removedPages).Forget();
 
-            await ThrowFlattenedExceptions(transitionExceptions);
+            ThrowFlattenedExceptions(transitionExceptions);
         }
 
         /// <summary>
@@ -476,12 +477,12 @@ namespace UnityScreenNavigator
             }
 
             if (IsDestroyed)
-                throw await CreateContainerDestroyedExceptionAsync(transitionExceptions);
+                throw CreateContainerDestroyedExceptionFromTransitionExceptions(transitionExceptions);
 
             // Resource cleanup isn't tied to the transition itself, so it should be handled asynchronously in the background.
             CleanupAndReleaseAsync(removedPages).Forget();
 
-            await ThrowFlattenedExceptions(transitionExceptions);
+            ThrowFlattenedExceptions(transitionExceptions);
         }
 
         /// <summary>
@@ -507,32 +508,31 @@ namespace UnityScreenNavigator
         }
 
         /// <summary>
-        ///     Throws the exceptions by the same rules as <see cref="LifecycleEventExecutor.ThrowCollectedExceptions" />,
-        ///     but does not nest <see cref="AggregateException" /> even if multiple lifecycle events of a page fail.
+        ///     Throws the exception returned by <see cref="LifecycleEventExecutor.CombineExceptions" />,
+        ///     flattening it if it is an <see cref="AggregateException" />.
         /// </summary>
-        private static async Awaitable ThrowFlattenedExceptions(IReadOnlyList<Exception> exceptions)
+        private static void ThrowFlattenedExceptions(IReadOnlyList<Exception> exceptions)
         {
-            try
-            {
-                await LifecycleEventExecutor.ThrowCollectedExceptions(exceptions);
-            }
-            catch (AggregateException aggregateException)
-            {
+            var exception = LifecycleEventExecutor.CombineExceptions(exceptions);
+            if (exception == null)
+                return;
+
+            if (exception is AggregateException aggregateException)
                 throw aggregateException.Flatten();
-            }
+
+            ExceptionDispatchInfo.Capture(exception).Throw();
         }
 
         /// <summary>
         ///     Creates the only exception that is passed to the caller when the container is destroyed during the transition.
-        ///     The exceptions collected until then are set to <see cref="Exception.InnerException" />.
+        ///     If the transition failed, the flattened failure is set to <see cref="Exception.InnerException" />.
         /// </summary>
-        private static async Awaitable<OperationCanceledException> CreateContainerDestroyedExceptionAsync(
-            IReadOnlyList<Exception> transitionExceptions
-        )
+        private static OperationCanceledException CreateContainerDestroyedExceptionFromTransitionExceptions(
+            IReadOnlyList<Exception> transitionExceptions)
         {
             try
             {
-                await ThrowFlattenedExceptions(transitionExceptions);
+                ThrowFlattenedExceptions(transitionExceptions);
             }
             catch (OperationCanceledException)
             {

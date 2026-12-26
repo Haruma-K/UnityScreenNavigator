@@ -75,6 +75,42 @@ namespace UnityScreenNavigator
         }
 
         /// <summary>
+        ///     Returns the exception that <see cref="AwaitableExtensions.WhenAll" /> would throw for the collected exceptions.
+        ///     If there are no exceptions, it returns <c>null</c>.
+        /// </summary>
+        internal static Exception? CombineExceptions(IReadOnlyList<Exception> exceptions)
+        {
+            if (exceptions == null)
+                return null;
+
+            Exception? firstFault = null;
+            OperationCanceledException? firstCancellation = null;
+            List<Exception>? faults = null;
+            for (var index = 0; index < exceptions.Count; index++)
+            {
+                var exception = exceptions[index];
+                if (exception is OperationCanceledException cancellation)
+                {
+                    firstCancellation ??= cancellation;
+                }
+                else if (firstFault == null)
+                {
+                    firstFault = exception;
+                }
+                else
+                {
+                    faults ??= new List<Exception> { firstFault };
+                    faults.Add(exception);
+                }
+            }
+
+            if (faults != null)
+                return new AggregateException(faults);
+
+            return firstFault ?? firstCancellation;
+        }
+
+        /// <summary>
         ///     Throws the collected exceptions by the same rules as <see cref="AwaitableExtensions.WhenAll" />.
         ///     The exceptions are thrown when the returned <see cref="Awaitable" /> is awaited, not when this method is called.
         ///     If there are no exceptions, it completes successfully.
