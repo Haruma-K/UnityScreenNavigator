@@ -4,6 +4,6 @@ namespace UnityScreenNavigator
     {
         bool IsInTransition { get; }
 
-        bool Interactable { get; set; }
+        void SetInteractionLocked(bool locked);
     }
 }

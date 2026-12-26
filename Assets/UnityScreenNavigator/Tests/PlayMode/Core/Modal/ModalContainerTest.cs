@@ -487,13 +487,50 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Modal
 
                     _scene.AssetLoader.CompletesImmediately = false;
                     var transition = container.Push("home", playAnimation: false);
-                    Assert.That(container.Interactable, Is.False);
-                    Assert.That(other.Interactable, Is.EqualTo(!controlAllContainers));
+                    Assert.That(container.GetComponent<CanvasGroup>().interactable, Is.False);
+                    Assert.That(other.GetComponent<CanvasGroup>().interactable, Is.EqualTo(!controlAllContainers));
 
                     _scene.AssetLoader.CompleteLoad("home");
                     await TransitionWaiter.WaitAsync(transition);
-                    Assert.That(container.Interactable, Is.True);
-                    Assert.That(other.Interactable, Is.True);
+                    Assert.That(container.GetComponent<CanvasGroup>().interactable, Is.True);
+                    Assert.That(other.GetComponent<CanvasGroup>().interactable, Is.True);
+                }
+                finally
+                {
+                    settings.EnableInteractionInTransition = previousEnableInteraction;
+                    settings.ControlInteractionsOfAllContainers = previousControlAll;
+                }
+            }
+
+            [TestCase(false)]
+            [TestCase(true)]
+            public async Task 遷移中に操作可否を変更する_指定値を保持しつつ完了まで操作を禁止する(bool interactable)
+            {
+                var container = CreateContainer();
+                var canvasGroup = container.GetComponent<CanvasGroup>();
+                container.Interactable = !interactable;
+                RegisterModal("home");
+                var settings = UnityScreenNavigatorSettings.Instance;
+                var previousEnableInteraction = settings.EnableInteractionInTransition;
+                var previousControlAll = settings.ControlInteractionsOfAllContainers;
+                try
+                {
+                    settings.EnableInteractionInTransition = false;
+                    settings.ControlInteractionsOfAllContainers = false;
+                    _scene.AssetLoader.CompletesImmediately = false;
+                    var transition = container.Push("home", playAnimation: false);
+
+                    Assert.That(container.IsInTransition, Is.True);
+                    Assert.That(container.Interactable, Is.EqualTo(!interactable));
+                    Assert.That(canvasGroup.interactable, Is.False);
+                    container.Interactable = interactable;
+                    Assert.That(container.Interactable, Is.EqualTo(interactable));
+                    Assert.That(canvasGroup.interactable, Is.False);
+
+                    _scene.AssetLoader.CompleteLoad("home");
+                    await TransitionWaiter.WaitAsync(transition);
+                    Assert.That(container.Interactable, Is.EqualTo(interactable));
+                    Assert.That(canvasGroup.interactable, Is.EqualTo(interactable));
                 }
                 finally
                 {

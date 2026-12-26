@@ -30,7 +30,7 @@ namespace UnityScreenNavigator
             {
                 var operations = new List<Awaitable>();
                 if (context.ExitPage != null)
-                    operations.Add(context.ExitPage.BeforeExit(true));
+                    operations.Add(context.ExitPage.BeforeExit(push: true, visible: true));
 
                 operations.Add(context.EnterPage.BeforeEnter(true));
 
@@ -115,7 +115,8 @@ namespace UnityScreenNavigator
 
             var operations = new List<Func<Awaitable>>();
             foreach (var exitPage in context.ExitPages)
-                operations.Add(() => exitPage.BeforeExit(false));
+                operations.Add(() =>
+                    exitPage.BeforeExit(push: false, visible: ReferenceEquals(exitPage, context.ExitPage)));
 
             if (context.EnterPage != null)
                 operations.Add(() => context.EnterPage.BeforeEnter(false));

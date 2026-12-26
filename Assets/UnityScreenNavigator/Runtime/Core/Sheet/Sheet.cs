@@ -282,12 +282,14 @@ namespace UnityScreenNavigator
             for (var i = 0; i < _parentTransform.childCount; i++)
             {
                 var child = _parentTransform.GetChild(i);
-                var childPage = child.GetComponent<Sheet>();
-                siblingIndex = i;
-                if (_renderingOrder >= childPage._renderingOrder)
+                if (child == _rectTransform)
                     continue;
 
-                break;
+                var childSheet = child.GetComponent<Sheet>();
+                if (childSheet != null && childSheet._renderingOrder > _renderingOrder)
+                    return siblingIndex;
+
+                siblingIndex++;
             }
 
             return siblingIndex;

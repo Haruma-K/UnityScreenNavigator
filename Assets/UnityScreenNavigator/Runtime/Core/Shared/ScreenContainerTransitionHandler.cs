@@ -13,6 +13,14 @@ namespace UnityScreenNavigator
             _container = container;
         }
 
+        public void ApplyExistingGlobalInteractionLock()
+        {
+            var settings = UnityScreenNavigatorSettings.Instance;
+            if (!settings.EnableInteractionInTransition && settings.ControlInteractionsOfAllContainers &&
+                !AllContainersFinishedTransition())
+                _container.SetInteractionLocked(true);
+        }
+
         public void Begin()
         {
             // Cast because comparing the interface with null does not detect a destroyed object.
@@ -36,11 +44,11 @@ namespace UnityScreenNavigator
                     return;
                 }
 
-                SetAllContainersInteractable(false);
+                SetAllContainersInteractionLocked(true);
             }
             else
             {
-                _container.Interactable = false;
+                _container.SetInteractionLocked(true);
             }
 
             IsInTransition = true;
@@ -64,29 +72,29 @@ namespace UnityScreenNavigator
                 if (!AllContainersFinishedTransition())
                     return;
 
-                SetAllContainersInteractable(true);
+                SetAllContainersInteractionLocked(false);
             }
             else
             {
-                _container.Interactable = true;
+                _container.SetInteractionLocked(false);
             }
         }
 
-        private bool AllContainersFinishedTransition()
+        private static bool AllContainersFinishedTransition()
         {
             return PageContainer.Instances.All(x => !x.IsInTransition)
                    && ModalContainer.Instances.All(x => !x.IsInTransition)
                    && SheetContainer.Instances.All(x => !x.IsInTransition);
         }
 
-        private void SetAllContainersInteractable(bool value)
+        private static void SetAllContainersInteractionLocked(bool locked)
         {
-            foreach (var container in PageContainer.Instances)
-                container.Interactable = value;
-            foreach (var container in ModalContainer.Instances)
-                container.Interactable = value;
-            foreach (var container in SheetContainer.Instances)
-                container.Interactable = value;
+            foreach (IScreenContainer container in PageContainer.Instances)
+                container.SetInteractionLocked(locked);
+            foreach (IScreenContainer container in ModalContainer.Instances)
+                container.SetInteractionLocked(locked);
+            foreach (IScreenContainer container in SheetContainer.Instances)
+                container.SetInteractionLocked(locked);
         }
     }
 }
