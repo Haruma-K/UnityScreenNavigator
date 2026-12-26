@@ -42,7 +42,7 @@ namespace UnityScreenNavigator.Tests.EditMode.Core.Shared
             [Test]
             public async Task ロードが同期完了する_要求と完了を取得できる()
             {
-                var preload = _resourcePreloader.Preload(ResourceKey, _assetLoader);
+                var preload = _resourcePreloader.Preload(ResourceKey, () => _assetLoader);
 
                 Assert.That(preload.IsCompleted, Is.True);
                 await preload;
@@ -78,11 +78,11 @@ namespace UnityScreenNavigator.Tests.EditMode.Core.Shared
             public async Task 要求済みのキーを指定する_追加のロードを始めず例外を投げる()
             {
                 _assetLoader.CompletesImmediately = false;
-                var firstPreload = _resourcePreloader.Preload(ResourceKey, _assetLoader);
+                var firstPreload = _resourcePreloader.Preload(ResourceKey, () => _assetLoader);
                 const string message = "The resource with key \"$prefab\" has already been preloaded.";
                 LogAssert.Expect(LogType.Exception, $"InvalidOperationException: {message}");
 
-                var duplicatePreload = _resourcePreloader.Preload(ResourceKey, _assetLoader);
+                var duplicatePreload = _resourcePreloader.Preload(ResourceKey, () => _assetLoader);
                 var exception = await CapturePreloadExceptionAsync(duplicatePreload);
 
                 Assert.That(exception, Is.TypeOf<InvalidOperationException>());
@@ -99,7 +99,7 @@ namespace UnityScreenNavigator.Tests.EditMode.Core.Shared
                 _assetLoader.CompletesImmediately = false;
                 var loadException = new TimeoutException("Load failed.");
                 LogAssert.Expect(LogType.Exception, "TimeoutException: Load failed.");
-                var preload = _resourcePreloader.Preload(ResourceKey, _assetLoader);
+                var preload = _resourcePreloader.Preload(ResourceKey, () => _assetLoader);
 
                 _assetLoader.FailLoad(ResourceKey, loadException);
 
@@ -107,7 +107,7 @@ namespace UnityScreenNavigator.Tests.EditMode.Core.Shared
                 Assert.That(_resourcePreloader.IsPreloadRequested(ResourceKey), Is.False);
 
                 _assetLoader.CompletesImmediately = true;
-                await _resourcePreloader.Preload(ResourceKey, _assetLoader);
+                await _resourcePreloader.Preload(ResourceKey, () => _assetLoader);
                 Assert.That(_resourcePreloader.IsPreloaded(ResourceKey), Is.True);
             }
 
@@ -116,7 +116,7 @@ namespace UnityScreenNavigator.Tests.EditMode.Core.Shared
             {
                 _isDestroyed = true;
 
-                var preload = _resourcePreloader.Preload(ResourceKey, _assetLoader);
+                var preload = _resourcePreloader.Preload(ResourceKey, () => _assetLoader);
                 var exception = await CapturePreloadExceptionAsync(preload);
 
                 Assert.That(exception, Is.TypeOf<OperationCanceledException>());
@@ -133,7 +133,7 @@ namespace UnityScreenNavigator.Tests.EditMode.Core.Shared
             [Test]
             public async Task ロード済みのキーを指定する_先読みの状態から外して一度だけ解放する()
             {
-                await _resourcePreloader.Preload(ResourceKey, _assetLoader);
+                await _resourcePreloader.Preload(ResourceKey, () => _assetLoader);
 
                 _resourcePreloader.ReleasePreloaded(ResourceKey);
 
@@ -155,7 +155,7 @@ namespace UnityScreenNavigator.Tests.EditMode.Core.Shared
             public async Task ロード中のキーを指定する_ロードと先読みをキャンセルする()
             {
                 _assetLoader.CompletesImmediately = false;
-                var preload = _resourcePreloader.Preload(ResourceKey, _assetLoader);
+                var preload = _resourcePreloader.Preload(ResourceKey, () => _assetLoader);
                 LogAssert.Expect(LogType.Exception, $"OperationCanceledException: {ReleasedCancellationMessage}");
 
                 _resourcePreloader.ReleasePreloaded(ResourceKey);
@@ -172,10 +172,10 @@ namespace UnityScreenNavigator.Tests.EditMode.Core.Shared
             {
                 _assetLoader.CompletesImmediately = false;
                 _assetLoader.IgnoresCancellation = true;
-                var releasedPreload = _resourcePreloader.Preload(ResourceKey, _assetLoader);
+                var releasedPreload = _resourcePreloader.Preload(ResourceKey, () => _assetLoader);
                 LogAssert.Expect(LogType.Exception, $"OperationCanceledException: {ReleasedCancellationMessage}");
                 _resourcePreloader.ReleasePreloaded(ResourceKey);
-                var latestPreload = _resourcePreloader.Preload(ResourceKey, _assetLoader);
+                var latestPreload = _resourcePreloader.Preload(ResourceKey, () => _assetLoader);
 
                 Assert.That(releasedPreload.IsCompleted, Is.True);
                 _assetLoader.CompleteLoad(ResourceKey);
@@ -198,9 +198,9 @@ namespace UnityScreenNavigator.Tests.EditMode.Core.Shared
             {
                 const string pendingKey = "pending";
                 _assetLoader.Register(pendingKey, _asset);
-                await _resourcePreloader.Preload(ResourceKey, _assetLoader);
+                await _resourcePreloader.Preload(ResourceKey, () => _assetLoader);
                 _assetLoader.CompletesImmediately = false;
-                var pendingPreload = _resourcePreloader.Preload(pendingKey, _assetLoader);
+                var pendingPreload = _resourcePreloader.Preload(pendingKey, () => _assetLoader);
                 LogAssert.Expect(LogType.Exception, $"OperationCanceledException: {ReleasedCancellationMessage}");
 
                 _resourcePreloader.ReleaseAllPreloadedResources();
@@ -210,6 +210,28 @@ namespace UnityScreenNavigator.Tests.EditMode.Core.Shared
                 Assert.That(_assetLoader.PendingLoadCount(pendingKey), Is.Zero);
                 Assert.That(_resourcePreloader.IsPreloadRequested(ResourceKey), Is.False);
                 Assert.That(_resourcePreloader.IsPreloadRequested(pendingKey), Is.False);
+            }
+
+            [Test]
+            public async Task コンテナが破棄済み_例外をログに出さずすべての先読みを解除する()
+            {
+                const string pendingKey = "pending";
+                _assetLoader.Register(pendingKey, _asset);
+                await _resourcePreloader.Preload(ResourceKey, () => _assetLoader);
+                _assetLoader.CompletesImmediately = false;
+                var pendingPreload = _resourcePreloader.Preload(pendingKey, () => _assetLoader);
+
+                _isDestroyed = true;
+                _resourcePreloader.ReleaseAllPreloadedResources();
+
+                var exception = await CapturePreloadExceptionAsync(pendingPreload);
+                Assert.That(exception, Is.TypeOf<OperationCanceledException>());
+                Assert.That(exception.Message,
+                    Is.EqualTo("The preload was canceled because the container has been destroyed."));
+                Assert.That(_assetLoader.ReleaseCount(ResourceKey), Is.EqualTo(1));
+                Assert.That(_resourcePreloader.IsPreloadRequested(ResourceKey), Is.False);
+                Assert.That(_resourcePreloader.IsPreloadRequested(pendingKey), Is.False);
+                LogAssert.NoUnexpectedReceived();
             }
         }
 

@@ -18,11 +18,6 @@ namespace UnityScreenNavigator
             _isDestroyed = isDestroyed;
         }
 
-        internal Awaitable Preload(string resourceKey, IAssetLoader assetLoader)
-        {
-            return Preload(resourceKey, () => assetLoader);
-        }
-
         // Resolve the container's loader after registering the request and inside the preload's exception handling.
         internal Awaitable Preload(string resourceKey, Func<IAssetLoader> getAssetLoader)
         {
