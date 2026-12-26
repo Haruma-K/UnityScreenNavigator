@@ -13,7 +13,7 @@ namespace UnityScreenNavigator
         public TransitionAnimation EnterAnimation => _enterAnimation;
         public TransitionAnimation ExitAnimation => _exitAnimation;
 
-        public ITransitionAnimation GetAnimation(bool enter)
+        internal ITransitionAnimation GetAnimation(bool enter)
         {
             var transitionAnimation = enter ? _enterAnimation : _exitAnimation;
             return transitionAnimation.GetAnimation();
@@ -48,7 +48,7 @@ namespace UnityScreenNavigator
                 set => _animationObject = value;
             }
 
-            public ITransitionAnimation GetAnimation()
+            internal ITransitionAnimation GetAnimation()
             {
                 switch (_assetType)
                 {
