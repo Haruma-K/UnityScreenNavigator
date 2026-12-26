@@ -18,7 +18,7 @@ namespace UnityScreenNavigator
 
         Awaitable PlayModalEnter(Modal modal, int modalIndex, bool playAnimation);
 
-        void AfterModalEnter(Modal modal, int modalIndex, bool playAnimation);
+        void AfterModalEnter(Modal modal, int modalIndex);
 
         /// <param name="modal"></param>
         /// <param name="modalIndex"></param>
@@ -30,8 +30,7 @@ namespace UnityScreenNavigator
         /// <param name="modal"></param>
         /// <param name="modalIndex"></param>
         /// <param name="partnerModal">The modal stacked just below <paramref name="modal" />. Null if it is the first modal.</param>
-        /// <param name="playAnimation"></param>
-        void AfterModalExit(Modal modal, int modalIndex, Modal partnerModal, bool playAnimation);
+        void AfterModalExit(Modal modal, int modalIndex, Modal partnerModal);
 
         /// <summary>
         ///     Destroys all the remaining backdrops when the container is destroyed.

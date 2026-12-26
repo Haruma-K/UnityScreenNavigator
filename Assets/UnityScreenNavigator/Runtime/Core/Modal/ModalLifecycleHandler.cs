@@ -9,25 +9,17 @@ namespace UnityScreenNavigator
     {
         private readonly IModalBackdropHandler _backdropHandler;
         private readonly IEnumerable<IModalContainerCallbackReceiver> _callbackReceivers;
-        private readonly RectTransform _containerTransform;
         private readonly Func<bool> _isContainerDestroyed;
 
         public ModalLifecycleHandler(
-            RectTransform containerTransform,
             IEnumerable<IModalContainerCallbackReceiver> callbackReceivers,
             IModalBackdropHandler backdropHandler,
             Func<bool> isContainerDestroyed
         )
         {
-            _containerTransform = containerTransform;
             _callbackReceivers = callbackReceivers;
             _backdropHandler = backdropHandler;
             _isContainerDestroyed = isContainerDestroyed;
-        }
-
-        public Awaitable AfterLoad(ModalPushContext context)
-        {
-            return context.EnterModal.AfterLoad(_containerTransform);
         }
 
         public async Awaitable BeforePush(ModalPushContext context)
@@ -41,9 +33,9 @@ namespace UnityScreenNavigator
             {
                 var operations = new List<Awaitable>();
                 if (context.ExitModal != null)
-                    operations.Add(context.ExitModal.BeforeExit(true, context.EnterModal));
+                    operations.Add(context.ExitModal.BeforeExit(true));
 
-                operations.Add(context.EnterModal.BeforeEnter(true, context.ExitModal));
+                operations.Add(context.EnterModal.BeforeEnter(true));
 
                 await AwaitableExtensions.WhenAll(operations.ToArray());
 
@@ -83,18 +75,18 @@ namespace UnityScreenNavigator
             return LifecycleEventExecutor.ExecuteInParallelAndCollectExceptions(operations, x => x.Invoke());
         }
 
-        public IReadOnlyList<Exception> AfterPushAndCollectExceptions(ModalPushContext context, bool playAnimation)
+        public IReadOnlyList<Exception> AfterPushAndCollectExceptions(ModalPushContext context)
         {
             var exceptions = new List<Exception>();
 
             ExecuteAndCollectException(
-                () => _backdropHandler.AfterModalEnter(context.EnterModal, context.EnterModalIndex, playAnimation),
+                () => _backdropHandler.AfterModalEnter(context.EnterModal, context.EnterModalIndex),
                 exceptions);
 
             if (context.ExitModal != null)
-                ExecuteAndCollectException(() => context.ExitModal.AfterExit(true, context.EnterModal), exceptions);
+                ExecuteAndCollectException(() => context.ExitModal.AfterExit(true), exceptions);
 
-            ExecuteAndCollectException(() => context.EnterModal.AfterEnter(true, context.ExitModal), exceptions);
+            ExecuteAndCollectException(() => context.EnterModal.AfterEnter(true), exceptions);
 
             // The receivers may be modified by the callbacks, so enumerate a copy.
             foreach (var receiver in _callbackReceivers.ToArray())
@@ -114,10 +106,10 @@ namespace UnityScreenNavigator
 
             var operations = new List<Func<Awaitable>>();
             foreach (var exitModal in context.ExitModals)
-                operations.Add(() => exitModal.BeforeExit(false, context.EnterModal));
+                operations.Add(() => exitModal.BeforeExit(false));
 
             if (context.EnterModal != null)
-                operations.Add(() => context.EnterModal.BeforeEnter(false, context.FirstExitModal));
+                operations.Add(() => context.EnterModal.BeforeEnter(false));
 
             exceptions.AddRange(
                 await LifecycleEventExecutor.ExecuteInParallelAndCollectExceptions(operations, x => x.Invoke()));
@@ -160,7 +152,7 @@ namespace UnityScreenNavigator
             return exitOrder == context.ExitModals.Count - 1 ? context.EnterModal : context.ExitModals[exitOrder + 1];
         }
 
-        public IReadOnlyList<Exception> AfterPopAndCollectExceptions(ModalPopContext context, bool playAnimation)
+        public IReadOnlyList<Exception> AfterPopAndCollectExceptions(ModalPopContext context)
         {
             var exceptions = new List<Exception>();
 
@@ -171,15 +163,14 @@ namespace UnityScreenNavigator
                 var partner = GetExitPartner(context, i);
 
                 ExecuteAndCollectException(
-                    () => _backdropHandler.AfterModalExit(exitModal, exitModalIndex, partner, playAnimation), exceptions);
+                    () => _backdropHandler.AfterModalExit(exitModal, exitModalIndex, partner), exceptions);
             }
 
             foreach (var exitModal in context.ExitModals)
-                ExecuteAndCollectException(() => exitModal.AfterExit(false, context.EnterModal), exceptions);
+                ExecuteAndCollectException(() => exitModal.AfterExit(false), exceptions);
 
             if (context.EnterModal != null)
-                ExecuteAndCollectException(
-                    () => context.EnterModal.AfterEnter(false, context.FirstExitModal), exceptions);
+                ExecuteAndCollectException(() => context.EnterModal.AfterEnter(false), exceptions);
 
             // The receivers may be modified by the callbacks, so enumerate a copy.
             foreach (var receiver in _callbackReceivers.ToArray())

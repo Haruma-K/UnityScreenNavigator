@@ -143,7 +143,7 @@ namespace UnityScreenNavigator
             await _lifecycleEvents.ExecuteLifecycleEventsSequentially(x => x.Initialize());
         }
 
-        internal async Awaitable BeforeEnter(bool push, Page partnerPage)
+        internal async Awaitable BeforeEnter(bool push)
         {
             IsTransitioning = true;
             TransitionAnimationType =
@@ -194,7 +194,7 @@ namespace UnityScreenNavigator
             }
         }
 
-        internal void AfterEnter(bool push, Page partnerPage)
+        internal void AfterEnter(bool push)
         {
             try
             {
@@ -210,7 +210,7 @@ namespace UnityScreenNavigator
             }
         }
 
-        internal async Awaitable BeforeExit(bool push, Page partnerPage)
+        internal async Awaitable BeforeExit(bool push)
         {
             IsTransitioning = true;
             TransitionAnimationType = push ? PageTransitionAnimationType.PushExit : PageTransitionAnimationType.PopExit;
@@ -254,7 +254,7 @@ namespace UnityScreenNavigator
             }
         }
 
-        internal void AfterExit(bool push, Page partnerPage)
+        internal void AfterExit(bool push)
         {
             try
             {
@@ -306,11 +306,6 @@ namespace UnityScreenNavigator
                 _rectTransform.localScale = localScale;
                 gameObject.SetActive(isActive);
             };
-        }
-
-        internal void BeforeReleaseAndForget()
-        {
-            BeforeRelease().Forget();
         }
 
         internal Awaitable BeforeRelease()

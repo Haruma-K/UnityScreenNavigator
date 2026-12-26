@@ -132,7 +132,7 @@ namespace UnityScreenNavigator
             await _lifecycleEvents.ExecuteLifecycleEventsSequentially(x => x.Initialize());
         }
 
-        internal async Awaitable BeforeEnter(bool push, Modal partnerModal)
+        internal async Awaitable BeforeEnter(bool push)
         {
             IsTransitioning = true;
             if (push)
@@ -192,7 +192,7 @@ namespace UnityScreenNavigator
             }
         }
 
-        internal void AfterEnter(bool push, Modal partnerModal)
+        internal void AfterEnter(bool push)
         {
             try
             {
@@ -208,7 +208,7 @@ namespace UnityScreenNavigator
             }
         }
 
-        internal async Awaitable BeforeExit(bool push, Modal partnerModal)
+        internal async Awaitable BeforeExit(bool push)
         {
             IsTransitioning = true;
             if (!push)
@@ -262,7 +262,7 @@ namespace UnityScreenNavigator
             }
         }
 
-        internal void AfterExit(bool push, Modal partnerModal)
+        internal void AfterExit(bool push)
         {
             try
             {
@@ -292,11 +292,6 @@ namespace UnityScreenNavigator
                 // Do not notify it as progress because the transition animation has not been played.
                 TransitionAnimationProgress = progress;
             };
-        }
-
-        internal void BeforeReleaseAndForget()
-        {
-            BeforeRelease().Forget();
         }
 
         internal Awaitable BeforeRelease()

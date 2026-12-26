@@ -99,7 +99,7 @@ namespace UnityScreenNavigator
                     if (UnityScreenNavigatorSettings.Instance.CallCleanupWhenDestroy && loadedPage.NeedsCleanup)
                     {
                         loadedPage.NeedsCleanup = false;
-                        loadedPage.Page.BeforeReleaseAndForget();
+                        loadedPage.Page.BeforeRelease().Forget();
                     }
 
                     DestroyPageAndReleaseAsset(loadedPage.Page);
@@ -359,8 +359,7 @@ namespace UnityScreenNavigator
                 pageId ??= Guid.NewGuid().ToString();
 
                 var enterPage = await LoadPageAsync(pageType, resourceKey);
-                var context = PagePushContext.Create(pageId, enterPage, _orderedPageIds, _pages, stack,
-                    _isActivePageStacked);
+                var context = PagePushContext.Create(pageId, enterPage, _orderedPageIds, _pages, _isActivePageStacked);
                 await PreparePushAsync(context, onLoad);
 
                 // The transition is committed here. Even if the subsequent steps fail, it proceeds to the final state.
@@ -415,7 +414,7 @@ namespace UnityScreenNavigator
                 ThrowIfContainerDestroyed();
 
                 _loadedPages[context.EnterPage].NeedsCleanup = true;
-                await _lifecycleHandler.AfterLoad(context);
+                await context.EnterPage.AfterLoad((RectTransform)transform);
                 ThrowIfContainerDestroyed();
 
                 await _lifecycleHandler.BeforePush(context);

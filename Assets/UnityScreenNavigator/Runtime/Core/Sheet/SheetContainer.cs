@@ -90,7 +90,6 @@ namespace UnityScreenNavigator
             _canvasGroup = gameObject.GetOrAddComponent<CanvasGroup>();
             _transitionHandler = new ScreenContainerTransitionHandler(this);
             _lifecycleHandler = new SheetLifecycleHandler(
-                (RectTransform)transform,
                 _callbackReceivers,
                 () => IsDestroyed,
                 IsRegistered);
@@ -337,7 +336,7 @@ namespace UnityScreenNavigator
                 ThrowIfRegistrationCanceled(registration);
 
                 _loadedSheets[context.Sheet].NeedsCleanup = true;
-                await _lifecycleHandler.AfterLoad(context);
+                await context.Sheet.AfterLoad((RectTransform)transform);
                 ThrowIfRegistrationCanceled(registration);
             }
             catch
@@ -645,7 +644,7 @@ namespace UnityScreenNavigator
                 if (UnityScreenNavigatorSettings.Instance.CallCleanupWhenDestroy && loadedSheet.NeedsCleanup)
                 {
                     loadedSheet.NeedsCleanup = false;
-                    loadedSheet.Sheet.BeforeReleaseAndForget();
+                    loadedSheet.Sheet.BeforeRelease().Forget();
                 }
 
             foreach (var loadedSheet in loadedSheets)

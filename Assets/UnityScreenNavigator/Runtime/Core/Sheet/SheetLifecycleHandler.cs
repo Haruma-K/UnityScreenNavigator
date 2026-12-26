@@ -7,27 +7,19 @@ namespace UnityScreenNavigator
 {
     internal sealed class SheetLifecycleHandler
     {
-        private readonly RectTransform _containerTransform;
         private readonly IEnumerable<ISheetContainerCallbackReceiver> _callbackReceivers;
         private readonly Func<bool> _isContainerDestroyed;
         private readonly Func<string, Sheet, bool> _isRegistered;
 
         public SheetLifecycleHandler(
-            RectTransform containerTransform,
             IEnumerable<ISheetContainerCallbackReceiver> callbackReceivers,
             Func<bool> isContainerDestroyed,
             Func<string, Sheet, bool> isRegistered
         )
         {
-            _containerTransform = containerTransform;
             _callbackReceivers = callbackReceivers;
             _isContainerDestroyed = isContainerDestroyed;
             _isRegistered = isRegistered;
-        }
-
-        public Awaitable AfterLoad(SheetRegisterContext context)
-        {
-            return context.Sheet.AfterLoad(_containerTransform);
         }
 
         /// <summary>
@@ -49,10 +41,10 @@ namespace UnityScreenNavigator
                 var operations = new List<Awaitable>();
                 if (context.ExitSheet != null)
                     operations.Add(ExecuteIfRegistered(context.ExitSheetId, context.ExitSheet,
-                        exitSheet => exitSheet.BeforeExit(context.EnterSheet)));
+                        exitSheet => exitSheet.BeforeExit()));
 
                 operations.Add(ExecuteIfRegistered(context.SheetId, context.EnterSheet,
-                    enterSheet => enterSheet.BeforeEnter(context.ExitSheet)));
+                    enterSheet => enterSheet.BeforeEnter()));
 
                 await AwaitableExtensions.WhenAll(operations.ToArray());
 
@@ -98,10 +90,10 @@ namespace UnityScreenNavigator
             var exceptions = new List<Exception>();
 
             if (context.ExitSheet != null && _isRegistered(context.ExitSheetId, context.ExitSheet))
-                ExecuteAndCollectException(() => context.ExitSheet.AfterExit(context.EnterSheet), exceptions);
+                ExecuteAndCollectException(() => context.ExitSheet.AfterExit(), exceptions);
 
             if (_isRegistered(context.SheetId, context.EnterSheet))
-                ExecuteAndCollectException(() => context.EnterSheet.AfterEnter(context.ExitSheet), exceptions);
+                ExecuteAndCollectException(() => context.EnterSheet.AfterEnter(), exceptions);
 
             // The receivers may be modified by the callbacks, so enumerate a copy.
             foreach (var receiver in _callbackReceivers.ToArray())
@@ -121,7 +113,7 @@ namespace UnityScreenNavigator
             var operations = new List<Func<Awaitable>>
             {
                 () => ExecuteIfRegistered(context.ExitSheetId, context.ExitSheet,
-                    exitSheet => exitSheet.BeforeExit(null))
+                    exitSheet => exitSheet.BeforeExit())
             };
             exceptions.AddRange(
                 await LifecycleEventExecutor.ExecuteInParallelAndCollectExceptions(operations, x => x.Invoke()));
@@ -143,7 +135,7 @@ namespace UnityScreenNavigator
             var exceptions = new List<Exception>();
 
             if (_isRegistered(context.ExitSheetId, context.ExitSheet))
-                ExecuteAndCollectException(() => context.ExitSheet.AfterExit(null), exceptions);
+                ExecuteAndCollectException(() => context.ExitSheet.AfterExit(), exceptions);
 
             // The receivers may be modified by the callbacks, so enumerate a copy.
             foreach (var receiver in _callbackReceivers.ToArray())

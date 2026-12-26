@@ -19,11 +19,6 @@ namespace UnityScreenNavigator
             _callbackReceivers = callbackReceivers;
         }
 
-        public Awaitable AfterLoad(PagePushContext context)
-        {
-            return context.EnterPage.AfterLoad(_containerTransform);
-        }
-
         public async Awaitable BeforePush(PagePushContext context)
         {
             // The receivers may be modified by the callbacks, so enumerate a copy.
@@ -35,9 +30,9 @@ namespace UnityScreenNavigator
             {
                 var operations = new List<Awaitable>();
                 if (context.ExitPage != null)
-                    operations.Add(context.ExitPage.BeforeExit(true, context.EnterPage));
+                    operations.Add(context.ExitPage.BeforeExit(true));
 
-                operations.Add(context.EnterPage.BeforeEnter(true, context.ExitPage));
+                operations.Add(context.EnterPage.BeforeEnter(true));
 
                 await AwaitableExtensions.WhenAll(operations.ToArray());
 
@@ -73,9 +68,9 @@ namespace UnityScreenNavigator
             var exceptions = new List<Exception>();
 
             if (context.ExitPage != null)
-                ExecuteAndCollectException(() => context.ExitPage.AfterExit(true, context.EnterPage), exceptions);
+                ExecuteAndCollectException(() => context.ExitPage.AfterExit(true), exceptions);
 
-            ExecuteAndCollectException(() => context.EnterPage.AfterEnter(true, context.ExitPage), exceptions);
+            ExecuteAndCollectException(() => context.EnterPage.AfterEnter(true), exceptions);
 
             // The receivers may be modified by the callbacks, so enumerate a copy.
             foreach (var receiver in _callbackReceivers.ToArray())
@@ -94,10 +89,10 @@ namespace UnityScreenNavigator
 
             var operations = new List<Func<Awaitable>>();
             foreach (var exitPage in context.ExitPages)
-                operations.Add(() => exitPage.BeforeExit(false, context.EnterPage));
+                operations.Add(() => exitPage.BeforeExit(false));
 
             if (context.EnterPage != null)
-                operations.Add(() => context.EnterPage.BeforeEnter(false, context.ExitPage));
+                operations.Add(() => context.EnterPage.BeforeEnter(false));
 
             exceptions.AddRange(
                 await LifecycleEventExecutor.ExecuteInParallelAndCollectExceptions(operations, x => x.Invoke()));
@@ -124,10 +119,10 @@ namespace UnityScreenNavigator
             var exceptions = new List<Exception>();
 
             foreach (var exitPage in context.ExitPages)
-                ExecuteAndCollectException(() => exitPage.AfterExit(false, context.EnterPage), exceptions);
+                ExecuteAndCollectException(() => exitPage.AfterExit(false), exceptions);
 
             if (context.EnterPage != null)
-                ExecuteAndCollectException(() => context.EnterPage.AfterEnter(false, context.ExitPage), exceptions);
+                ExecuteAndCollectException(() => context.EnterPage.AfterEnter(false), exceptions);
 
             // The receivers may be modified by the callbacks, so enumerate a copy.
             foreach (var receiver in _callbackReceivers.ToArray())

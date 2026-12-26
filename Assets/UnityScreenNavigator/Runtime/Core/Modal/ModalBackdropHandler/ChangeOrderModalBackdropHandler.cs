@@ -49,7 +49,7 @@ namespace UnityScreenNavigator
             return _instance.Enter(playAnimation);
         }
 
-        public void AfterModalEnter(Modal modal, int modalIndex, bool playAnimation)
+        public void AfterModalEnter(Modal modal, int modalIndex)
         {
             // For the second and subsequent modals, change the drawing order of the backdrop
             if (_changeTiming == ChangeTiming.AfterAnimation)
@@ -76,7 +76,7 @@ namespace UnityScreenNavigator
             return _instance.Exit(playAnimation);
         }
 
-        public void AfterModalExit(Modal modal, int modalIndex, Modal partnerModal, bool playAnimation)
+        public void AfterModalExit(Modal modal, int modalIndex, Modal partnerModal)
         {
             // If it is the first modal, remove the backdrop
             if (modalIndex == 0)

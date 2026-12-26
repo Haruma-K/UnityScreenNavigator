@@ -36,7 +36,7 @@ namespace UnityScreenNavigator
             return _instance.Enter(playAnimation);
         }
 
-        public void AfterModalEnter(Modal modal, int modalIndex, bool playAnimation)
+        public void AfterModalEnter(Modal modal, int modalIndex)
         {
         }
 
@@ -53,7 +53,7 @@ namespace UnityScreenNavigator
             return _instance.Exit(playAnimation);
         }
 
-        public void AfterModalExit(Modal modal, int modalIndex, Modal partnerModal, bool playAnimation)
+        public void AfterModalExit(Modal modal, int modalIndex, Modal partnerModal)
         {
             // Remove the backdrop only with the first modal
             if (modalIndex != 0)
