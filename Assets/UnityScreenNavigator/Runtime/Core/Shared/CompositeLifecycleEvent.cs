@@ -46,12 +46,12 @@ namespace UnityScreenNavigator
 
         public void RemoveItem(TLifecycleEvent item)
         {
-            foreach (var pair in _priorityToLifecycleEvent)
-                if (pair.Value.Remove(item) && pair.Value.Count == 0)
-                {
-                    _priorityToLifecycleEvent.Remove(pair.Key);
-                    break;
-                }
+            foreach (var priority in _priorityToLifecycleEvent.Keys.ToArray())
+            {
+                var lifecycleEvents = _priorityToLifecycleEvent[priority];
+                if (lifecycleEvents.Remove(item) && lifecycleEvents.Count == 0)
+                    _priorityToLifecycleEvent.Remove(priority);
+            }
         }
 
         /// <summary>

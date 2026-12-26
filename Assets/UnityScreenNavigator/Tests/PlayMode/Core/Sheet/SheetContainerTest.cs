@@ -621,6 +621,34 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Sheet
                 Assert.That(container.Sheets["middle"].transform.GetSiblingIndex(), Is.EqualTo(1));
                 Assert.That(container.Sheets["front"].transform.GetSiblingIndex(), Is.EqualTo(2));
             }
+
+            [TestCase(0, 5, 3)]
+            [TestCase(1, 1, 2)]
+            [TestCase(2, 10, 3)]
+            [TestCase(2, 1, 1)]
+            public async Task 画面以外の子がある_既存の子の順序を保って描画順に追加する(
+                int nonScreenIndex, int renderingOrder, int expectedSiblingIndex)
+            {
+                var container = CreateContainer();
+                _scene.CreatePrefab("back").AddComponent<RuntimeSheet>().RenderingOrder = 0;
+                _scene.CreatePrefab("front").AddComponent<RuntimeSheet>().RenderingOrder = 5;
+                _scene.CreatePrefab("new-sheet").AddComponent<RuntimeSheet>().RenderingOrder = renderingOrder;
+                await TransitionWaiter.WaitAsync(container.Register("back", sheetId: "back"));
+                await TransitionWaiter.WaitAsync(container.Register("front", sheetId: "front"));
+                var nonScreen = new GameObject("Non-screen child", typeof(RectTransform)).transform;
+                nonScreen.SetParent(container.transform, false);
+                nonScreen.SetSiblingIndex(nonScreenIndex);
+
+                await TransitionWaiter.WaitAsync(container.Register("new-sheet", sheetId: "new-sheet"));
+
+                var expectedChildren = new List<Transform>
+                {
+                    container.Sheets["back"].transform, container.Sheets["front"].transform
+                };
+                expectedChildren.Insert(nonScreenIndex, nonScreen);
+                expectedChildren.Insert(expectedSiblingIndex, container.Sheets["new-sheet"].transform);
+                Assert.That(container.transform.Cast<Transform>(), Is.EqualTo(expectedChildren));
+            }
         }
 
         public sealed class Show : SheetContainerTest
@@ -1223,13 +1251,13 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Sheet
 
                     var transition = container.Show("home", playAnimation: false);
                     Assert.That(container.IsInTransition, Is.True);
-                    Assert.That(container.Interactable, Is.False);
-                    Assert.That(other.Interactable, Is.EqualTo(!controlAllContainers));
+                    Assert.That(container.GetComponent<CanvasGroup>().interactable, Is.False);
+                    Assert.That(other.GetComponent<CanvasGroup>().interactable, Is.EqualTo(!controlAllContainers));
 
                     willEnter.SetResult(true);
                     await TransitionWaiter.WaitAsync(transition);
-                    Assert.That(container.Interactable, Is.True);
-                    Assert.That(other.Interactable, Is.True);
+                    Assert.That(container.GetComponent<CanvasGroup>().interactable, Is.True);
+                    Assert.That(other.GetComponent<CanvasGroup>().interactable, Is.True);
                 }
                 finally
                 {

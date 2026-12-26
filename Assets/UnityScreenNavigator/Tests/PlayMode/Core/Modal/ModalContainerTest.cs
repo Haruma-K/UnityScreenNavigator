@@ -487,13 +487,13 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Modal
 
                     _scene.AssetLoader.CompletesImmediately = false;
                     var transition = container.Push("home", playAnimation: false);
-                    Assert.That(container.Interactable, Is.False);
-                    Assert.That(other.Interactable, Is.EqualTo(!controlAllContainers));
+                    Assert.That(container.GetComponent<CanvasGroup>().interactable, Is.False);
+                    Assert.That(other.GetComponent<CanvasGroup>().interactable, Is.EqualTo(!controlAllContainers));
 
                     _scene.AssetLoader.CompleteLoad("home");
                     await TransitionWaiter.WaitAsync(transition);
-                    Assert.That(container.Interactable, Is.True);
-                    Assert.That(other.Interactable, Is.True);
+                    Assert.That(container.GetComponent<CanvasGroup>().interactable, Is.True);
+                    Assert.That(other.GetComponent<CanvasGroup>().interactable, Is.True);
                 }
                 finally
                 {

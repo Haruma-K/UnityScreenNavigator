@@ -38,6 +38,8 @@ namespace UnityScreenNavigator
 
         private ModalBackdrop _backdropPrefab;
         private CanvasGroup _canvasGroup;
+        private bool _interactable;
+        private bool _isInteractionLocked;
         private bool _isDestroyed;
         private ModalLifecycleHandler _lifecycleHandler;
         private ResourcePreloader _resourcePreloader;
@@ -80,12 +82,15 @@ namespace UnityScreenNavigator
                 : UnityScreenNavigatorSettings.Instance.ModalBackdropPrefab;
 
             _canvasGroup = gameObject.GetOrAddComponent<CanvasGroup>();
+            _interactable = _canvasGroup.interactable;
             _backdropHandler = ModalBackdropHandlerFactory.Create(_backdropStrategy, _backdropPrefab);
             _transitionHandler = new ScreenContainerTransitionHandler(this);
             _lifecycleHandler = new ModalLifecycleHandler(
                 _callbackReceivers,
                 _backdropHandler,
                 () => IsDestroyed);
+
+            _transitionHandler.ApplyExistingGlobalInteractionLock();
 
             // Add last so that a container whose Awake failed is not in Instances.
             Registry.AddInstance(this);
@@ -142,10 +147,28 @@ namespace UnityScreenNavigator
         /// </summary>
         public bool IsInTransition => _transitionHandler.IsInTransition;
 
+        /// <summary>
+        ///     The requested interaction state. A transition can temporarily disable interaction.
+        /// </summary>
         public bool Interactable
         {
-            get => _canvasGroup.interactable;
-            set => _canvasGroup.interactable = value;
+            get => _interactable;
+            set
+            {
+                _interactable = value;
+                UpdateCanvasGroupInteractable();
+            }
+        }
+
+        void IScreenContainer.SetInteractionLocked(bool locked)
+        {
+            _isInteractionLocked = locked;
+            UpdateCanvasGroupInteractable();
+        }
+
+        private void UpdateCanvasGroupInteractable()
+        {
+            _canvasGroup.interactable = _interactable && !_isInteractionLocked;
         }
 
         /// <summary>

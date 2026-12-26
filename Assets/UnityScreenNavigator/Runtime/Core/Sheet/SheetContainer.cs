@@ -30,6 +30,8 @@ namespace UnityScreenNavigator
 
         private IAssetLoader _assetLoader;
         private CanvasGroup _canvasGroup;
+        private bool _interactable;
+        private bool _isInteractionLocked;
         private bool _isDestroyed;
         private SheetLifecycleHandler _lifecycleHandler;
         private ScreenContainerTransitionHandler _transitionHandler;
@@ -71,10 +73,28 @@ namespace UnityScreenNavigator
         /// </summary>
         public IReadOnlyDictionary<string, Sheet> Sheets => _sheets;
 
+        /// <summary>
+        ///     The requested interaction state. A transition can temporarily disable interaction.
+        /// </summary>
         public bool Interactable
         {
-            get => _canvasGroup.interactable;
-            set => _canvasGroup.interactable = value;
+            get => _interactable;
+            set
+            {
+                _interactable = value;
+                UpdateCanvasGroupInteractable();
+            }
+        }
+
+        void IScreenContainer.SetInteractionLocked(bool locked)
+        {
+            _isInteractionLocked = locked;
+            UpdateCanvasGroupInteractable();
+        }
+
+        private void UpdateCanvasGroupInteractable()
+        {
+            _canvasGroup.interactable = _interactable && !_isInteractionLocked;
         }
 
         private void Awake()
@@ -83,11 +103,14 @@ namespace UnityScreenNavigator
             if (!string.IsNullOrWhiteSpace(_name)) Registry.AddName(_name, this);
 
             _canvasGroup = gameObject.GetOrAddComponent<CanvasGroup>();
+            _interactable = _canvasGroup.interactable;
             _transitionHandler = new ScreenContainerTransitionHandler(this);
             _lifecycleHandler = new SheetLifecycleHandler(
                 _callbackReceivers,
                 () => IsDestroyed,
                 IsRegistered);
+
+            _transitionHandler.ApplyExistingGlobalInteractionLock();
 
             // Add last so that a container whose Awake failed is not in Instances.
             Registry.AddInstance(this);

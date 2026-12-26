@@ -45,6 +45,34 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Page
                 "loading.DidPushExit", "details.DidPushEnter", "AfterPush"
             };
 
+            [TestCase(0, 5, 3)]
+            [TestCase(1, 1, 2)]
+            [TestCase(2, 10, 3)]
+            [TestCase(2, 1, 1)]
+            public async Task 画面以外の子がある_既存の子の順序を保って描画順に追加する(
+                int nonScreenIndex, int renderingOrder, int expectedSiblingIndex)
+            {
+                var container = CreateContainer();
+                RegisterPage("back").RenderingOrder = 0;
+                RegisterPage("front").RenderingOrder = 5;
+                RegisterPage("new-page").RenderingOrder = renderingOrder;
+                await TransitionWaiter.WaitAsync(container.Push("back", playAnimation: false, pageId: "back"));
+                await TransitionWaiter.WaitAsync(container.Push("front", playAnimation: false, pageId: "front"));
+                var nonScreen = new GameObject("Non-screen child", typeof(RectTransform)).transform;
+                nonScreen.SetParent(container.transform, false);
+                nonScreen.SetSiblingIndex(nonScreenIndex);
+
+                await TransitionWaiter.WaitAsync(container.Push("new-page", playAnimation: false, pageId: "new-page"));
+
+                var expectedChildren = new List<Transform>
+                {
+                    container.Pages["back"].transform, container.Pages["front"].transform
+                };
+                expectedChildren.Insert(nonScreenIndex, nonScreen);
+                expectedChildren.Insert(expectedSiblingIndex, container.Pages["new-page"].transform);
+                Assert.That(container.transform.Cast<Transform>(), Is.EqualTo(expectedChildren));
+            }
+
             [Test]
             public async Task 空のコンテナにIDを指定してアニメーションなしで遷移する_指定IDのページを初期化して表示する()
             {
@@ -530,13 +558,49 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Page
 
                     _scene.AssetLoader.CompletesImmediately = false;
                     var transition = container.Push("home", playAnimation: false);
-                    Assert.That(container.Interactable, Is.False);
-                    Assert.That(other.Interactable, Is.EqualTo(!controlAllContainers));
+                    Assert.That(container.GetComponent<CanvasGroup>().interactable, Is.False);
+                    Assert.That(other.GetComponent<CanvasGroup>().interactable, Is.EqualTo(!controlAllContainers));
 
                     _scene.AssetLoader.CompleteLoad("home");
                     await TransitionWaiter.WaitAsync(transition);
-                    Assert.That(container.Interactable, Is.True);
-                    Assert.That(other.Interactable, Is.True);
+                    Assert.That(container.GetComponent<CanvasGroup>().interactable, Is.True);
+                    Assert.That(other.GetComponent<CanvasGroup>().interactable, Is.True);
+                }
+                finally
+                {
+                    settings.EnableInteractionInTransition = previousEnableInteraction;
+                    settings.ControlInteractionsOfAllContainers = previousControlAll;
+                }
+            }
+
+            [TestCase(false)]
+            [TestCase(true)]
+            public async Task 遷移中に操作可否を変更する_指定値を保持しつつ完了まで操作を禁止する(bool interactable)
+            {
+                var container = CreateContainer();
+                var canvasGroup = container.GetComponent<CanvasGroup>();
+                container.Interactable = !interactable;
+                RegisterPage("home");
+                var settings = UnityScreenNavigatorSettings.Instance;
+                var previousEnableInteraction = settings.EnableInteractionInTransition;
+                var previousControlAll = settings.ControlInteractionsOfAllContainers;
+                try
+                {
+                    settings.EnableInteractionInTransition = false;
+                    settings.ControlInteractionsOfAllContainers = false;
+                    _scene.AssetLoader.CompletesImmediately = false;
+                    var transition = container.Push("home", playAnimation: false);
+
+                    Assert.That(container.Interactable, Is.EqualTo(!interactable));
+                    Assert.That(canvasGroup.interactable, Is.False);
+                    container.Interactable = interactable;
+                    Assert.That(container.Interactable, Is.EqualTo(interactable));
+                    Assert.That(canvasGroup.interactable, Is.False);
+
+                    _scene.AssetLoader.CompleteLoad("home");
+                    await TransitionWaiter.WaitAsync(transition);
+                    Assert.That(container.Interactable, Is.EqualTo(interactable));
+                    Assert.That(canvasGroup.interactable, Is.EqualTo(interactable));
                 }
                 finally
                 {
@@ -1078,12 +1142,36 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Page
                 var topObject = container.Pages["top"].gameObject;
                 var middleAnimation = middleObject.GetComponent<RecordingTransitionAnimation>();
                 var topAnimation = topObject.GetComponent<RecordingTransitionAnimation>();
+                var middleCanvasGroup = middleObject.GetComponent<CanvasGroup>();
+                var topCanvasGroup = topObject.GetComponent<CanvasGroup>();
+                var willPopExit = new TaskCompletionSource<bool>();
                 var eventLog = new List<string>();
-                container.Pages["middle"].AddLifecycleEvent(new RecordingPageLifecycleEvent(eventLog, "middle"));
+                container.Pages["middle"].AddLifecycleEvent(new RecordingPageLifecycleEvent(eventLog, "middle")
+                {
+                    WillPopExitCompletion = willPopExit.Task
+                });
+                (bool isInTransition, bool isMiddleActive, float middleAlpha, float topAlpha)? stateAtAnimationStart =
+                    null;
+                topAnimation.SetupPerformed += () => stateAtAnimationStart = (container.IsInTransition,
+                    middleObject.activeInHierarchy, middleCanvasGroup.alpha, topCanvasGroup.alpha);
 
-                var transition = container.Pop(playAnimation: true, popCount: 2);
-                Assert.That(container.IsInTransition, Is.True);
+                var transition = container.Pop(playAnimation: true, popCount: 2).AsTask();
+                try
+                {
+                    Assert.That(container.IsInTransition, Is.True);
+                    Assert.That(eventLog, Is.EqualTo(new[] { "middle.WillPopExit" }));
+                    Assert.That(middleObject.activeInHierarchy, Is.True);
+                    Assert.That(middleCanvasGroup.alpha, Is.Zero);
+                    Assert.That(topCanvasGroup.alpha, Is.EqualTo(1f));
+                    Assert.That(topAnimation.SetupCalled, Is.False);
+                }
+                finally
+                {
+                    willPopExit.SetResult(true);
+                }
+
                 await TransitionWaiter.WaitAsync(transition);
+                Assert.That(stateAtAnimationStart, Is.EqualTo((true, true, 0f, 1f)));
                 Assert.That(container.IsInTransition, Is.False);
                 await TransitionWaiter.WaitUntilAsync(() => middleObject == null && topObject == null,
                     "both popped pages to be destroyed");

@@ -10,6 +10,30 @@ namespace UnityScreenNavigator.Tests.EditMode.Core.Shared
 {
     public sealed class CompositeLifecycleEventTest
     {
+        public sealed class RemoveItem
+        {
+            [TestCase(1)]
+            [TestCase(3)]
+            public void 同じリスナーが複数のpriorityにある_全priorityから削除して他のリスナーを残す(
+                int remainingListenerPriority)
+            {
+                var lifecycleEvents = new CompositeLifecycleEvent<Action>();
+                Action removedListener = () => Assert.Fail("The removed listener was executed.");
+                var remainingListenerCalls = 0;
+                lifecycleEvents.AddItem(removedListener, 1);
+                lifecycleEvents.AddItem(removedListener, 2);
+                lifecycleEvents.AddItem(removedListener, 3);
+                lifecycleEvents.AddItem(() => remainingListenerCalls++, remainingListenerPriority);
+
+                lifecycleEvents.RemoveItem(removedListener);
+
+                Assert.That(lifecycleEvents.FindNextPriority(null), Is.EqualTo(remainingListenerPriority));
+                Assert.That(lifecycleEvents.FindNextPriority(remainingListenerPriority), Is.Null);
+                lifecycleEvents.ExecuteLifecycleEventsSequentially(listener => listener.Invoke());
+                Assert.That(remainingListenerCalls, Is.EqualTo(1));
+            }
+        }
+
         public sealed class ExecuteAsyncLifecycleEventsSequentially
         {
             [Test]

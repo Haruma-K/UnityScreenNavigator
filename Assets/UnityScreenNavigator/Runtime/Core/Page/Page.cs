@@ -205,14 +205,14 @@ namespace UnityScreenNavigator
             }
         }
 
-        internal async Awaitable BeforeExit(bool push)
+        internal async Awaitable BeforeExit(bool push, bool visible)
         {
             IsTransitioning = true;
             TransitionAnimationType = push ? PageTransitionAnimationType.PushExit : PageTransitionAnimationType.PopExit;
+            _canvasGroup.alpha = visible ? 1.0f : 0.0f;
             gameObject.SetActive(true);
             _rectTransform.FillParent(_parentTransform);
             SetTransitionProgress(0.0f);
-            _canvasGroup.alpha = 1.0f;
 
             await (push
                 ? _lifecycleEvents.ExecuteLifecycleEventsSequentially(x => x.WillPushExit())
@@ -317,12 +317,14 @@ namespace UnityScreenNavigator
             for (var i = 0; i < _parentTransform.childCount; i++)
             {
                 var child = _parentTransform.GetChild(i);
-                var childPage = child.GetComponent<Page>();
-                siblingIndex = i;
-                if (_renderingOrder >= childPage._renderingOrder)
+                if (child == _rectTransform)
                     continue;
 
-                break;
+                var childPage = child.GetComponent<Page>();
+                if (childPage != null && childPage._renderingOrder > _renderingOrder)
+                    return siblingIndex;
+
+                siblingIndex++;
             }
 
             return siblingIndex;
