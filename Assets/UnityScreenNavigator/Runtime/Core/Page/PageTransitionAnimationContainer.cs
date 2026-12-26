@@ -20,7 +20,7 @@ namespace UnityScreenNavigator
         public List<TransitionAnimation> PopEnterAnimations => _popEnterAnimations;
         public List<TransitionAnimation> PopExitAnimations => _popExitAnimations;
 
-        public ITransitionAnimation GetAnimation(bool push, bool enter, string partnerTransitionIdentifier)
+        internal ITransitionAnimation GetAnimation(bool push, bool enter, string partnerTransitionIdentifier)
         {
             var anims = GetAnimations(push, enter);
             var anim = anims.FirstOrDefault(x => x.IsValid(partnerTransitionIdentifier));
@@ -81,7 +81,7 @@ namespace UnityScreenNavigator
                 set => _animationObject = value;
             }
 
-            public bool IsValid(string partnerPageIdentifier)
+            internal bool IsValid(string partnerPageIdentifier)
             {
                 var hasAnimation = _assetType switch
                 {
@@ -113,7 +113,7 @@ namespace UnityScreenNavigator
                 return _partnerSheetIdentifierRegexCache.IsMatch(partnerPageIdentifier);
             }
 
-            public ITransitionAnimation GetAnimation()
+            internal ITransitionAnimation GetAnimation()
             {
                 switch (_assetType)
                 {
