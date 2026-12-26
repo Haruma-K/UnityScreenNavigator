@@ -5,29 +5,18 @@ namespace UnityScreenNavigator
 {
     internal static class AnimationExtensions
     {
-        internal static async Awaitable PlayAsync(this IAnimation animation, IProgress<float> progress = null)
+        internal static async Awaitable PlayAsync(this IAnimation animation, Action<float> onProgress = null)
         {
-            var player = new AnimationPlayer(animation);
-            var dispatcher = UpdateDispatcher.Instance;
-            dispatcher.Register(player);
-            try
-            {
-                progress?.Report(0.0f);
-                player.Play();
-                while (!player.IsFinished)
-                {
-                    await Awaitable.NextFrameAsync();
-                    player.UpdateException?.Throw();
-                    if (dispatcher == null)
-                        throw new OperationCanceledException();
+            var time = 0.0f;
+            animation.SetTime(time);
+            onProgress?.Invoke(0.0f);
 
-                    progress?.Report(player.Time / animation.Duration);
-                }
-            }
-            finally
+            while (time < animation.Duration)
             {
-                if (dispatcher != null)
-                    dispatcher.Unregister(player);
+                await Awaitable.NextFrameAsync();
+                time = Math.Max(0.0f, Math.Min(animation.Duration, time + Time.unscaledDeltaTime));
+                animation.SetTime(time);
+                onProgress?.Invoke(time / animation.Duration);
             }
         }
     }

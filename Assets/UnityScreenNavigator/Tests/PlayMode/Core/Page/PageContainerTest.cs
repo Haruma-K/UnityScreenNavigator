@@ -138,6 +138,35 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Page
             }
 
             [Test]
+            public async Task 再生時間が0以下のアニメーションで遷移する_ページを最終状態で表示する(
+                [Values(0f, -1f)] float duration)
+            {
+                var container = CreateContainer();
+                var prefab = RegisterPage("home");
+                var animation = SimpleTransitionAnimationObject.CreateInstance(duration: duration, afterAlpha: 0.5f);
+                prefab.AnimationContainer.PushEnterAnimations.Add(new PageTransitionAnimationContainer.TransitionAnimation
+                {
+                    AssetType = AnimationAssetType.ScriptableObject,
+                    AnimationObject = animation
+                });
+
+                try
+                {
+                    await TransitionWaiter.WaitAsync(container.Push("home", playAnimation: true, pageId: "home"));
+
+                    var page = container.Pages["home"];
+                    Assert.That(page.gameObject.activeInHierarchy, Is.True);
+                    Assert.That(page.GetComponent<CanvasGroup>().alpha, Is.EqualTo(1f));
+                    Assert.That(page.TransitionAnimationProgress, Is.EqualTo(1f));
+                    Assert.That(page.IsTransitioning, Is.False);
+                }
+                finally
+                {
+                    Object.Destroy(animation);
+                }
+            }
+
+            [Test]
             public async Task ロードに失敗する_例外を返し再び遷移できる()
             {
                 var container = CreateContainer();
@@ -650,6 +679,44 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Page
             }
 
             [Test]
+            public async Task 入場アニメーションの再生中に進捗の通知先が例外を投げる_遷移を確定して通知先の例外を返す()
+            {
+                var container = CreateContainer();
+                RegisterPage("home");
+                var listenerException = new InvalidOperationException("Playback progress listener failed.");
+
+                LogAssert.Expect(LogType.Exception, "InvalidOperationException: Playback progress listener failed.");
+                var (exception, isInTransition) = await WaitForExceptionAsync(container, container.Push("home",
+                    playAnimation: true, pageId: "home", onLoad: loaded =>
+                    {
+                        var page = loaded.page;
+                        AddAnimation(page, page.AnimationContainer.PushEnterAnimations);
+                        var enterAnimation = page.GetComponent<RecordingTransitionAnimation>();
+                        enterAnimation.SetupPerformed += () =>
+                        {
+                            page.GetComponent<CanvasGroup>().alpha = 0.5f;
+                            page.transform.localScale = Vector3.one * 0.5f;
+                        };
+                        page.TransitionAnimationProgressChanged += progress =>
+                        {
+                            if (enterAnimation.SetupCalled && progress == 0f)
+                                throw listenerException;
+                        };
+                    }));
+
+                Assert.That(exception, Is.SameAs(listenerException));
+                Assert.That(isInTransition, Is.False);
+                Assert.That(container.OrderedPagesIds, Is.EqualTo(new[] { "home" }));
+                var displayedPage = container.Pages["home"];
+                Assert.That(displayedPage.GetComponent<RecordingTransitionAnimation>().LastTime, Is.Zero);
+                Assert.That(displayedPage.gameObject.activeInHierarchy, Is.True);
+                Assert.That(displayedPage.GetComponent<CanvasGroup>().alpha, Is.EqualTo(1f));
+                Assert.That(displayedPage.transform.localScale, Is.EqualTo(Vector3.one));
+                Assert.That(displayedPage.TransitionAnimationProgress, Is.EqualTo(1f));
+                Assert.That(displayedPage.IsTransitioning, Is.False);
+            }
+
+            [Test]
             public async Task アニメーションの失敗後に進捗の通知先も例外を投げる_遷移を確定してアニメーションの例外を返す()
             {
                 var container = CreateContainer();
@@ -902,6 +969,58 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Page
             };
 
             private static readonly int[] SingleAndMultiplePopCounts = { 1, 2 };
+
+            [Test]
+            public async Task アニメーション付きのPush直後にPopする_Popの進捗だけを順に通知する()
+            {
+                var container = CreateContainer();
+                var prefab = RegisterPage("home");
+                AddAnimation(prefab, prefab.AnimationContainer.PushEnterAnimations);
+                AddAnimation(prefab, prefab.AnimationContainer.PopExitAnimations);
+                var willPopExit = new TaskCompletionSource<bool>();
+                var notifications = new List<(PageTransitionAnimationType? type, bool isTransitioning, float progress)>();
+                float[] progressBeforePlayback = null;
+
+                await TransitionWaiter.WaitAsync(PushThenPopAsync());
+
+                var notificationCountOnCompletion = notifications.Count;
+                await Awaitable.NextFrameAsync();
+                await Awaitable.NextFrameAsync();
+
+                var popProgress = notifications.Where(notification => notification.type == PageTransitionAnimationType.PopExit)
+                    .Select(notification => notification.progress)
+                    .ToArray();
+                Assert.That(progressBeforePlayback, Is.EqualTo(new[] { 0f }));
+                Assert.That(popProgress, Has.Length.GreaterThan(2));
+                Assert.That(popProgress.First(), Is.Zero);
+                Assert.That(popProgress, Is.Ordered);
+                Assert.That(popProgress.Last(), Is.EqualTo(1f));
+                Assert.That(notifications, Has.Count.EqualTo(notificationCountOnCompletion));
+                Assert.That(notifications.All(notification => notification.isTransitioning), Is.True);
+
+                async Awaitable PushThenPopAsync()
+                {
+                    await container.Push("home", playAnimation: true, onLoad: loaded =>
+                    {
+                        var page = loaded.page;
+                        page.AddLifecycleEvent(new RecordingPageLifecycleEvent(new List<string>(), "home")
+                        {
+                            WillPopExitCompletion = willPopExit.Task
+                        });
+                        page.TransitionAnimationProgressChanged += progress => notifications.Add(
+                            (page.TransitionAnimationType, page.IsTransitioning, progress));
+                    });
+                    var notificationCountBeforePop = notifications.Count;
+                    var pop = container.Pop(playAnimation: true);
+                    await Awaitable.NextFrameAsync();
+                    await Awaitable.NextFrameAsync();
+                    progressBeforePlayback = notifications.Skip(notificationCountBeforePop)
+                        .Select(notification => notification.progress)
+                        .ToArray();
+                    willPopExit.SetResult(true);
+                    await pop;
+                }
+            }
 
             [Test]
             public async Task 履歴がありアニメーションなしで1枚戻る_最上位ページを破棄して直前のページを再表示する()

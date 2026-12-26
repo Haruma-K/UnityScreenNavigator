@@ -777,8 +777,6 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Sheet
                 Assert.That(enter.RectTransform.offsetMin, Is.EqualTo(Vector2.zero));
                 Assert.That(enter.RectTransform.offsetMax, Is.EqualTo(Vector2.zero));
 
-                // Progress<T> posts playback updates, even when the animation finishes in one frame.
-                await Awaitable.NextFrameAsync();
                 Assert.That(exitProgress.First(), Is.Zero);
                 Assert.That(exitProgress.Last(), Is.EqualTo(1f));
                 Assert.That(enterProgress.Count, Is.GreaterThan(2));
@@ -1720,6 +1718,58 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Sheet
             private static readonly string[] HideEvents = { "BeforeHide", "home.WillExit", "home.DidExit", "AfterHide" };
             private static readonly bool[] ContainerDestructionScopes = { false, true };
             private static readonly bool[] ResumeTimings = { false, true };
+
+            [Test]
+            public async Task アニメーション付きのShow直後にHideする_Hideの進捗だけを順に通知する()
+            {
+                var container = CreateContainer();
+                await RegisterSheetsAsync(container, "home");
+                var home = container.Sheets["home"];
+                AddAnimation(home, home.AnimationContainer.EnterAnimations);
+                var exitAnimation = AddAnimation<ControlledSheetAnimation>(home, home.AnimationContainer.ExitAnimations,
+                    null);
+                var willExit = new TaskCompletionSource<bool>();
+                home.AddLifecycleEvent(new RecordingSheetLifecycleEvent(new List<string>(), "home")
+                {
+                    WillExitCompletion = willExit.Task
+                });
+                var exitProgress = new List<float>();
+                float[] exitProgressBeforePlayback = null;
+                home.TransitionAnimationProgressChanged += progress =>
+                {
+                    if (home.TransitionAnimationType == SheetTransitionAnimationType.Exit)
+                        exitProgress.Add(progress);
+                };
+
+                await TransitionWaiter.WaitAsync(ShowThenHideAsync());
+
+                Assert.That(exitProgressBeforePlayback, Is.EqualTo(new[] { 0f }));
+                Assert.That(exitProgress, Is.Ordered);
+                Assert.That(exitProgress.Last(), Is.EqualTo(1f));
+
+                async Awaitable ShowThenHideAsync()
+                {
+                    await container.Show("home", playAnimation: true);
+                    var hide = container.Hide(playAnimation: true);
+                    await Awaitable.NextFrameAsync();
+                    await Awaitable.NextFrameAsync();
+                    exitProgressBeforePlayback = exitProgress.ToArray();
+                    willExit.SetResult(true);
+
+                    try
+                    {
+                        await TransitionWaiter.WaitUntilAsync(
+                            () => exitProgress.Count(progress => progress > 0f && progress < 1f) >= 3,
+                            "the exit animation to report intermediate progress three times");
+                    }
+                    finally
+                    {
+                        exitAnimation.CompleteOnNextUpdate();
+                    }
+
+                    await hide;
+                }
+            }
 
             [Test]
             public async Task WillExitが未完了_退場準備を待って設定に従って非表示にし登録を維持する(

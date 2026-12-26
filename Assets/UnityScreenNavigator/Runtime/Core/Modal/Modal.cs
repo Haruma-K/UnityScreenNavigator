@@ -17,17 +17,6 @@ namespace UnityScreenNavigator
         private CanvasGroup _canvasGroup;
         private RectTransform _parentTransform;
         private RectTransform _rectTransform;
-        private Progress<float> _transitionProgressReporter;
-
-        private Progress<float> TransitionProgressReporter
-        {
-            get
-            {
-                if (_transitionProgressReporter == null)
-                    _transitionProgressReporter = new Progress<float>(SetTransitionProgress);
-                return _transitionProgressReporter;
-            }
-        }
 
         private readonly CompositeLifecycleEvent<IModalLifecycleEvent> _lifecycleEvents = new();
 
@@ -60,6 +49,9 @@ namespace UnityScreenNavigator
 
         /// <summary>
         ///     Event when the transition animation progress changes.
+        ///     This event is raised synchronously.
+        ///     If a subscriber throws during playback, the animation stops and the transition is finalized.
+        ///     The transition's <see cref="Awaitable" /> reports the failure to the caller.
         /// </summary>
         public event Action<float> TransitionAnimationProgressChanged;
 
@@ -171,7 +163,7 @@ namespace UnityScreenNavigator
                     {
                         anim.SetPartner(partnerModal != null ? partnerModal.transform as RectTransform : null);
                         anim.Setup(_rectTransform);
-                        await anim.PlayAsync(TransitionProgressReporter);
+                        await anim.PlayAsync(SetTransitionProgress);
                     }
                 }
 
@@ -248,7 +240,7 @@ namespace UnityScreenNavigator
                     {
                         anim.SetPartner(partnerModal != null ? partnerModal.transform as RectTransform : null);
                         anim.Setup(_rectTransform);
-                        await anim.PlayAsync(TransitionProgressReporter);
+                        await anim.PlayAsync(SetTransitionProgress);
                     }
                 }
 
