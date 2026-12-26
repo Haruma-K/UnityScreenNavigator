@@ -446,10 +446,7 @@ namespace UnityScreenNavigator
                 ThrowIfContainerDestroyed();
 
                 // The transition is committed here. Even if the subsequent steps fail, it proceeds to the final state.
-                transitionExceptions.AddRange(
-                    await _lifecycleHandler.ShowAndCollectExceptions(context, playAnimation));
-                if (!IsDestroyed)
-                    transitionExceptions.AddRange(_lifecycleHandler.AfterShowAndCollectExceptions(context));
+                transitionExceptions.AddRange(await _lifecycleHandler.ExecuteShow(context, playAnimation));
 
                 // During the transition, the sheet may have been unregistered, or another sheet may have been registered with the same ID.
                 if (!IsDestroyed)
@@ -499,12 +496,7 @@ namespace UnityScreenNavigator
                 var context = SheetHideContext.Create(ActiveSheetId, _sheets[ActiveSheetId]);
 
                 // Hide is never rolled back. Even if any of the steps fail, it proceeds to the final state.
-                transitionExceptions.AddRange(await _lifecycleHandler.BeforeHideAndCollectExceptions(context));
-                if (!IsDestroyed)
-                    transitionExceptions.AddRange(
-                        await _lifecycleHandler.HideAndCollectExceptions(context, playAnimation));
-                if (!IsDestroyed)
-                    transitionExceptions.AddRange(_lifecycleHandler.AfterHideAndCollectExceptions(context));
+                transitionExceptions.AddRange(await _lifecycleHandler.ExecuteHide(context, playAnimation));
 
                 if (!IsDestroyed)
                     ActiveSheetId = null;

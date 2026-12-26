@@ -69,7 +69,29 @@ namespace UnityScreenNavigator
             }
         }
 
-        public Awaitable<IReadOnlyList<Exception>> ShowAndCollectExceptions(SheetShowContext context, bool playAnimation)
+        internal async Awaitable<IReadOnlyList<Exception>> ExecuteShow(SheetShowContext context, bool playAnimation)
+        {
+            var exceptions = new List<Exception>();
+            exceptions.AddRange(await ShowAndCollectExceptions(context, playAnimation));
+            if (!_isContainerDestroyed())
+                exceptions.AddRange(AfterShowAndCollectExceptions(context));
+
+            return exceptions;
+        }
+
+        internal async Awaitable<IReadOnlyList<Exception>> ExecuteHide(SheetHideContext context, bool playAnimation)
+        {
+            var exceptions = new List<Exception>();
+            exceptions.AddRange(await BeforeHideAndCollectExceptions(context));
+            if (!_isContainerDestroyed())
+                exceptions.AddRange(await HideAndCollectExceptions(context, playAnimation));
+            if (!_isContainerDestroyed())
+                exceptions.AddRange(AfterHideAndCollectExceptions(context));
+
+            return exceptions;
+        }
+
+        private Awaitable<IReadOnlyList<Exception>> ShowAndCollectExceptions(SheetShowContext context, bool playAnimation)
         {
             var operations = new List<Func<Awaitable>>();
 
@@ -85,7 +107,7 @@ namespace UnityScreenNavigator
             return LifecycleEventExecutor.ExecuteInParallelAndCollectExceptions(operations, x => x.Invoke());
         }
 
-        public IReadOnlyList<Exception> AfterShowAndCollectExceptions(SheetShowContext context)
+        private IReadOnlyList<Exception> AfterShowAndCollectExceptions(SheetShowContext context)
         {
             var exceptions = new List<Exception>();
 
@@ -102,7 +124,7 @@ namespace UnityScreenNavigator
             return exceptions;
         }
 
-        public async Awaitable<IReadOnlyList<Exception>> BeforeHideAndCollectExceptions(SheetHideContext context)
+        private async Awaitable<IReadOnlyList<Exception>> BeforeHideAndCollectExceptions(SheetHideContext context)
         {
             var exceptions = new List<Exception>();
 
@@ -120,7 +142,7 @@ namespace UnityScreenNavigator
             return exceptions;
         }
 
-        public Awaitable<IReadOnlyList<Exception>> HideAndCollectExceptions(SheetHideContext context, bool playAnimation)
+        private Awaitable<IReadOnlyList<Exception>> HideAndCollectExceptions(SheetHideContext context, bool playAnimation)
         {
             var operations = new List<Func<Awaitable>>
             {
@@ -130,7 +152,7 @@ namespace UnityScreenNavigator
             return LifecycleEventExecutor.ExecuteInParallelAndCollectExceptions(operations, x => x.Invoke());
         }
 
-        public IReadOnlyList<Exception> AfterHideAndCollectExceptions(SheetHideContext context)
+        private IReadOnlyList<Exception> AfterHideAndCollectExceptions(SheetHideContext context)
         {
             var exceptions = new List<Exception>();
 
