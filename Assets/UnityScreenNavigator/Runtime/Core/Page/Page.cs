@@ -170,7 +170,7 @@ namespace UnityScreenNavigator
                     var anim = GetTransitionAnimation(push, true, partnerPage);
                     if (anim.Duration > 0.0f)
                     {
-                        anim.SetPartner(partnerPage?.transform as RectTransform);
+                        anim.SetPartner(partnerPage != null ? partnerPage.transform as RectTransform : null);
                         anim.Setup(_rectTransform);
                         await anim.PlayAsync(TransitionProgressReporter);
                     }
@@ -234,7 +234,7 @@ namespace UnityScreenNavigator
                     var anim = GetTransitionAnimation(push, false, partnerPage);
                     if (anim.Duration > 0.0f)
                     {
-                        anim.SetPartner(partnerPage?.transform as RectTransform);
+                        anim.SetPartner(partnerPage != null ? partnerPage.transform as RectTransform : null);
                         anim.Setup(_rectTransform);
                         await anim.PlayAsync(TransitionProgressReporter);
                     }
@@ -332,7 +332,7 @@ namespace UnityScreenNavigator
 
         private ITransitionAnimation GetTransitionAnimation(bool push, bool enter, Page partnerPage)
         {
-            var anim = _animationContainer.GetAnimation(push, enter, partnerPage?.Identifier);
+            var anim = _animationContainer.GetAnimation(push, enter, partnerPage != null ? partnerPage.Identifier : null);
             if (anim == null)
                 anim = UnityScreenNavigatorSettings.Instance.GetDefaultPageTransitionAnimation(push, enter);
 

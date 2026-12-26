@@ -79,7 +79,7 @@ namespace UnityScreenNavigator.Tests.EditMode.Core.Shared
             {
                 _assetLoader.CompletesImmediately = false;
                 var firstPreload = _resourcePreloader.Preload(ResourceKey, () => _assetLoader);
-                const string message = "The resource with key \"$prefab\" has already been preloaded.";
+                const string message = "The resource with key \"prefab\" has already been preloaded.";
                 LogAssert.Expect(LogType.Exception, $"InvalidOperationException: {message}");
 
                 var duplicatePreload = _resourcePreloader.Preload(ResourceKey, () => _assetLoader);
@@ -148,7 +148,7 @@ namespace UnityScreenNavigator.Tests.EditMode.Core.Shared
                 var exception = Assert.Throws<InvalidOperationException>(
                     () => _resourcePreloader.ReleasePreloaded(ResourceKey));
 
-                Assert.That(exception.Message, Is.EqualTo("The resource with key \"$prefab\" is not preloaded."));
+                Assert.That(exception.Message, Is.EqualTo("The resource with key \"prefab\" is not preloaded."));
             }
 
             [Test]

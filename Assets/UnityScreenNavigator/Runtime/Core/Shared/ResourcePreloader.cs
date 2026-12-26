@@ -31,7 +31,7 @@ namespace UnityScreenNavigator
 
             if (_preloadedResources.ContainsKey(resourceKey))
                 throw new InvalidOperationException(
-                    $"The resource with key \"${resourceKey}\" has already been preloaded.");
+                    $"The resource with key \"{resourceKey}\" has already been preloaded.");
 
             // Add it before the load because the asset loader may finish immediately or access the container.
             var preloadedResource = new PreloadedResource();
@@ -80,7 +80,7 @@ namespace UnityScreenNavigator
         internal void ReleasePreloaded(string resourceKey)
         {
             if (!_preloadedResources.Remove(resourceKey, out var preloadedResource))
-                throw new InvalidOperationException($"The resource with key \"${resourceKey}\" is not preloaded.");
+                throw new InvalidOperationException($"The resource with key \"{resourceKey}\" is not preloaded.");
 
             preloadedResource.Dispose();
         }

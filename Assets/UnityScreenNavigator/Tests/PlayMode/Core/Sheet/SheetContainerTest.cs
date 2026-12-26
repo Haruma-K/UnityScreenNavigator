@@ -2346,6 +2346,21 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Sheet
         public sealed class Find : SheetContainerTest
         {
             [Test]
+            public async Task 同じ名前で後から作成したコンテナを破棄する_先に登録したコンテナを返す()
+            {
+                var containerName = Guid.NewGuid().ToString();
+                var originalContainer = CreateContainer(containerName);
+                LogAssert.Expect(LogType.Exception, new Regex("^ArgumentException:"));
+                var duplicateObject = CreateContainer(containerName).gameObject;
+
+                Object.Destroy(duplicateObject);
+                await TransitionWaiter.WaitUntilAsync(() => duplicateObject == null,
+                    "the duplicate container to be destroyed");
+
+                Assert.That(SheetContainer.Find(containerName), Is.SameAs(originalContainer));
+            }
+
+            [Test]
             public async Task 名前付きコンテナが生存している_破棄されるまで名前で取得できる()
             {
                 var containerName = Guid.NewGuid().ToString();

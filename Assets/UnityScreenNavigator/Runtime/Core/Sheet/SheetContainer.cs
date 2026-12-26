@@ -104,7 +104,7 @@ namespace UnityScreenNavigator
                 // because the container is destroyed, not because the ID is unknown.
                 ReleaseAllSheets();
 
-                Registry.RemoveName(_name);
+                Registry.RemoveName(_name, this);
                 Registry.RemoveFromTransformCache(this);
             }
             finally
@@ -126,7 +126,7 @@ namespace UnityScreenNavigator
         /// <returns></returns>
         public static SheetContainer Of(Transform transform, bool useCache = true)
         {
-            return Of((RectTransform)transform, useCache);
+            return Registry.Of(transform, useCache);
         }
 
         /// <summary>

@@ -8,16 +8,13 @@ namespace UnityScreenNavigator
     internal sealed class PageLifecycleHandler
     {
         private readonly IEnumerable<IPageContainerCallbackReceiver> _callbackReceivers;
-        private readonly RectTransform _containerTransform;
         private readonly Func<bool> _isContainerDestroyed;
 
         public PageLifecycleHandler(
-            RectTransform containerTransform,
             IEnumerable<IPageContainerCallbackReceiver> callbackReceivers,
             Func<bool> isContainerDestroyed
         )
         {
-            _containerTransform = containerTransform;
             _callbackReceivers = callbackReceivers;
             _isContainerDestroyed = isContainerDestroyed;
         }
@@ -39,9 +36,13 @@ namespace UnityScreenNavigator
 
                 await AwaitableExtensions.WhenAll(operations.ToArray());
 
+                // If the container is destroyed, the container cancels the transition.
+                // The transform remains if only the component of the container is destroyed.
+                if (_isContainerDestroyed())
+                    return;
+
                 // Check it here so that the state of the exit page is restored.
-                // If the container is also destroyed, the container cancels the transition instead.
-                if (_containerTransform != null && context.EnterPage == null)
+                if (context.EnterPage == null)
                     throw new InvalidOperationException(
                         "Cannot push the page because it was destroyed before the transition was committed.");
             }

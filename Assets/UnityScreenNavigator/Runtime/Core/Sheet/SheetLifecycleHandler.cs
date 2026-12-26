@@ -192,7 +192,6 @@ namespace UnityScreenNavigator
         /// </summary>
         private Sheet GetPartnerIfRegistered(string partnerSheetId, Sheet partnerSheet)
         {
-            // Return null, not the destroyed instance, because the sheets check the partner with the ?. operator.
             return partnerSheet != null && _isRegistered(partnerSheetId, partnerSheet) ? partnerSheet : null;
         }
 
