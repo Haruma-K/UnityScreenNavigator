@@ -60,7 +60,29 @@ namespace UnityScreenNavigator
             }
         }
 
-        public Awaitable<IReadOnlyList<Exception>> PushAndCollectExceptions(ModalPushContext context, bool playAnimation)
+        internal async Awaitable<IReadOnlyList<Exception>> ExecutePush(ModalPushContext context, bool playAnimation)
+        {
+            var exceptions = new List<Exception>();
+            exceptions.AddRange(await PushAndCollectExceptions(context, playAnimation));
+            if (!_isContainerDestroyed())
+                exceptions.AddRange(AfterPushAndCollectExceptions(context));
+
+            return exceptions;
+        }
+
+        internal async Awaitable<IReadOnlyList<Exception>> ExecutePop(ModalPopContext context, bool playAnimation)
+        {
+            var exceptions = new List<Exception>();
+            exceptions.AddRange(await BeforePopAndCollectExceptions(context));
+            if (!_isContainerDestroyed())
+                exceptions.AddRange(await PopAndCollectExceptions(context, playAnimation));
+            if (!_isContainerDestroyed())
+                exceptions.AddRange(AfterPopAndCollectExceptions(context));
+
+            return exceptions;
+        }
+
+        private Awaitable<IReadOnlyList<Exception>> PushAndCollectExceptions(ModalPushContext context, bool playAnimation)
         {
             var operations = new List<Func<Awaitable>>
             {
@@ -75,7 +97,7 @@ namespace UnityScreenNavigator
             return LifecycleEventExecutor.ExecuteInParallelAndCollectExceptions(operations, x => x.Invoke());
         }
 
-        public IReadOnlyList<Exception> AfterPushAndCollectExceptions(ModalPushContext context)
+        private IReadOnlyList<Exception> AfterPushAndCollectExceptions(ModalPushContext context)
         {
             var exceptions = new List<Exception>();
 
@@ -95,7 +117,7 @@ namespace UnityScreenNavigator
             return exceptions;
         }
 
-        public async Awaitable<IReadOnlyList<Exception>> BeforePopAndCollectExceptions(ModalPopContext context)
+        private async Awaitable<IReadOnlyList<Exception>> BeforePopAndCollectExceptions(ModalPopContext context)
         {
             var exceptions = new List<Exception>();
 
@@ -116,7 +138,7 @@ namespace UnityScreenNavigator
             return exceptions;
         }
 
-        public async Awaitable<IReadOnlyList<Exception>> PopAndCollectExceptions(
+        private async Awaitable<IReadOnlyList<Exception>> PopAndCollectExceptions(
             ModalPopContext context,
             bool playAnimation
         )
@@ -152,7 +174,7 @@ namespace UnityScreenNavigator
             return exitOrder == context.ExitModals.Count - 1 ? context.EnterModal : context.ExitModals[exitOrder + 1];
         }
 
-        public IReadOnlyList<Exception> AfterPopAndCollectExceptions(ModalPopContext context)
+        private IReadOnlyList<Exception> AfterPopAndCollectExceptions(ModalPopContext context)
         {
             var exceptions = new List<Exception>();
 

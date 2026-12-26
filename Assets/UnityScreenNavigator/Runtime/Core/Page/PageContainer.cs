@@ -78,7 +78,7 @@ namespace UnityScreenNavigator
 
             _canvasGroup = gameObject.GetOrAddComponent<CanvasGroup>();
             _transitionHandler = new ScreenContainerTransitionHandler(this);
-            _lifecycleHandler = new PageLifecycleHandler((RectTransform)transform, _callbackReceivers);
+            _lifecycleHandler = new PageLifecycleHandler((RectTransform)transform, _callbackReceivers, () => IsDestroyed);
 
             // Add last so that a container whose Awake failed is not in Instances.
             Instances.Add(this);
@@ -364,10 +364,7 @@ namespace UnityScreenNavigator
                 await PreparePushAsync(context, onLoad);
 
                 // The transition is committed here. Even if the subsequent steps fail, it proceeds to the final state.
-                transitionExceptions.AddRange(
-                    await _lifecycleHandler.PushAndCollectExceptions(context, playAnimation));
-                if (!IsDestroyed)
-                    transitionExceptions.AddRange(_lifecycleHandler.AfterPushAndCollectExceptions(context));
+                transitionExceptions.AddRange(await _lifecycleHandler.ExecutePush(context, playAnimation));
 
                 if (!IsDestroyed)
                 {
@@ -455,12 +452,7 @@ namespace UnityScreenNavigator
                 var context = PagePopContext.Create(_orderedPageIds, _pages, popCount);
 
                 // Pop is never rolled back. Even if any of the steps fail, it proceeds to the final state.
-                transitionExceptions.AddRange(await _lifecycleHandler.BeforePopAndCollectExceptions(context));
-                if (!IsDestroyed)
-                    transitionExceptions.AddRange(
-                        await _lifecycleHandler.PopAndCollectExceptions(context, playAnimation));
-                if (!IsDestroyed)
-                    transitionExceptions.AddRange(_lifecycleHandler.AfterPopAndCollectExceptions(context));
+                transitionExceptions.AddRange(await _lifecycleHandler.ExecutePop(context, playAnimation));
 
                 if (!IsDestroyed)
                 {

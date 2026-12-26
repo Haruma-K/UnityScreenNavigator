@@ -9,14 +9,17 @@ namespace UnityScreenNavigator
     {
         private readonly IEnumerable<IPageContainerCallbackReceiver> _callbackReceivers;
         private readonly RectTransform _containerTransform;
+        private readonly Func<bool> _isContainerDestroyed;
 
         public PageLifecycleHandler(
             RectTransform containerTransform,
-            IEnumerable<IPageContainerCallbackReceiver> callbackReceivers
+            IEnumerable<IPageContainerCallbackReceiver> callbackReceivers,
+            Func<bool> isContainerDestroyed
         )
         {
             _containerTransform = containerTransform;
             _callbackReceivers = callbackReceivers;
+            _isContainerDestroyed = isContainerDestroyed;
         }
 
         public async Awaitable BeforePush(PagePushContext context)
@@ -51,7 +54,29 @@ namespace UnityScreenNavigator
             }
         }
 
-        public Awaitable<IReadOnlyList<Exception>> PushAndCollectExceptions(PagePushContext context, bool playAnimation)
+        internal async Awaitable<IReadOnlyList<Exception>> ExecutePush(PagePushContext context, bool playAnimation)
+        {
+            var exceptions = new List<Exception>();
+            exceptions.AddRange(await PushAndCollectExceptions(context, playAnimation));
+            if (!_isContainerDestroyed())
+                exceptions.AddRange(AfterPushAndCollectExceptions(context));
+
+            return exceptions;
+        }
+
+        internal async Awaitable<IReadOnlyList<Exception>> ExecutePop(PagePopContext context, bool playAnimation)
+        {
+            var exceptions = new List<Exception>();
+            exceptions.AddRange(await BeforePopAndCollectExceptions(context));
+            if (!_isContainerDestroyed())
+                exceptions.AddRange(await PopAndCollectExceptions(context, playAnimation));
+            if (!_isContainerDestroyed())
+                exceptions.AddRange(AfterPopAndCollectExceptions(context));
+
+            return exceptions;
+        }
+
+        private Awaitable<IReadOnlyList<Exception>> PushAndCollectExceptions(PagePushContext context, bool playAnimation)
         {
             var operations = new List<Func<Awaitable>>();
 
@@ -63,7 +88,7 @@ namespace UnityScreenNavigator
             return LifecycleEventExecutor.ExecuteInParallelAndCollectExceptions(operations, x => x.Invoke());
         }
 
-        public IReadOnlyList<Exception> AfterPushAndCollectExceptions(PagePushContext context)
+        private IReadOnlyList<Exception> AfterPushAndCollectExceptions(PagePushContext context)
         {
             var exceptions = new List<Exception>();
 
@@ -79,7 +104,7 @@ namespace UnityScreenNavigator
             return exceptions;
         }
 
-        public async Awaitable<IReadOnlyList<Exception>> BeforePopAndCollectExceptions(PagePopContext context)
+        private async Awaitable<IReadOnlyList<Exception>> BeforePopAndCollectExceptions(PagePopContext context)
         {
             var exceptions = new List<Exception>();
 
@@ -99,7 +124,7 @@ namespace UnityScreenNavigator
             return exceptions;
         }
 
-        public Awaitable<IReadOnlyList<Exception>> PopAndCollectExceptions(PagePopContext context, bool playAnimation)
+        private Awaitable<IReadOnlyList<Exception>> PopAndCollectExceptions(PagePopContext context, bool playAnimation)
         {
             // When popping multiple pages at once, only play the animation for
             // the first page exiting (currently visible) and the page that is coming in.
@@ -114,7 +139,7 @@ namespace UnityScreenNavigator
             return LifecycleEventExecutor.ExecuteInParallelAndCollectExceptions(operations, x => x.Invoke());
         }
 
-        public IReadOnlyList<Exception> AfterPopAndCollectExceptions(PagePopContext context)
+        private IReadOnlyList<Exception> AfterPopAndCollectExceptions(PagePopContext context)
         {
             var exceptions = new List<Exception>();
 
