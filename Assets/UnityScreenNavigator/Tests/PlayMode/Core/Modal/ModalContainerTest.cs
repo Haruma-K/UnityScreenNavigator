@@ -763,7 +763,7 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Modal
                     {
                         foundContainer = ModalContainer.Find(containerName);
                         instancesContainDestroyedContainer =
-                            ModalContainer.Instances.Exists(instance => ReferenceEquals(instance, container));
+                            ModalContainer.Instances.Any(instance => ReferenceEquals(instance, container));
                     }
                 }
             }
@@ -1093,19 +1093,31 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Modal
                 Assert.That(container.OrderedModalIds, Is.Empty);
             }
 
-            [Test]
-            public async Task 存在しない戻り先IDを指定する_遷移を始めず例外を返す()
+            [TestCase("missing", "The modal with id 'missing' is not found.")]
+            [TestCase("top", "The modal with id 'top' is already the top modal.")]
+            public async Task 無効な戻り先IDを指定する_遷移を始めずAwaitable経由で例外を返す(
+                string destinationModalId, string expectedMessage)
             {
                 var container = CreateContainer();
-                await PushModalsAsync(container, "home");
-                var home = container.Modals["home"];
+                await PushModalsAsync(container, "home", "top");
+                var top = container.Modals["top"];
 
-                Assert.That(() => container.Pop(playAnimation: false, destinationModalId: "missing"),
-                    Throws.Exception.With.Message.Contains("missing"));
+                LogAssert.Expect(LogType.Exception, new Regex("^ArgumentException: " + Regex.Escape(expectedMessage)));
+                var transition = container.Pop(playAnimation: false, destinationModalId: destinationModalId);
                 Assert.That(container.IsInTransition, Is.False);
+
+                var (exception, isInTransition) = await WaitForExceptionAsync(container, transition);
+
+                Assert.That(exception, Is.TypeOf<ArgumentException>());
+                Assert.That(((ArgumentException)exception).ParamName, Is.EqualTo("destinationModalId"));
+                Assert.That(exception.Message, Does.StartWith(expectedMessage));
+                Assert.That(isInTransition, Is.False);
+                Assert.That(container.OrderedModalIds, Is.EqualTo(new[] { "home", "top" }));
+                Assert.That(container.Modals.Keys, Is.EquivalentTo(new[] { "home", "top" }));
+                Assert.That(top.gameObject.activeInHierarchy, Is.True);
+
+                await TransitionWaiter.WaitAsync(container.Pop(playAnimation: false, destinationModalId: "home"));
                 Assert.That(container.OrderedModalIds, Is.EqualTo(new[] { "home" }));
-                Assert.That(container.Modals.Keys, Is.EquivalentTo(new[] { "home" }));
-                Assert.That(home.gameObject.activeInHierarchy, Is.True);
             }
 
             [Test]
@@ -2121,7 +2133,7 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Modal
                 await DestroyContainerAsync(container);
 
                 Assert.That(_scene.AssetLoader.ReleasedKeys, Is.EquivalentTo(new[] { "home", "details" }));
-                Assert.That(ModalContainer.Instances.Exists(instance => ReferenceEquals(instance, container)), Is.False);
+                Assert.That(ModalContainer.Instances.Any(instance => ReferenceEquals(instance, container)), Is.False);
             }
 
             [Test]
@@ -2183,7 +2195,7 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Modal
                 await TransitionWaiter.WaitUntilAsync(() => containerObject == null, "the container to be destroyed");
 
                 Assert.That(ModalContainer.Find(containerName), Is.Null);
-                Assert.That(ModalContainer.Instances.Exists(instance => ReferenceEquals(instance, container)), Is.False);
+                Assert.That(ModalContainer.Instances.Any(instance => ReferenceEquals(instance, container)), Is.False);
             }
         }
 

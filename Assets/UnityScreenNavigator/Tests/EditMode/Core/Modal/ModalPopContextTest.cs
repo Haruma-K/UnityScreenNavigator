@@ -85,10 +85,11 @@ namespace UnityScreenNavigator.Tests.EditMode.Core.Modal
             [Test]
             public void スタックが空_指定先が見つからない例外を投げる()
             {
-                var exception = Assert.Throws<Exception>(
+                var exception = Assert.Throws<ArgumentException>(
                     () => ModalPopContext.CalculatePopCount(Array.Empty<string>(), "missing"));
 
-                Assert.That(exception.Message, Is.EqualTo("The modal with id 'missing' is not found."));
+                Assert.That(exception.ParamName, Is.EqualTo("destinationModalId"));
+                Assert.That(exception.Message, Does.StartWith("The modal with id 'missing' is not found."));
             }
 
             [TestCase("missing", "The modal with id 'missing' is not found.")]
@@ -98,17 +99,29 @@ namespace UnityScreenNavigator.Tests.EditMode.Core.Modal
             {
                 var orderedModalIds = new[] { "bottom", "top" };
 
-                var exception = Assert.Throws<Exception>(
+                var exception = Assert.Throws<ArgumentException>(
                     () => ModalPopContext.CalculatePopCount(orderedModalIds, destinationModalId));
 
-                Assert.That(exception.Message, Is.EqualTo(expectedMessage));
+                Assert.That(exception.ParamName, Is.EqualTo("destinationModalId"));
+                Assert.That(exception.Message, Does.StartWith(expectedMessage));
             }
 
-            [TestCase("top", 0)]
+            [Test]
+            public void 指定先がスタックの先頭_すでに先頭にあることを示す例外を投げる()
+            {
+                var orderedModalIds = new[] { "bottom", "top" };
+
+                var exception = Assert.Throws<ArgumentException>(
+                    () => ModalPopContext.CalculatePopCount(orderedModalIds, "top"));
+
+                Assert.That(exception.ParamName, Is.EqualTo("destinationModalId"));
+                Assert.That(exception.Message, Does.StartWith("The modal with id 'top' is already the top modal."));
+            }
+
             [TestCase("upper", 1)]
             [TestCase("lower", 2)]
             [TestCase("bottom", 3)]
-            public void 指定先がスタックにある_指定先より上にあるモーダルの数を返す(
+            public void 指定先がスタックの先頭より下にある_指定先より上にあるモーダルの数を返す(
                 string destinationModalId, int expectedPopCount)
             {
                 var orderedModalIds = new[] { "bottom", "lower", "upper", "top" };

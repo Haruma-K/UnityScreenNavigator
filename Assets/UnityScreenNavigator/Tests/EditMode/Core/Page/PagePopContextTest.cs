@@ -82,10 +82,11 @@ namespace UnityScreenNavigator.Tests.EditMode.Core.Page
             [Test]
             public void スタックが空_指定先が見つからない例外を投げる()
             {
-                var exception = Assert.Throws<Exception>(
+                var exception = Assert.Throws<ArgumentException>(
                     () => PagePopContext.CalculatePopCount(Array.Empty<string>(), "missing"));
 
-                Assert.That(exception.Message, Is.EqualTo("The page with id 'missing' is not found."));
+                Assert.That(exception.ParamName, Is.EqualTo("destinationPageId"));
+                Assert.That(exception.Message, Does.StartWith("The page with id 'missing' is not found."));
             }
 
             [TestCase("missing", "The page with id 'missing' is not found.")]
@@ -95,17 +96,29 @@ namespace UnityScreenNavigator.Tests.EditMode.Core.Page
             {
                 var orderedPageIds = new[] { "bottom", "top" };
 
-                var exception = Assert.Throws<Exception>(
+                var exception = Assert.Throws<ArgumentException>(
                     () => PagePopContext.CalculatePopCount(orderedPageIds, destinationPageId));
 
-                Assert.That(exception.Message, Is.EqualTo(expectedMessage));
+                Assert.That(exception.ParamName, Is.EqualTo("destinationPageId"));
+                Assert.That(exception.Message, Does.StartWith(expectedMessage));
             }
 
-            [TestCase("top", 0)]
+            [Test]
+            public void 指定先がスタックの先頭_すでに先頭にあることを示す例外を投げる()
+            {
+                var orderedPageIds = new[] { "bottom", "top" };
+
+                var exception = Assert.Throws<ArgumentException>(
+                    () => PagePopContext.CalculatePopCount(orderedPageIds, "top"));
+
+                Assert.That(exception.ParamName, Is.EqualTo("destinationPageId"));
+                Assert.That(exception.Message, Does.StartWith("The page with id 'top' is already the top page."));
+            }
+
             [TestCase("upper", 1)]
             [TestCase("lower", 2)]
             [TestCase("bottom", 3)]
-            public void 指定先がスタックにある_指定先より上にあるページの数を返す(
+            public void 指定先がスタックの先頭より下にある_指定先より上にあるページの数を返す(
                 string destinationPageId, int expectedPopCount)
             {
                 var orderedPageIds = new[] { "bottom", "lower", "upper", "top" };

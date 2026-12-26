@@ -92,7 +92,7 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Page
                 Assert.That(loadedPages, Has.Count.EqualTo(1));
                 await TransitionWaiter.WaitAsync(transition);
 
-                Assert.That(container.OrderedPagesIds, Is.EqualTo(new[] { "initial" }));
+                Assert.That(container.OrderedPageIds, Is.EqualTo(new[] { "initial" }));
                 Assert.That(container.Pages.Keys, Is.EquivalentTo(new[] { "initial" }));
                 var page = container.Pages["initial"];
                 Assert.That(page, Is.Not.SameAs(prefab));
@@ -120,7 +120,7 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Page
                 var homePrefab = RegisterPage("home");
                 AddAnimation(homePrefab, homePrefab.AnimationContainer.PushExitAnimations);
                 await TransitionWaiter.WaitAsync(container.Push("home", playAnimation: false));
-                var homeId = container.OrderedPagesIds[0];
+                var homeId = container.OrderedPageIds[0];
                 var home = container.Pages[homeId];
 
                 var detailsPrefab = RegisterPage("details");
@@ -134,12 +134,12 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Page
                 {
                     _scene.AssetLoader.CompletesImmediately = false;
                     await container.Push("details", playAnimation: true, onLoad: loadedPages.Add);
-                    stateOnCompletion = (container.OrderedPagesIds.ToArray(), container.IsInTransition);
+                    stateOnCompletion = (container.OrderedPageIds.ToArray(), container.IsInTransition);
                 }
 
                 Assert.That(container.IsInTransition, Is.True);
                 Assert.That(loadedPages, Is.Empty);
-                Assert.That(container.OrderedPagesIds, Is.EqualTo(new[] { homeId }));
+                Assert.That(container.OrderedPageIds, Is.EqualTo(new[] { homeId }));
                 Assert.That(home.gameObject.activeInHierarchy, Is.True);
 
                 _scene.AssetLoader.CompleteLoad("details");
@@ -152,7 +152,7 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Page
                 Assert.That(detailsId, Is.Not.EqualTo(homeId));
                 Assert.That(stateOnCompletion.history, Is.EqualTo(new[] { homeId, detailsId }));
                 Assert.That(stateOnCompletion.isInTransition, Is.False);
-                Assert.That(container.OrderedPagesIds, Is.EqualTo(new[] { homeId, detailsId }));
+                Assert.That(container.OrderedPageIds, Is.EqualTo(new[] { homeId, detailsId }));
                 Assert.That(container.Pages.Keys, Is.EquivalentTo(new[] { homeId, detailsId }));
                 Assert.That(container.Pages[homeId], Is.SameAs(home));
                 Assert.That(container.Pages[detailsId], Is.SameAs(details));
@@ -213,14 +213,14 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Page
                 Assert.That(exception, Is.SameAs(loadException));
                 Assert.That(isInTransition, Is.False);
                 Assert.That(loadedPages, Is.Empty);
-                Assert.That(container.OrderedPagesIds, Is.EqualTo(new[] { "home" }));
+                Assert.That(container.OrderedPageIds, Is.EqualTo(new[] { "home" }));
                 Assert.That(container.Pages.Keys, Is.EquivalentTo(new[] { "home" }));
                 Assert.That(container.Pages["home"].gameObject.activeInHierarchy, Is.True);
 
                 _scene.AssetLoader.CompletesImmediately = true;
                 await TransitionWaiter.WaitAsync(container.Push("details", playAnimation: false,
                     pageId: "details"));
-                Assert.That(container.OrderedPagesIds, Is.EqualTo(new[] { "home", "details" }));
+                Assert.That(container.OrderedPageIds, Is.EqualTo(new[] { "home", "details" }));
             }
 
             [Test]
@@ -293,7 +293,7 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Page
                 Assert.That(exception, Is.TypeOf<InvalidOperationException>());
                 Assert.That(exception.Message, Is.EqualTo($"{failingEvent} failed."));
                 Assert.That(isInTransition, Is.False);
-                Assert.That(container.OrderedPagesIds, Is.EqualTo(new[] { "home" }));
+                Assert.That(container.OrderedPageIds, Is.EqualTo(new[] { "home" }));
                 Assert.That(container.Pages.Keys, Is.EquivalentTo(new[] { "home" }));
                 Assert.That(home.gameObject.activeInHierarchy, Is.True);
                 Assert.That(homeCanvasGroup.alpha, Is.EqualTo(0.5f));
@@ -310,7 +310,7 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Page
                 receiver.FailingEvent = null;
                 await TransitionWaiter.WaitAsync(container.Push("details", playAnimation: false,
                     pageId: "details"));
-                Assert.That(container.OrderedPagesIds, Is.EqualTo(new[] { "home", "details" }));
+                Assert.That(container.OrderedPageIds, Is.EqualTo(new[] { "home", "details" }));
             }
 
             [Test]
@@ -419,7 +419,7 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Page
 
                 Assert.That(exception, Is.TypeOf<InvalidOperationException>());
                 Assert.That(isInTransition, Is.False);
-                Assert.That(container.OrderedPagesIds, Is.EqualTo(new[] { "home" }));
+                Assert.That(container.OrderedPageIds, Is.EqualTo(new[] { "home" }));
                 Assert.That(container.Pages.Keys, Is.EquivalentTo(new[] { "home" }));
                 Assert.That(home.gameObject.activeInHierarchy, Is.True);
                 Assert.That(home.IsTransitioning, Is.False);
@@ -489,7 +489,7 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Page
                 Assert.That(exception, Is.TypeOf<InvalidOperationException>());
                 Assert.That(exception.Message, Is.EqualTo($"{failingEvent} failed."));
                 Assert.That(isInTransition, Is.False);
-                Assert.That(container.OrderedPagesIds, Is.EqualTo(new[] { "details" }));
+                Assert.That(container.OrderedPageIds, Is.EqualTo(new[] { "details" }));
                 Assert.That(container.Pages.Keys, Is.EquivalentTo(new[] { "details" }));
                 var details = container.Pages["details"];
                 Assert.That(details.gameObject.activeInHierarchy, Is.True);
@@ -626,16 +626,16 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Page
                     () => container.Pop(playAnimation: false));
 
                 Assert.That(container.IsInTransition, Is.True);
-                Assert.That(container.OrderedPagesIds, Is.EqualTo(new[] { "home" }));
+                Assert.That(container.OrderedPageIds, Is.EqualTo(new[] { "home" }));
                 Assert.That(container.Pages.Keys, Is.EquivalentTo(new[] { "home" }));
 
                 _scene.AssetLoader.CompleteLoad("details");
                 await TransitionWaiter.WaitAsync(transition);
-                Assert.That(container.OrderedPagesIds, Is.EqualTo(new[] { "home", "details" }));
+                Assert.That(container.OrderedPageIds, Is.EqualTo(new[] { "home", "details" }));
                 Assert.That(container.IsInTransition, Is.False);
 
                 await TransitionWaiter.WaitAsync(container.Pop(playAnimation: false));
-                Assert.That(container.OrderedPagesIds, Is.EqualTo(new[] { "home" }));
+                Assert.That(container.OrderedPageIds, Is.EqualTo(new[] { "home" }));
             }
 
             [Test]
@@ -660,12 +660,12 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Page
                 var loadingPage = container.Pages["loading"];
                 var loadingObject = loadingPage.gameObject;
                 Assert.That(loadingObject.activeInHierarchy, Is.True);
-                Assert.That(container.OrderedPagesIds, Is.EqualTo(new[] { "home", "loading" }));
+                Assert.That(container.OrderedPageIds, Is.EqualTo(new[] { "home", "loading" }));
 
                 await PushPagesAsync(container, "details");
                 await TransitionWaiter.WaitUntilAsync(() => loadingObject == null, "the unstacked page to be destroyed");
 
-                Assert.That(container.OrderedPagesIds, Is.EqualTo(new[] { "home", "details" }));
+                Assert.That(container.OrderedPageIds, Is.EqualTo(new[] { "home", "details" }));
                 Assert.That(container.Pages.Keys, Is.EquivalentTo(new[] { "home", "details" }));
                 Assert.That(container.Pages["home"].gameObject.activeInHierarchy, Is.False);
                 Assert.That(container.Pages["details"].gameObject.activeInHierarchy, Is.True);
@@ -720,7 +720,7 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Page
                 Assert.That(((AggregateException)exception).InnerExceptions.Select(inner => inner.Message),
                     Is.EqualTo(new[] { $"{failurePoint} failed.", $"{failurePoint} failed." }));
                 Assert.That(isInTransition, Is.False);
-                Assert.That(container.OrderedPagesIds, Is.EqualTo(new[] { "home", "details" }));
+                Assert.That(container.OrderedPageIds, Is.EqualTo(new[] { "home", "details" }));
                 var details = container.Pages["details"];
                 Assert.That(details.gameObject.activeInHierarchy, Is.True);
                 Assert.That(details.GetComponent<CanvasGroup>().alpha, Is.EqualTo(1f));
@@ -740,7 +740,7 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Page
                 Assert.That(home.TransitionAnimationType, Is.Null);
 
                 await TransitionWaiter.WaitAsync(container.Pop(playAnimation: false));
-                Assert.That(container.OrderedPagesIds, Is.EqualTo(new[] { "home" }));
+                Assert.That(container.OrderedPageIds, Is.EqualTo(new[] { "home" }));
             }
 
             [Test]
@@ -771,7 +771,7 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Page
 
                 Assert.That(exception, Is.SameAs(listenerException));
                 Assert.That(isInTransition, Is.False);
-                Assert.That(container.OrderedPagesIds, Is.EqualTo(new[] { "home" }));
+                Assert.That(container.OrderedPageIds, Is.EqualTo(new[] { "home" }));
                 var displayedPage = container.Pages["home"];
                 Assert.That(displayedPage.GetComponent<RecordingTransitionAnimation>().LastTime, Is.Zero);
                 Assert.That(displayedPage.gameObject.activeInHierarchy, Is.True);
@@ -962,7 +962,7 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Page
                     {
                         foundContainer = PageContainer.Find(containerName);
                         instancesContainDestroyedContainer =
-                            PageContainer.Instances.Exists(instance => ReferenceEquals(instance, container));
+                            PageContainer.Instances.Any(instance => ReferenceEquals(instance, container));
                     }
                 }
             }
@@ -1108,7 +1108,7 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Page
                 await TransitionWaiter.WaitAsync(container.Pop(playAnimation: false));
                 await TransitionWaiter.WaitUntilAsync(() => exitPageObject == null, "the popped page to be destroyed");
 
-                Assert.That(container.OrderedPagesIds, Is.EqualTo(new[] { "home" }));
+                Assert.That(container.OrderedPageIds, Is.EqualTo(new[] { "home" }));
                 Assert.That(container.Pages.Keys, Is.EquivalentTo(new[] { "home" }));
                 Assert.That(container.Pages["home"], Is.SameAs(home));
                 Assert.That(home.gameObject.activeInHierarchy, Is.True);
@@ -1177,7 +1177,7 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Page
                 await TransitionWaiter.WaitUntilAsync(() => middleObject == null && topObject == null,
                     "both popped pages to be destroyed");
 
-                Assert.That(container.OrderedPagesIds, Is.EqualTo(new[] { "home" }));
+                Assert.That(container.OrderedPageIds, Is.EqualTo(new[] { "home" }));
                 Assert.That(container.Pages.Keys, Is.EquivalentTo(new[] { "home" }));
                 Assert.That(container.Pages["home"], Is.SameAs(home));
                 Assert.That(home.gameObject.activeInHierarchy, Is.True);
@@ -1205,7 +1205,7 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Page
                 await TransitionWaiter.WaitUntilAsync(() => middleObject == null && topObject == null,
                     "the pages above the destination to be destroyed");
 
-                Assert.That(container.OrderedPagesIds, Is.EqualTo(new[] { "home", "destination" }));
+                Assert.That(container.OrderedPageIds, Is.EqualTo(new[] { "home", "destination" }));
                 Assert.That(container.Pages.Keys, Is.EquivalentTo(new[] { "home", "destination" }));
                 Assert.That(container.Pages["destination"], Is.SameAs(destination));
                 Assert.That(destination.gameObject.activeInHierarchy, Is.True);
@@ -1229,7 +1229,7 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Page
                 await TransitionWaiter.WaitUntilAsync(() => eventLog.Contains("home.Cleanup"), "Cleanup to start");
                 await Awaitable.NextFrameAsync();
 
-                Assert.That(container.OrderedPagesIds, Is.Empty);
+                Assert.That(container.OrderedPageIds, Is.Empty);
                 Assert.That(container.Pages, Is.Empty);
                 Assert.That(exitPageObject != null, Is.True);
                 Assert.That(_scene.AssetLoader.ReleaseCount("home"), Is.Zero);
@@ -1250,26 +1250,38 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Page
                     () => container.Pop(playAnimation: false, popCount: popCount));
 
                 Assert.That(container.IsInTransition, Is.False);
-                Assert.That(container.OrderedPagesIds, Is.EqualTo(new[] { "home" }));
+                Assert.That(container.OrderedPageIds, Is.EqualTo(new[] { "home" }));
                 Assert.That(container.Pages.Keys, Is.EquivalentTo(new[] { "home" }));
 
                 await TransitionWaiter.WaitAsync(container.Pop(playAnimation: false));
-                Assert.That(container.OrderedPagesIds, Is.Empty);
+                Assert.That(container.OrderedPageIds, Is.Empty);
             }
 
-            [Test]
-            public async Task 存在しない戻り先IDを指定する_遷移を始めず例外を返す()
+            [TestCase("missing", "The page with id 'missing' is not found.")]
+            [TestCase("top", "The page with id 'top' is already the top page.")]
+            public async Task 無効な戻り先IDを指定する_遷移を始めずAwaitable経由で例外を返す(
+                string destinationPageId, string expectedMessage)
             {
                 var container = CreateContainer();
-                await PushPagesAsync(container, "home");
-                var home = container.Pages["home"];
+                await PushPagesAsync(container, "home", "top");
+                var top = container.Pages["top"];
 
-                Assert.That(() => container.Pop(playAnimation: false, destinationPageId: "missing"),
-                    Throws.Exception.With.Message.Contains("missing"));
+                LogAssert.Expect(LogType.Exception, new Regex("^ArgumentException: " + Regex.Escape(expectedMessage)));
+                var transition = container.Pop(playAnimation: false, destinationPageId: destinationPageId);
                 Assert.That(container.IsInTransition, Is.False);
-                Assert.That(container.OrderedPagesIds, Is.EqualTo(new[] { "home" }));
-                Assert.That(container.Pages.Keys, Is.EquivalentTo(new[] { "home" }));
-                Assert.That(home.gameObject.activeInHierarchy, Is.True);
+
+                var (exception, isInTransition) = await WaitForExceptionAsync(container, transition);
+
+                Assert.That(exception, Is.TypeOf<ArgumentException>());
+                Assert.That(((ArgumentException)exception).ParamName, Is.EqualTo("destinationPageId"));
+                Assert.That(exception.Message, Does.StartWith(expectedMessage));
+                Assert.That(isInTransition, Is.False);
+                Assert.That(container.OrderedPageIds, Is.EqualTo(new[] { "home", "top" }));
+                Assert.That(container.Pages.Keys, Is.EquivalentTo(new[] { "home", "top" }));
+                Assert.That(top.gameObject.activeInHierarchy, Is.True);
+
+                await TransitionWaiter.WaitAsync(container.Pop(playAnimation: false, destinationPageId: "home"));
+                Assert.That(container.OrderedPageIds, Is.EqualTo(new[] { "home" }));
             }
 
             [Test]
@@ -1296,7 +1308,7 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Page
                 Assert.That(exception, Is.TypeOf<InvalidOperationException>());
                 Assert.That(exception.Message, Is.EqualTo($"{failingEvent} failed."));
                 Assert.That(isInTransition, Is.False);
-                Assert.That(container.OrderedPagesIds, Is.EqualTo(new[] { "home" }));
+                Assert.That(container.OrderedPageIds, Is.EqualTo(new[] { "home" }));
                 Assert.That(container.Pages.Keys, Is.EquivalentTo(new[] { "home" }));
                 Assert.That(home.gameObject.activeInHierarchy, Is.True);
                 Assert.That(home.GetComponent<CanvasGroup>().alpha, Is.EqualTo(1f));
@@ -1314,7 +1326,7 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Page
                 Assert.That(_scene.AssetLoader.ReleasedKeys, Is.EquivalentTo(exitPageIds));
 
                 await PushPagesAsync(container, "next");
-                Assert.That(container.OrderedPagesIds, Is.EqualTo(new[] { "home", "next" }));
+                Assert.That(container.OrderedPageIds, Is.EqualTo(new[] { "home", "next" }));
             }
 
             [Test]
@@ -1336,7 +1348,7 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Page
                 Assert.That(((AggregateException)exception).InnerExceptions.Select(inner => inner.Message),
                     Is.EqualTo(new[] { $"{failurePoint} failed.", $"{failurePoint} failed." }));
                 Assert.That(isInTransition, Is.False);
-                Assert.That(container.OrderedPagesIds, Is.EqualTo(new[] { "home" }));
+                Assert.That(container.OrderedPageIds, Is.EqualTo(new[] { "home" }));
                 Assert.That(home.gameObject.activeInHierarchy, Is.True);
                 Assert.That(home.GetComponent<CanvasGroup>().alpha, Is.EqualTo(1f));
                 Assert.That(((RectTransform)home.transform).localScale, Is.EqualTo(Vector3.one));
@@ -1571,7 +1583,7 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Page
                 Assert.That(eventLog.IndexOf("page.DidPushEnter"),
                     Is.GreaterThan(eventLog.IndexOf("later.WillPushEnterCompleted")));
                 Assert.That(container.IsInTransition, Is.False);
-                Assert.That(container.Pages[container.OrderedPagesIds[0]].gameObject.activeInHierarchy, Is.True);
+                Assert.That(container.Pages[container.OrderedPageIds[0]].gameObject.activeInHierarchy, Is.True);
             }
 
             [Test]
@@ -2169,7 +2181,7 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Page
                 await DestroyContainerAsync(container);
 
                 Assert.That(_scene.AssetLoader.ReleasedKeys, Is.EquivalentTo(new[] { "home", "details" }));
-                Assert.That(PageContainer.Instances.Exists(instance => ReferenceEquals(instance, container)), Is.False);
+                Assert.That(PageContainer.Instances.Any(instance => ReferenceEquals(instance, container)), Is.False);
             }
 
             [Test]
@@ -2231,7 +2243,7 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Page
                 await TransitionWaiter.WaitUntilAsync(() => containerObject == null, "the container to be destroyed");
 
                 Assert.That(PageContainer.Find(containerName), Is.Null);
-                Assert.That(PageContainer.Instances.Exists(instance => ReferenceEquals(instance, container)), Is.False);
+                Assert.That(PageContainer.Instances.Any(instance => ReferenceEquals(instance, container)), Is.False);
             }
         }
 

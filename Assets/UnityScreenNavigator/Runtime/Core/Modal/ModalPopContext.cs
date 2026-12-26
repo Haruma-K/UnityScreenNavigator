@@ -64,7 +64,12 @@ namespace UnityScreenNavigator
             }
 
             if (popCount == orderedModalIds.Count)
-                throw new Exception($"The modal with id '{destinationModalId}' is not found.");
+                throw new ArgumentException($"The modal with id '{destinationModalId}' is not found.",
+                    nameof(destinationModalId));
+
+            if (popCount == 0)
+                throw new ArgumentException($"The modal with id '{destinationModalId}' is already the top modal.",
+                    nameof(destinationModalId));
 
             return popCount;
         }

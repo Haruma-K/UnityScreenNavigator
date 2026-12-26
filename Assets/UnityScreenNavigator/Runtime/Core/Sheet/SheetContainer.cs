@@ -35,7 +35,7 @@ namespace UnityScreenNavigator
         private bool _isDestroyed;
         private SheetLifecycleHandler _lifecycleHandler;
         private ScreenContainerTransitionHandler _transitionHandler;
-        public static List<SheetContainer> Instances => Registry.Instances;
+        public static IReadOnlyList<SheetContainer> Instances => Registry.Instances;
 
         // The container is not yet equal to null in OnDestroy, but the registration or the transition may resume synchronously there.
         private bool IsDestroyed => _isDestroyed || this == null;
