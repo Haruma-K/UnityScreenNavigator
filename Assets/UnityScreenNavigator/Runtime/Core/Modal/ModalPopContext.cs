@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 
 namespace UnityScreenNavigator
@@ -48,6 +49,24 @@ namespace UnityScreenNavigator
             var enterModal = enterId != null ? modals[enterId] : null;
 
             return new ModalPopContext(exitIds, exitModals, indices, enterModal);
+        }
+
+        internal static int CalculatePopCount(IReadOnlyList<string> orderedModalIds, string destinationModalId)
+        {
+            var popCount = 0;
+            for (var i = orderedModalIds.Count - 1; i >= 0; i--)
+            {
+                var modalId = orderedModalIds[i];
+                if (modalId == destinationModalId)
+                    break;
+
+                popCount++;
+            }
+
+            if (popCount == orderedModalIds.Count)
+                throw new Exception($"The modal with id '{destinationModalId}' is not found.");
+
+            return popCount;
         }
     }
 }

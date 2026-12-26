@@ -280,19 +280,7 @@ namespace UnityScreenNavigator
         /// <returns></returns>
         public Awaitable Pop(bool playAnimation, string destinationPageId)
         {
-            var popCount = 0;
-            for (var i = _orderedPageIds.Count - 1; i >= 0; i--)
-            {
-                var pageId = _orderedPageIds[i];
-                if (pageId == destinationPageId)
-                    break;
-
-                popCount++;
-            }
-
-            if (popCount == _orderedPageIds.Count)
-                throw new Exception($"The page with id '{destinationPageId}' is not found.");
-
+            var popCount = PagePopContext.CalculatePopCount(_orderedPageIds, destinationPageId);
             return LogTransitionExceptionsAndRethrow(PopAsync(playAnimation, popCount));
         }
 

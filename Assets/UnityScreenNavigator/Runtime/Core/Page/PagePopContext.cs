@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 
 namespace UnityScreenNavigator
@@ -44,6 +45,24 @@ namespace UnityScreenNavigator
             var enter = enterId != null ? pages[enterId] : null;
 
             return new PagePopContext(exitPageIds, exitPages, enter);
+        }
+
+        internal static int CalculatePopCount(IReadOnlyList<string> orderedPageIds, string destinationPageId)
+        {
+            var popCount = 0;
+            for (var i = orderedPageIds.Count - 1; i >= 0; i--)
+            {
+                var pageId = orderedPageIds[i];
+                if (pageId == destinationPageId)
+                    break;
+
+                popCount++;
+            }
+
+            if (popCount == orderedPageIds.Count)
+                throw new Exception($"The page with id '{destinationPageId}' is not found.");
+
+            return popCount;
         }
     }
 }

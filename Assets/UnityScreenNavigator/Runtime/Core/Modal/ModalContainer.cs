@@ -287,19 +287,7 @@ namespace UnityScreenNavigator
         /// <returns></returns>
         public Awaitable Pop(bool playAnimation, string destinationModalId)
         {
-            var popCount = 0;
-            for (var i = _orderedModalIds.Count - 1; i >= 0; i--)
-            {
-                var modalId = _orderedModalIds[i];
-                if (modalId == destinationModalId)
-                    break;
-
-                popCount++;
-            }
-
-            if (popCount == _orderedModalIds.Count)
-                throw new Exception($"The modal with id '{destinationModalId}' is not found.");
-
+            var popCount = ModalPopContext.CalculatePopCount(_orderedModalIds, destinationModalId);
             return LogTransitionExceptionsAndRethrow(PopAsync(playAnimation, popCount));
         }
 
