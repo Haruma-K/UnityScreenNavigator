@@ -87,7 +87,6 @@ namespace UnityScreenNavigator
             _backdropHandler = ModalBackdropHandlerFactory.Create(_backdropStrategy, _backdropPrefab);
             _transitionHandler = new ScreenContainerTransitionHandler(this);
             _lifecycleHandler = new ModalLifecycleHandler(
-                (RectTransform)transform,
                 _callbackReceivers,
                 _backdropHandler,
                 () => IsDestroyed);
@@ -112,7 +111,7 @@ namespace UnityScreenNavigator
                     if (UnityScreenNavigatorSettings.Instance.CallCleanupWhenDestroy && loadedModal.NeedsCleanup)
                     {
                         loadedModal.NeedsCleanup = false;
-                        loadedModal.Modal.BeforeReleaseAndForget();
+                        loadedModal.Modal.BeforeRelease().Forget();
                     }
 
                     DestroyModalAndReleaseAsset(loadedModal.Modal);
@@ -373,8 +372,7 @@ namespace UnityScreenNavigator
                 transitionExceptions.AddRange(
                     await _lifecycleHandler.PushAndCollectExceptions(context, playAnimation));
                 if (!IsDestroyed)
-                    transitionExceptions.AddRange(
-                        _lifecycleHandler.AfterPushAndCollectExceptions(context, playAnimation));
+                    transitionExceptions.AddRange(_lifecycleHandler.AfterPushAndCollectExceptions(context));
 
                 if (!IsDestroyed)
                 {
@@ -412,7 +410,7 @@ namespace UnityScreenNavigator
                 ThrowIfContainerDestroyed();
 
                 _loadedModals[context.EnterModal].NeedsCleanup = true;
-                await _lifecycleHandler.AfterLoad(context);
+                await context.EnterModal.AfterLoad((RectTransform)transform);
                 ThrowIfContainerDestroyed();
 
                 await _lifecycleHandler.BeforePush(context);
@@ -457,8 +455,7 @@ namespace UnityScreenNavigator
                     transitionExceptions.AddRange(
                         await _lifecycleHandler.PopAndCollectExceptions(context, playAnimation));
                 if (!IsDestroyed)
-                    transitionExceptions.AddRange(
-                        _lifecycleHandler.AfterPopAndCollectExceptions(context, playAnimation));
+                    transitionExceptions.AddRange(_lifecycleHandler.AfterPopAndCollectExceptions(context));
 
                 if (!IsDestroyed)
                 {

@@ -8,25 +8,20 @@ namespace UnityScreenNavigator
         public IReadOnlyList<Modal> ExitModals { get; }
         public IReadOnlyList<int> ExitModalIndices { get; }
 
-        public string EnterModalId { get; }
         public Modal EnterModal { get; }
 
         public Modal FirstExitModal => ExitModals[0];
-
-        public int FirstExitModalIndex => ExitModalIndices[0];
 
         private ModalPopContext(
             List<string> exitModalIds,
             List<Modal> exitModals,
             List<int> exitModalIndices,
-            string enterModalId,
             Modal enterModal
         )
         {
             ExitModalIds = exitModalIds;
             ExitModals = exitModals;
             ExitModalIndices = exitModalIndices;
-            EnterModalId = enterModalId;
             EnterModal = enterModal;
         }
 
@@ -52,7 +47,7 @@ namespace UnityScreenNavigator
             var enterId = enterIndex >= 0 ? orderedModalIds[enterIndex] : null;
             var enterModal = enterId != null ? modals[enterId] : null;
 
-            return new ModalPopContext(exitIds, exitModals, indices, enterId, enterModal);
+            return new ModalPopContext(exitIds, exitModals, indices, enterModal);
         }
     }
 }

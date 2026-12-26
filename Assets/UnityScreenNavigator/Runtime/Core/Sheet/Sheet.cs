@@ -116,7 +116,7 @@ namespace UnityScreenNavigator
             await _lifecycleEvents.ExecuteLifecycleEventsSequentially(x => x.Initialize());
         }
 
-        internal async Awaitable BeforeEnter(Sheet partnerSheet)
+        internal async Awaitable BeforeEnter()
         {
             IsTransitioning = true;
             TransitionAnimationType = SheetTransitionAnimationType.Enter;
@@ -165,7 +165,7 @@ namespace UnityScreenNavigator
             }
         }
 
-        internal void AfterEnter(Sheet partnerSheet)
+        internal void AfterEnter()
         {
             try
             {
@@ -178,7 +178,7 @@ namespace UnityScreenNavigator
             }
         }
 
-        internal async Awaitable BeforeExit(Sheet partnerSheet)
+        internal async Awaitable BeforeExit()
         {
             IsTransitioning = true;
             TransitionAnimationType = SheetTransitionAnimationType.Exit;
@@ -221,7 +221,7 @@ namespace UnityScreenNavigator
             }
         }
 
-        internal void AfterExit(Sheet partnerSheet)
+        internal void AfterExit()
         {
             try
             {
@@ -271,11 +271,6 @@ namespace UnityScreenNavigator
                 _rectTransform.localScale = localScale;
                 gameObject.SetActive(isActive);
             };
-        }
-
-        internal void BeforeReleaseAndForget()
-        {
-            BeforeRelease().Forget();
         }
 
         internal Awaitable BeforeRelease()

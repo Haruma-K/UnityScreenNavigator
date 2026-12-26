@@ -26,7 +26,7 @@ namespace UnityScreenNavigator
             return _backdropsByModal[modal].Enter(playAnimation);
         }
 
-        public void AfterModalEnter(Modal modal, int modalIndex, bool playAnimation)
+        public void AfterModalEnter(Modal modal, int modalIndex)
         {
         }
 
@@ -39,7 +39,7 @@ namespace UnityScreenNavigator
             return _backdropsByModal[modal].Exit(playAnimation);
         }
 
-        public void AfterModalExit(Modal modal, int modalIndex, Modal partnerModal, bool playAnimation)
+        public void AfterModalExit(Modal modal, int modalIndex, Modal partnerModal)
         {
             var backdrop = _backdropsByModal[modal];
             _backdropsByModal.Remove(modal);
