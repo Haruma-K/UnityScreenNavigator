@@ -49,6 +49,9 @@ namespace UnityScreenNavigator
 
         /// <summary>
         ///     Event when the transition animation progress changes.
+        ///     This event is raised synchronously.
+        ///     If a subscriber throws during playback, the animation stops and the transition is finalized.
+        ///     Awaiting the transition's <see cref="Awaitable" /> rethrows the exception.
         /// </summary>
         public event Action<float> TransitionAnimationProgressChanged;
 
