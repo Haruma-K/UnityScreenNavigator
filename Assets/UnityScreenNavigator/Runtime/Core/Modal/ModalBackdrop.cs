@@ -14,7 +14,7 @@ namespace UnityScreenNavigator
 
         public ModalBackdropTransitionAnimationContainer AnimationContainer => _animationContainer;
 
-        private void Awake()
+        protected virtual void Awake()
         {
             _rectTransform = (RectTransform)transform;
             _canvasGroup = gameObject.GetOrAddComponent<CanvasGroup>();

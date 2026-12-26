@@ -15,22 +15,22 @@ namespace UnityScreenNavigator
             OnAfterHide = onAfterHide;
         }
 
-        public void BeforeShow(Sheet enterSheet, Sheet exitSheet)
+        void ISheetContainerCallbackReceiver.BeforeShow(Sheet enterSheet, Sheet exitSheet)
         {
             OnBeforeShow?.Invoke((enterSheet, exitSheet));
         }
 
-        public void AfterShow(Sheet enterSheet, Sheet exitSheet)
+        void ISheetContainerCallbackReceiver.AfterShow(Sheet enterSheet, Sheet exitSheet)
         {
             OnAfterShow?.Invoke((enterSheet, exitSheet));
         }
 
-        public void BeforeHide(Sheet exitSheet)
+        void ISheetContainerCallbackReceiver.BeforeHide(Sheet exitSheet)
         {
             OnBeforeHide?.Invoke(exitSheet);
         }
 
-        public void AfterHide(Sheet exitSheet)
+        void ISheetContainerCallbackReceiver.AfterHide(Sheet exitSheet)
         {
             OnAfterHide?.Invoke(exitSheet);
         }

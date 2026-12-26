@@ -144,12 +144,19 @@ namespace UnityScreenNavigator.Tests.EditMode.Core.Shared
                 Assert.That(_registry.Find(containerName), Is.SameAs(registeredContainer));
             }
 
-            [Test]
-            public void nullを名前に指定する_ArgumentNullExceptionを投げる()
+            [TestCase(null)]
+            [TestCase("")]
+            public void 名前がnullまたは空文字_名前の登録が残る(string containerName)
             {
+                const string registeredName = "Main";
                 var container = CreatePageContainer("Page");
+                _registry.AddName(registeredName, container);
+                _registry.AddName(string.Empty, container);
 
-                Assert.Throws<ArgumentNullException>(() => _registry.RemoveName(null, container));
+                Assert.DoesNotThrow(() => _registry.RemoveName(containerName, container));
+
+                Assert.That(_registry.Find(registeredName), Is.SameAs(container));
+                Assert.That(_registry.Find(string.Empty), Is.SameAs(container));
             }
         }
 

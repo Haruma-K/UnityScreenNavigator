@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 
 namespace UnityScreenNavigator
@@ -24,7 +25,9 @@ namespace UnityScreenNavigator
             Dictionary<string, Sheet> sheets
         )
         {
-            var enterSheet = sheets[sheetId];
+            if (!sheets.TryGetValue(sheetId, out var enterSheet))
+                throw new ArgumentException($"The sheet with id '{sheetId}' is not found.", nameof(sheetId));
+
             var exitSheetId = currentSheetId;
             var exitSheet = exitSheetId != null ? sheets[exitSheetId] : null;
 

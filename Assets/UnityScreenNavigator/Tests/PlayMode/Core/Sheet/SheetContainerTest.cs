@@ -316,8 +316,11 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Sheet
                 Assert.That(container.Sheets, Is.Empty);
                 Assert.That(homeObject != null, Is.True);
                 Assert.That(_scene.AssetLoader.ReleaseCount("home"), Is.Zero);
-                await TransitionWaiter.WaitForFailureAsync<KeyNotFoundException>(
-                    () => container.ShowByResourceKey("home", playAnimation: false));
+                LogAssert.Expect(LogType.Exception, new Regex("^ArgumentException:"));
+                var (showException, _) = await WaitForExceptionAsync(container,
+                    container.ShowByResourceKey("home", playAnimation: false));
+                Assert.That(showException, Is.TypeOf<ArgumentException>());
+                Assert.That(((ArgumentException)showException).ParamName, Is.EqualTo("resourceKey"));
 
                 cleanup.SetResult(true);
                 await TransitionWaiter.WaitUntilAsync(() => homeObject == null, "the new sheet to be destroyed");
@@ -1337,8 +1340,12 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Sheet
                 await RegisterSheetsAsync(container, "home");
                 await TransitionWaiter.WaitAsync(container.Show("home", playAnimation: false));
 
-                await TransitionWaiter.WaitForFailureAsync<KeyNotFoundException>(
-                    () => container.Show("missing", playAnimation: false));
+                LogAssert.Expect(LogType.Exception, new Regex("^ArgumentException:"));
+                var (exception, _) = await WaitForExceptionAsync(container,
+                    container.Show("missing", playAnimation: false));
+
+                Assert.That(exception, Is.TypeOf<ArgumentException>());
+                Assert.That(((ArgumentException)exception).ParamName, Is.EqualTo("sheetId"));
 
                 Assert.That(container.IsInTransition, Is.False);
                 Assert.That(container.ActiveSheet, Is.SameAs(container.Sheets["home"]));
@@ -1719,8 +1726,12 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Sheet
                 _scene.CreatePrefab("home");
                 await TransitionWaiter.WaitAsync(container.Register("home", sheetId: "initial"));
 
-                await TransitionWaiter.WaitForFailureAsync<KeyNotFoundException>(
-                    () => container.ShowByResourceKey("initial", playAnimation: false));
+                LogAssert.Expect(LogType.Exception, new Regex("^ArgumentException:"));
+                var (exception, _) = await WaitForExceptionAsync(container,
+                    container.ShowByResourceKey("initial", playAnimation: false));
+
+                Assert.That(exception, Is.TypeOf<ArgumentException>());
+                Assert.That(((ArgumentException)exception).ParamName, Is.EqualTo("resourceKey"));
 
                 Assert.That(container.IsInTransition, Is.False);
                 Assert.That(container.ActiveSheetId, Is.Null);

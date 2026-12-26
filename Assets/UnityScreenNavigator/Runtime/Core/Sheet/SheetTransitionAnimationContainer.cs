@@ -8,7 +8,7 @@ using Object = UnityEngine.Object;
 namespace UnityScreenNavigator
 {
     [Serializable]
-    public class SheetTransitionAnimationContainer
+    public sealed class SheetTransitionAnimationContainer
     {
         [SerializeField] private List<TransitionAnimation> _enterAnimations = new List<TransitionAnimation>();
         [SerializeField] private List<TransitionAnimation> _exitAnimations = new List<TransitionAnimation>();
@@ -16,7 +16,7 @@ namespace UnityScreenNavigator
         public List<TransitionAnimation> EnterAnimations => _enterAnimations;
         public List<TransitionAnimation> ExitAnimations => _exitAnimations;
 
-        public ITransitionAnimation GetAnimation(bool enter, string partnerTransitionIdentifier)
+        internal ITransitionAnimation GetAnimation(bool enter, string partnerTransitionIdentifier)
         {
             var anims = enter ? _enterAnimations : _exitAnimations;
             var anim = anims.FirstOrDefault(x => x.IsValid(partnerTransitionIdentifier));
@@ -25,7 +25,7 @@ namespace UnityScreenNavigator
         }
 
         [Serializable]
-        public class TransitionAnimation
+        public sealed class TransitionAnimation
         {
             [SerializeField] private string _partnerSheetIdentifierRegex;
 
@@ -67,7 +67,7 @@ namespace UnityScreenNavigator
                 set => _animationObject = value;
             }
 
-            public bool IsValid(string partnerSheetIdentifier)
+            internal bool IsValid(string partnerSheetIdentifier)
             {
                 var hasAnimation = _assetType switch
                 {
@@ -99,7 +99,7 @@ namespace UnityScreenNavigator
                 return _partnerSheetIdentifierRegexCache.IsMatch(partnerSheetIdentifier);
             }
 
-            public ITransitionAnimation GetAnimation()
+            internal ITransitionAnimation GetAnimation()
             {
                 switch (_assetType)
                 {

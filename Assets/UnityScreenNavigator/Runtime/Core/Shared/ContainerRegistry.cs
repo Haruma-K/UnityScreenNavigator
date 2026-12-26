@@ -33,6 +33,8 @@ namespace UnityScreenNavigator
 
         internal void RemoveName(string containerName, TContainer container)
         {
+            if (string.IsNullOrEmpty(containerName)) return;
+
             if (_instanceCacheByName.TryGetValue(containerName, out var registered) &&
                 ReferenceEquals(registered, container))
                 _instanceCacheByName.Remove(containerName);

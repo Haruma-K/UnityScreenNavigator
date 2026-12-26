@@ -413,7 +413,11 @@ namespace UnityScreenNavigator
 
         private async Awaitable ShowByResourceKeyAsync(string resourceKey, bool playAnimation)
         {
-            var sheetId = _sheetNameToIds[resourceKey].Last();
+            if (!_sheetNameToIds.TryGetValue(resourceKey, out var sheetIds))
+                throw new ArgumentException($"The sheet with resource key '{resourceKey}' is not registered.",
+                    nameof(resourceKey));
+
+            var sheetId = sheetIds.Last();
             await ShowAsync(sheetId, playAnimation);
         }
 

@@ -16,22 +16,22 @@ namespace UnityScreenNavigator
             OnAfterPop = onAfterPop;
         }
 
-        public void BeforePush(Modal enterModal, Modal exitModal)
+        void IModalContainerCallbackReceiver.BeforePush(Modal enterModal, Modal exitModal)
         {
             OnBeforePush?.Invoke((enterModal, exitModal));
         }
 
-        public void AfterPush(Modal enterModal, Modal exitModal)
+        void IModalContainerCallbackReceiver.AfterPush(Modal enterModal, Modal exitModal)
         {
             OnAfterPush?.Invoke((enterModal, exitModal));
         }
 
-        public void BeforePop(Modal enterModal, Modal exitModal)
+        void IModalContainerCallbackReceiver.BeforePop(Modal enterModal, Modal exitModal)
         {
             OnBeforePop?.Invoke((enterModal, exitModal));
         }
 
-        public void AfterPop(Modal enterModal, Modal exitModal)
+        void IModalContainerCallbackReceiver.AfterPop(Modal enterModal, Modal exitModal)
         {
             OnAfterPop?.Invoke((enterModal, exitModal));
         }

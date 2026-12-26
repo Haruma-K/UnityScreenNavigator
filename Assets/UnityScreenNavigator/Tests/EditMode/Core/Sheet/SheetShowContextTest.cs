@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using NUnit.Framework;
 using UnityEngine;
@@ -51,6 +52,18 @@ namespace UnityScreenNavigator.Tests.EditMode.Core.Sheet
                 Assert.That(context.EnterSheet, Is.SameAs(enterSheet));
                 Assert.That(context.ExitSheetId, Is.EqualTo("current"));
                 Assert.That(context.ExitSheet, Is.SameAs(currentSheet));
+            }
+
+            [Test]
+            public void 未登録のIDを指定する_シートが見つからない例外を投げる()
+            {
+                var sheets = new Dictionary<string, RuntimeSheet>();
+
+                var exception = Assert.Throws<ArgumentException>(
+                    () => SheetShowContext.Create("missing", null, sheets));
+
+                Assert.That(exception.ParamName, Is.EqualTo("sheetId"));
+                Assert.That(exception.Message, Does.StartWith("The sheet with id 'missing' is not found."));
             }
         }
 
