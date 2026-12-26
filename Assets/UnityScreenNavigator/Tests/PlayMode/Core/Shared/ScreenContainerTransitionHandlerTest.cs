@@ -303,7 +303,7 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Shared
             }
 
             [Test]
-            public async Task 遷移中に破棄処理が例外で中断する_Instancesから外れて操作禁止を解除する(
+            public async Task 名前がnullのコンテナを遷移中に破棄する_例外を出さずInstancesから外れて操作禁止を解除する(
                 [ValueSource(typeof(ScreenContainerTransitionHandlerTest), nameof(ContainerKinds))]
                 ContainerKind containerKind)
             {
@@ -315,12 +315,11 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Shared
                 {
                     settings.EnableInteractionInTransition = false;
                     settings.ControlInteractionsOfAllContainers = true;
-                    // OnDestroy throws when it removes the null name from the cache.
                     var container = await CreateContainerInTransitionAsync(containerKind, containerName: null);
-                    LogAssert.Expect(LogType.Exception, new Regex(nameof(ArgumentNullException)));
 
                     await DestroyContainerAsync(container);
 
+                    LogAssert.NoUnexpectedReceived();
                     Assert.That(IsInInstances(container), Is.False);
                     Assert.That(idleContainers.Select(IsCanvasGroupInteractable), Is.All.True);
                 }
