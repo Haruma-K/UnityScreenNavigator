@@ -989,6 +989,7 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Page
                     .Select(notification => notification.progress)
                     .ToArray();
                 Assert.That(progressBeforePlayback, Is.EqualTo(new[] { 0f }));
+                Assert.That(popProgress, Has.Length.GreaterThan(2));
                 Assert.That(popProgress.First(), Is.Zero);
                 Assert.That(popProgress, Is.Ordered);
                 Assert.That(popProgress.Last(), Is.EqualTo(1f));

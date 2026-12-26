@@ -875,6 +875,7 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Modal
             [Test]
             public async Task アニメーション付きのPush直後にPopする_退場アニメーションの時刻に応じた進捗を通知する()
             {
+                // With GeneratePerModal, the longer backdrop animation lets stale Push progress (1.0) arrive before Pop, hiding the regression.
                 var container = CreateContainer(configureBeforeAwake: modalContainer =>
                     SerializedField<ModalContainer>("_backdropStrategy")
                         .SetValue(modalContainer, ModalBackdropStrategy.OnlyFirstBackdrop));
@@ -885,6 +886,7 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Modal
 
                 await TransitionWaiter.WaitAsync(PushThenPopAsync());
 
+                Assert.That(popProgress, Has.Count.GreaterThan(2));
                 Assert.That(popProgress.First(), Is.Zero);
                 Assert.That(popProgress.Last(), Is.EqualTo(1f));
                 Assert.That(popProgress, Is.EqualTo(exitAnimationProgress));
