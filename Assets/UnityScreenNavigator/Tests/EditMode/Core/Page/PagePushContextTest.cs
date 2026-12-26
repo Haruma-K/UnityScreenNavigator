@@ -2,7 +2,7 @@ using System.Collections.Generic;
 using NUnit.Framework;
 using UnityEngine;
 using Object = UnityEngine.Object;
-using PageComponent = UnityScreenNavigator.Page;
+using RuntimePage = UnityScreenNavigator.Page;
 
 namespace UnityScreenNavigator.Tests.EditMode.Core.Page
 {
@@ -26,7 +26,7 @@ namespace UnityScreenNavigator.Tests.EditMode.Core.Page
             {
                 var enterPage = CreatePage("enter");
                 var orderedPageIds = new List<string>();
-                var pages = new Dictionary<string, PageComponent>();
+                var pages = new Dictionary<string, RuntimePage>();
 
                 var context = PagePushContext.Create("enter", enterPage, orderedPageIds, pages, isExitPageStacked: false);
 
@@ -43,7 +43,7 @@ namespace UnityScreenNavigator.Tests.EditMode.Core.Page
                 var enterPage = CreatePage("enter");
                 var exitPage = CreatePage("current");
                 var orderedPageIds = new List<string> { "current" };
-                var pages = new Dictionary<string, PageComponent> { { "current", exitPage } };
+                var pages = new Dictionary<string, RuntimePage> { { "current", exitPage } };
 
                 var context = PagePushContext.Create("enter", enterPage, orderedPageIds, pages, isExitPageStacked: true);
 
@@ -61,7 +61,7 @@ namespace UnityScreenNavigator.Tests.EditMode.Core.Page
                 var enterPage = CreatePage("enter");
                 var topPage = CreatePage("top");
                 var orderedPageIds = new List<string> { "bottom", "top" };
-                var pages = new Dictionary<string, PageComponent>
+                var pages = new Dictionary<string, RuntimePage>
                 {
                     { "top", topPage },
                     { "bottom", CreatePage("bottom") }
@@ -78,11 +78,11 @@ namespace UnityScreenNavigator.Tests.EditMode.Core.Page
             }
         }
 
-        private PageComponent CreatePage(string name)
+        private RuntimePage CreatePage(string name)
         {
             var gameObject = new GameObject(name);
             _gameObjects.Add(gameObject);
-            return gameObject.AddComponent<PageComponent>();
+            return gameObject.AddComponent<RuntimePage>();
         }
     }
 }

@@ -2,8 +2,8 @@ using System;
 using System.Collections.Generic;
 using NUnit.Framework;
 using UnityEngine;
-using ModalComponent = UnityScreenNavigator.Modal;
 using Object = UnityEngine.Object;
+using RuntimeModal = UnityScreenNavigator.Modal;
 
 namespace UnityScreenNavigator.Tests.EditMode.Core.Modal
 {
@@ -119,14 +119,14 @@ namespace UnityScreenNavigator.Tests.EditMode.Core.Modal
             }
         }
 
-        private Dictionary<string, ModalComponent> CreateModals(params string[] modalIds)
+        private Dictionary<string, RuntimeModal> CreateModals(params string[] modalIds)
         {
-            var modals = new Dictionary<string, ModalComponent>();
+            var modals = new Dictionary<string, RuntimeModal>();
             foreach (var modalId in modalIds)
             {
                 var gameObject = new GameObject(modalId);
                 _gameObjects.Add(gameObject);
-                modals.Add(modalId, gameObject.AddComponent<ModalComponent>());
+                modals.Add(modalId, gameObject.AddComponent<RuntimeModal>());
             }
 
             return modals;

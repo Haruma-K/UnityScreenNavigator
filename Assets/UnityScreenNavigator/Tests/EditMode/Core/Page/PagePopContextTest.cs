@@ -3,7 +3,7 @@ using System.Collections.Generic;
 using NUnit.Framework;
 using UnityEngine;
 using Object = UnityEngine.Object;
-using PageComponent = UnityScreenNavigator.Page;
+using RuntimePage = UnityScreenNavigator.Page;
 
 namespace UnityScreenNavigator.Tests.EditMode.Core.Page
 {
@@ -116,14 +116,14 @@ namespace UnityScreenNavigator.Tests.EditMode.Core.Page
             }
         }
 
-        private Dictionary<string, PageComponent> CreatePages(params string[] pageIds)
+        private Dictionary<string, RuntimePage> CreatePages(params string[] pageIds)
         {
-            var pages = new Dictionary<string, PageComponent>();
+            var pages = new Dictionary<string, RuntimePage>();
             foreach (var pageId in pageIds)
             {
                 var gameObject = new GameObject(pageId);
                 _gameObjects.Add(gameObject);
-                pages.Add(pageId, gameObject.AddComponent<PageComponent>());
+                pages.Add(pageId, gameObject.AddComponent<RuntimePage>());
             }
 
             return pages;

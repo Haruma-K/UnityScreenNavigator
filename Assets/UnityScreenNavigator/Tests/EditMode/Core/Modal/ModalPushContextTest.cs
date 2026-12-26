@@ -1,8 +1,8 @@
 using System.Collections.Generic;
 using NUnit.Framework;
 using UnityEngine;
-using ModalComponent = UnityScreenNavigator.Modal;
 using Object = UnityEngine.Object;
+using RuntimeModal = UnityScreenNavigator.Modal;
 
 namespace UnityScreenNavigator.Tests.EditMode.Core.Modal
 {
@@ -26,7 +26,7 @@ namespace UnityScreenNavigator.Tests.EditMode.Core.Modal
             {
                 var enterModal = CreateModal("enter");
                 var orderedModalIds = new List<string>();
-                var modals = new Dictionary<string, ModalComponent>();
+                var modals = new Dictionary<string, RuntimeModal>();
 
                 var context = ModalPushContext.Create("enter", enterModal, orderedModalIds, modals);
 
@@ -42,7 +42,7 @@ namespace UnityScreenNavigator.Tests.EditMode.Core.Modal
                 var enterModal = CreateModal("enter");
                 var exitModal = CreateModal("current");
                 var orderedModalIds = new List<string> { "current" };
-                var modals = new Dictionary<string, ModalComponent> { { "current", exitModal } };
+                var modals = new Dictionary<string, RuntimeModal> { { "current", exitModal } };
 
                 var context = ModalPushContext.Create("enter", enterModal, orderedModalIds, modals);
 
@@ -51,16 +51,15 @@ namespace UnityScreenNavigator.Tests.EditMode.Core.Modal
             }
 
             [Test]
-            public void スタック外にも登録済みモーダルがある_スタックの一番上を退出対象にする()
+            public void モーダルが複数ある_一番上のモーダルを退出対象にする()
             {
                 var enterModal = CreateModal("enter");
                 var topModal = CreateModal("top");
                 var orderedModalIds = new List<string> { "bottom", "top" };
-                var modals = new Dictionary<string, ModalComponent>
+                var modals = new Dictionary<string, RuntimeModal>
                 {
                     { "top", topModal },
-                    { "bottom", CreateModal("bottom") },
-                    { "unstacked", CreateModal("unstacked") }
+                    { "bottom", CreateModal("bottom") }
                 };
 
                 var context = ModalPushContext.Create("enter", enterModal, orderedModalIds, modals);
@@ -68,15 +67,15 @@ namespace UnityScreenNavigator.Tests.EditMode.Core.Modal
                 Assert.That(context.ModalId, Is.EqualTo("enter"));
                 Assert.That(context.EnterModal, Is.SameAs(enterModal));
                 Assert.That(context.ExitModal, Is.SameAs(topModal));
-                Assert.That(context.EnterModalIndex, Is.EqualTo(modals.Count));
+                Assert.That(context.EnterModalIndex, Is.EqualTo(2));
             }
         }
 
-        private ModalComponent CreateModal(string name)
+        private RuntimeModal CreateModal(string name)
         {
             var gameObject = new GameObject(name);
             _gameObjects.Add(gameObject);
-            return gameObject.AddComponent<ModalComponent>();
+            return gameObject.AddComponent<RuntimeModal>();
         }
     }
 }

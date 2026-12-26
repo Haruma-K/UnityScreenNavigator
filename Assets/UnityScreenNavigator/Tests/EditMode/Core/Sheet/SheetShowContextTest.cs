@@ -2,7 +2,7 @@ using System.Collections.Generic;
 using NUnit.Framework;
 using UnityEngine;
 using Object = UnityEngine.Object;
-using SheetComponent = UnityScreenNavigator.Sheet;
+using RuntimeSheet = UnityScreenNavigator.Sheet;
 
 namespace UnityScreenNavigator.Tests.EditMode.Core.Sheet
 {
@@ -25,7 +25,7 @@ namespace UnityScreenNavigator.Tests.EditMode.Core.Sheet
             public void 表示中のシートがない_進入シートだけを設定する()
             {
                 var enterSheet = CreateSheet("enter");
-                var sheets = new Dictionary<string, SheetComponent> { { "enter", enterSheet } };
+                var sheets = new Dictionary<string, RuntimeSheet> { { "enter", enterSheet } };
 
                 var context = SheetShowContext.Create("enter", null, sheets);
 
@@ -40,7 +40,7 @@ namespace UnityScreenNavigator.Tests.EditMode.Core.Sheet
             {
                 var currentSheet = CreateSheet("current");
                 var enterSheet = CreateSheet("enter");
-                var sheets = new Dictionary<string, SheetComponent>
+                var sheets = new Dictionary<string, RuntimeSheet>
                 {
                     { "current", currentSheet },
                     { "enter", enterSheet }
@@ -54,11 +54,11 @@ namespace UnityScreenNavigator.Tests.EditMode.Core.Sheet
             }
         }
 
-        private SheetComponent CreateSheet(string name)
+        private RuntimeSheet CreateSheet(string name)
         {
             var gameObject = new GameObject(name);
             _gameObjects.Add(gameObject);
-            return gameObject.AddComponent<SheetComponent>();
+            return gameObject.AddComponent<RuntimeSheet>();
         }
     }
 }
