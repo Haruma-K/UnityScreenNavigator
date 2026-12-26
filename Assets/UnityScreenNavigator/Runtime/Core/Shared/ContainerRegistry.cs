@@ -25,9 +25,11 @@ namespace UnityScreenNavigator
             Instances.Add(container);
         }
 
-        internal void RemoveName(string containerName)
+        internal void RemoveName(string containerName, TContainer container)
         {
-            _instanceCacheByName.Remove(containerName);
+            if (_instanceCacheByName.TryGetValue(containerName, out var registered) &&
+                ReferenceEquals(registered, container))
+                _instanceCacheByName.Remove(containerName);
         }
 
         internal void RemoveFromTransformCache(TContainer container)
@@ -49,16 +51,16 @@ namespace UnityScreenNavigator
             Instances.Remove(container);
         }
 
-        internal TContainer Of(RectTransform rectTransform, bool useCache)
+        internal TContainer Of(Transform transform, bool useCache)
         {
 #if UNITY_6000_5_OR_NEWER
-            var id = rectTransform.GetEntityId();
+            var id = transform.GetEntityId();
 #else
-            var id = rectTransform.GetInstanceID();
+            var id = transform.GetInstanceID();
 #endif
             if (useCache && _instanceCacheByTransform.TryGetValue(id, out var container)) return container;
 
-            container = rectTransform.GetComponentInParent<TContainer>();
+            container = transform.GetComponentInParent<TContainer>();
             if (container != null)
             {
                 _instanceCacheByTransform[id] = container;

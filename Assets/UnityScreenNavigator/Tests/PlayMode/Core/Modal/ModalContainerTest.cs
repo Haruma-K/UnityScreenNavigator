@@ -759,6 +759,40 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Modal
             }
 
             [Test]
+            public async Task WillPushEnterの待機中に退場モーダルを破棄する_相手の指定がないアニメーションで入場する()
+            {
+                var container = CreateContainer();
+                await PushModalsAsync(container, "home");
+                var homeObject = container.Modals["home"].gameObject;
+                var detailsPrefab = RegisterModal("details");
+                var enterAnimations = detailsPrefab.AnimationContainer.EnterAnimations;
+                AddAnimation(detailsPrefab, enterAnimations);
+                enterAnimations[0].PartnerModalIdentifierRegex = "^home$";
+                AddAnimation(detailsPrefab, enterAnimations);
+                var eventLog = new List<string>();
+                var willPushEnter = new TaskCompletionSource<bool>();
+
+                var transition = container.Push("details", playAnimation: true, modalId: "details",
+                    onLoad: loaded => loaded.modal.AddLifecycleEvent(
+                        new RecordingModalLifecycleEvent(eventLog, "details")
+                        {
+                            WillPushEnterCompletion = willPushEnter.Task
+                        }));
+                await TransitionWaiter.WaitUntilAsync(() => eventLog.Contains("details.WillPushEnter"),
+                    "WillPushEnter to start");
+                Object.Destroy(homeObject);
+                await TransitionWaiter.WaitUntilAsync(() => homeObject == null, "the exit modal to be destroyed");
+                willPushEnter.SetResult(true);
+                await TransitionWaiter.WaitAsync(transition);
+
+                var details = container.Modals["details"];
+                var animation = (RecordingTransitionAnimation)details.AnimationContainer.EnterAnimations[1]
+                    .AnimationBehaviour;
+                Assert.That(animation.LastTime, Is.EqualTo(animation.Duration));
+                Assert.That(eventLog, Does.Contain("details.DidPushEnter"));
+            }
+
+            [Test]
             public async Task WillPushEnterの待機中にコンテナのコンポーネントだけを破棄する_モーダルと背景を残さずキャンセルを返す()
             {
                 var container = CreateContainer();
@@ -1452,6 +1486,26 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Modal
         public sealed class CallbackReceiver : ModalContainerTest
         {
             [Test]
+            public async Task モーダル指定で登録したレシーバーの対象モーダルを破棄する_レシーバーが外れる()
+            {
+                var container = CreateContainer();
+                await PushModalsAsync(container, "home");
+                var home = container.Modals["home"];
+                var homeObject = home.gameObject;
+                var callbackReceiversField = typeof(ModalContainer)
+                    .GetField("_callbackReceivers", BindingFlags.Instance | BindingFlags.NonPublic)
+                    ?? throw new MissingFieldException(typeof(ModalContainer).FullName, "_callbackReceivers");
+                var callbackReceivers = (List<IModalContainerCallbackReceiver>)callbackReceiversField.GetValue(container);
+                container.AddCallbackReceiver(home);
+                Assert.That(callbackReceivers, Has.Count.EqualTo(1));
+
+                await TransitionWaiter.WaitAsync(container.Pop(playAnimation: false));
+                await TransitionWaiter.WaitUntilAsync(() => homeObject == null, "the modal to be destroyed");
+
+                Assert.That(callbackReceivers, Is.Empty);
+            }
+
+            [Test]
             public async Task 登録済みレシーバーがある_ライフサイクルの前後で入退場モーダルを通知する()
             {
                 var container = CreateContainer();
@@ -2024,6 +2078,21 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Modal
 
         public sealed class Find : ModalContainerTest
         {
+            [Test]
+            public async Task 同じ名前で後から作成したコンテナを破棄する_先に登録したコンテナを返す()
+            {
+                var containerName = Guid.NewGuid().ToString();
+                var originalContainer = CreateContainer(containerName);
+                LogAssert.Expect(LogType.Exception, new Regex("^ArgumentException:"));
+                var duplicateObject = CreateContainer(containerName).gameObject;
+
+                Object.Destroy(duplicateObject);
+                await TransitionWaiter.WaitUntilAsync(() => duplicateObject == null,
+                    "the duplicate container to be destroyed");
+
+                Assert.That(ModalContainer.Find(containerName), Is.SameAs(originalContainer));
+            }
+
             [Test]
             public async Task 名前付きコンテナが生存している_破棄されるまで名前で取得できる()
             {

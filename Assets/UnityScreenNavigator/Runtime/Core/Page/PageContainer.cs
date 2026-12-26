@@ -73,7 +73,7 @@ namespace UnityScreenNavigator
 
             _canvasGroup = gameObject.GetOrAddComponent<CanvasGroup>();
             _transitionHandler = new ScreenContainerTransitionHandler(this);
-            _lifecycleHandler = new PageLifecycleHandler((RectTransform)transform, _callbackReceivers, () => IsDestroyed);
+            _lifecycleHandler = new PageLifecycleHandler(_callbackReceivers, () => IsDestroyed);
 
             // Add last so that a container whose Awake failed is not in Instances.
             Registry.AddInstance(this);
@@ -104,7 +104,7 @@ namespace UnityScreenNavigator
                 _pages.Clear();
                 _orderedPageIds.Clear();
 
-                Registry.RemoveName(_name);
+                Registry.RemoveName(_name, this);
                 Registry.RemoveFromTransformCache(this);
             }
             finally
@@ -140,7 +140,7 @@ namespace UnityScreenNavigator
         /// <returns></returns>
         public static PageContainer Of(Transform transform, bool useCache = true)
         {
-            return Of((RectTransform)transform, useCache);
+            return Registry.Of(transform, useCache);
         }
 
         /// <summary>

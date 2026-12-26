@@ -730,6 +730,39 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Page
             }
 
             [Test]
+            public async Task WillPushEnterの待機中に退場ページを破棄する_相手の指定がないアニメーションで入場する()
+            {
+                var container = CreateContainer();
+                await PushPagesAsync(container, "home");
+                var homeObject = container.Pages["home"].gameObject;
+                var detailsPrefab = RegisterPage("details");
+                var enterAnimations = detailsPrefab.AnimationContainer.PushEnterAnimations;
+                AddAnimation(detailsPrefab, enterAnimations);
+                enterAnimations[0].PartnerPageIdentifierRegex = "^home$";
+                AddAnimation(detailsPrefab, enterAnimations);
+                var eventLog = new List<string>();
+                var willPushEnter = new TaskCompletionSource<bool>();
+
+                var transition = container.Push("details", playAnimation: true, pageId: "details",
+                    onLoad: loaded => loaded.page.AddLifecycleEvent(new RecordingPageLifecycleEvent(eventLog, "details")
+                    {
+                        WillPushEnterCompletion = willPushEnter.Task
+                    }));
+                await TransitionWaiter.WaitUntilAsync(() => eventLog.Contains("details.WillPushEnter"),
+                    "WillPushEnter to start");
+                Object.Destroy(homeObject);
+                await TransitionWaiter.WaitUntilAsync(() => homeObject == null, "the exit page to be destroyed");
+                willPushEnter.SetResult(true);
+                await TransitionWaiter.WaitAsync(transition);
+
+                var details = container.Pages["details"];
+                var animation = (RecordingTransitionAnimation)details.AnimationContainer.PushEnterAnimations[1]
+                    .AnimationBehaviour;
+                Assert.That(animation.LastTime, Is.EqualTo(animation.Duration));
+                Assert.That(eventLog, Does.Contain("details.DidPushEnter"));
+            }
+
+            [Test]
             public async Task ロード中にコンテナを破棄する_ロードをキャンセルしてページを生成しない()
             {
                 var container = CreateContainer();
@@ -827,6 +860,35 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Page
                 Assert.That(eventLog, Does.Not.Contain("details.DidPushEnter"));
                 Assert.That(_scene.AssetLoader.ReleasedKeys, Is.EquivalentTo(new[] { "home", "details" }));
                 LogAssert.NoUnexpectedReceived();
+            }
+
+            [Test]
+            public async Task WillPushEnterの待機中にコンテナのコンポーネントだけを破棄する_入場ページを残さずキャンセルを返す()
+            {
+                var container = CreateContainer();
+                await PushPagesAsync(container, "home");
+                RegisterPage("details");
+                var containerTransform = container.transform;
+                var eventLog = new List<string>();
+                var willPushEnter = new TaskCompletionSource<bool>();
+                var transition = container.Push("details", playAnimation: false,
+                    onLoad: loaded => loaded.page.AddLifecycleEvent(new RecordingPageLifecycleEvent(eventLog, "details")
+                    {
+                        WillPushEnterCompletion = willPushEnter.Task
+                    }));
+                await TransitionWaiter.WaitUntilAsync(() => eventLog.Contains("details.WillPushEnter"),
+                    "WillPushEnter to start");
+                Object.Destroy(container);
+                await TransitionWaiter.WaitUntilAsync(() => container == null, "the container to be destroyed");
+                await TransitionWaiter.WaitUntilAsync(() => containerTransform.childCount == 0,
+                    "all the pages to be destroyed");
+
+                willPushEnter.SetResult(true);
+                var (exception, _) = await WaitForExceptionAsync(container, transition);
+
+                Assert.That(exception, Is.InstanceOf<OperationCanceledException>());
+                Assert.That(exception.InnerException, Is.Null);
+                Assert.That(_scene.AssetLoader.ReleasedKeys, Is.EquivalentTo(new[] { "home", "details" }));
             }
         }
 
@@ -1340,6 +1402,26 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Page
 
         public sealed class CallbackReceiver : PageContainerTest
         {
+            [Test]
+            public async Task ページ指定で登録したレシーバーの対象ページを破棄する_レシーバーが外れる()
+            {
+                var container = CreateContainer();
+                await PushPagesAsync(container, "home");
+                var home = container.Pages["home"];
+                var homeObject = home.gameObject;
+                var callbackReceiversField = typeof(PageContainer)
+                    .GetField("_callbackReceivers", BindingFlags.Instance | BindingFlags.NonPublic)
+                    ?? throw new MissingFieldException(typeof(PageContainer).FullName, "_callbackReceivers");
+                var callbackReceivers = (List<IPageContainerCallbackReceiver>)callbackReceiversField.GetValue(container);
+                container.AddCallbackReceiver(home);
+                Assert.That(callbackReceivers, Has.Count.EqualTo(1));
+
+                await TransitionWaiter.WaitAsync(container.Pop(playAnimation: false));
+                await TransitionWaiter.WaitUntilAsync(() => homeObject == null, "the page to be destroyed");
+
+                Assert.That(callbackReceivers, Is.Empty);
+            }
+
             [Test]
             public async Task 登録済みレシーバーがある_ライフサイクルの前後で入退場ページを通知する()
             {
@@ -1913,6 +1995,21 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Page
 
         public sealed class Find : PageContainerTest
         {
+            [Test]
+            public async Task 同じ名前で後から作成したコンテナを破棄する_先に登録したコンテナを返す()
+            {
+                var containerName = Guid.NewGuid().ToString();
+                var originalContainer = CreateContainer(containerName);
+                LogAssert.Expect(LogType.Exception, new Regex("^ArgumentException:"));
+                var duplicateObject = CreateContainer(containerName).gameObject;
+
+                Object.Destroy(duplicateObject);
+                await TransitionWaiter.WaitUntilAsync(() => duplicateObject == null,
+                    "the duplicate container to be destroyed");
+
+                Assert.That(PageContainer.Find(containerName), Is.SameAs(originalContainer));
+            }
+
             [Test]
             public async Task 名前付きコンテナが生存している_破棄されるまで名前で取得できる()
             {

@@ -141,7 +141,7 @@ namespace UnityScreenNavigator
                     var anim = GetTransitionAnimation(true, partnerSheet);
                     if (anim.Duration > 0.0f)
                     {
-                        anim.SetPartner(partnerSheet?.transform as RectTransform);
+                        anim.SetPartner(partnerSheet != null ? partnerSheet.transform as RectTransform : null);
                         anim.Setup(_rectTransform);
                         await anim.PlayAsync(TransitionProgressReporter);
                     }
@@ -201,7 +201,7 @@ namespace UnityScreenNavigator
                     var anim = GetTransitionAnimation(false, partnerSheet);
                     if (anim.Duration > 0.0f)
                     {
-                        anim.SetPartner(partnerSheet?.transform as RectTransform);
+                        anim.SetPartner(partnerSheet != null ? partnerSheet.transform as RectTransform : null);
                         anim.Setup(_rectTransform);
                         await anim.PlayAsync(TransitionProgressReporter);
                     }
@@ -297,7 +297,7 @@ namespace UnityScreenNavigator
 
         private ITransitionAnimation GetTransitionAnimation(bool enter, Sheet partnerSheet)
         {
-            var anim = _animationContainer.GetAnimation(enter, partnerSheet?.Identifier);
+            var anim = _animationContainer.GetAnimation(enter, partnerSheet != null ? partnerSheet.Identifier : null);
             if (anim == null)
                 anim = UnityScreenNavigatorSettings.Instance.GetDefaultSheetTransitionAnimation(enter);
 

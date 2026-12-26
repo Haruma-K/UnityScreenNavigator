@@ -100,14 +100,36 @@ namespace UnityScreenNavigator.Tests.EditMode.Core.Shared
         public sealed class RemoveName : ContainerRegistryTest
         {
             [Test]
-            public void 登録済みの名前を指定する_名前で取得できなくなる()
+            public void 登録したコンテナ自身を指定する_名前で取得できなくなる()
             {
                 const string containerName = "Main";
-                _registry.AddName(containerName, CreatePageContainer("Page"));
+                var container = CreatePageContainer("Page");
+                _registry.AddName(containerName, container);
 
-                _registry.RemoveName(containerName);
+                _registry.RemoveName(containerName, container);
 
                 Assert.That(_registry.Find(containerName), Is.Null);
+            }
+
+            [Test]
+            public void 登録したコンテナとは別のコンテナを指定する_名前の登録が残る()
+            {
+                const string containerName = "Main";
+                var registeredContainer = CreatePageContainer("Registered");
+                var otherContainer = CreatePageContainer("Other");
+                _registry.AddName(containerName, registeredContainer);
+
+                _registry.RemoveName(containerName, otherContainer);
+
+                Assert.That(_registry.Find(containerName), Is.SameAs(registeredContainer));
+            }
+
+            [Test]
+            public void nullを名前に指定する_ArgumentNullExceptionを投げる()
+            {
+                var container = CreatePageContainer("Page");
+
+                Assert.Throws<ArgumentNullException>(() => _registry.RemoveName(null, container));
             }
         }
 
@@ -240,6 +262,51 @@ namespace UnityScreenNavigator.Tests.EditMode.Core.Shared
                 Assert.That(cachedContainer, Is.SameAs(container));
                 Assert.That(cachedContainer == null, Is.True);
             }
+        }
+
+        public sealed class ContainerOf : ContainerRegistryTest
+        {
+            [Test]
+            public void 通常のTransformを持つ子を指定する_親のコンテナを返す()
+            {
+                var parent = CreateRectTransform("Containers");
+                var page = parent.gameObject.AddComponent<PageContainer>();
+                var modal = parent.gameObject.AddComponent<ModalContainer>();
+                var sheet = parent.gameObject.AddComponent<SheetContainer>();
+                var child = CreateGameObjectWithTransform("Child");
+                child.SetParent(parent, false);
+
+                try
+                {
+                    Assert.That(PageContainer.Of(child), Is.SameAs(page));
+                    Assert.That(ModalContainer.Of(child), Is.SameAs(modal));
+                    Assert.That(SheetContainer.Of(child), Is.SameAs(sheet));
+                }
+                finally
+                {
+                    child.SetParent(null, false);
+                    PageContainer.Of(child, useCache: false);
+                    ModalContainer.Of(child, useCache: false);
+                    SheetContainer.Of(child, useCache: false);
+                }
+            }
+
+            [Test]
+            public void コンテナの外にある通常のTransformを指定する_nullを返す()
+            {
+                var transform = CreateGameObjectWithTransform("Unattached");
+
+                Assert.That(PageContainer.Of(transform), Is.Null);
+                Assert.That(ModalContainer.Of(transform), Is.Null);
+                Assert.That(SheetContainer.Of(transform), Is.Null);
+            }
+        }
+
+        private Transform CreateGameObjectWithTransform(string name)
+        {
+            var gameObject = new GameObject(name);
+            _gameObjects.Add(gameObject);
+            return gameObject.transform;
         }
 
         private PageContainer CreatePageContainer(string name)

@@ -168,7 +168,7 @@ namespace UnityScreenNavigator
                     var anim = GetTransitionAnimation(true, partnerModal);
                     if (anim.Duration > 0.0f)
                     {
-                        anim.SetPartner(partnerModal?.transform as RectTransform);
+                        anim.SetPartner(partnerModal != null ? partnerModal.transform as RectTransform : null);
                         anim.Setup(_rectTransform);
                         await anim.PlayAsync(TransitionProgressReporter);
                     }
@@ -242,7 +242,7 @@ namespace UnityScreenNavigator
                     var anim = GetTransitionAnimation(false, partnerModal);
                     if (anim.Duration > 0.0f)
                     {
-                        anim.SetPartner(partnerModal?.transform as RectTransform);
+                        anim.SetPartner(partnerModal != null ? partnerModal.transform as RectTransform : null);
                         anim.Setup(_rectTransform);
                         await anim.PlayAsync(TransitionProgressReporter);
                     }
@@ -301,7 +301,7 @@ namespace UnityScreenNavigator
 
         private ITransitionAnimation GetTransitionAnimation(bool enter, Modal partnerModal)
         {
-            var anim = _animationContainer.GetAnimation(enter, partnerModal?.Identifier);
+            var anim = _animationContainer.GetAnimation(enter, partnerModal != null ? partnerModal.Identifier : null);
             if (anim == null)
                 anim = UnityScreenNavigatorSettings.Instance.GetDefaultModalTransitionAnimation(enter);
 

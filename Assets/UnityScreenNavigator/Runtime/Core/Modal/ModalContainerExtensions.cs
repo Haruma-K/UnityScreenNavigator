@@ -70,7 +70,7 @@ namespace UnityScreenNavigator
                 }
             };
 
-            var gameObj = self.gameObject;
+            var gameObj = modal != null ? modal.gameObject : self.gameObject;
             if (!gameObj.TryGetComponent<MonoBehaviourDestroyedEventDispatcher>(out var destroyedEventDispatcher))
             {
                 destroyedEventDispatcher = gameObj.AddComponent<MonoBehaviourDestroyedEventDispatcher>();

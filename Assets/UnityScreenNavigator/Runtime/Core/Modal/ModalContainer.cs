@@ -120,7 +120,7 @@ namespace UnityScreenNavigator
                 _modals.Clear();
                 _orderedModalIds.Clear();
 
-                Registry.RemoveName(_name);
+                Registry.RemoveName(_name, this);
                 Registry.RemoveFromTransformCache(this);
             }
             finally
@@ -156,7 +156,7 @@ namespace UnityScreenNavigator
         /// <returns></returns>
         public static ModalContainer Of(Transform transform, bool useCache = true)
         {
-            return Of((RectTransform)transform, useCache);
+            return Registry.Of(transform, useCache);
         }
 
         /// <summary>
