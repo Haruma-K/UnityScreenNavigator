@@ -9,6 +9,7 @@ using NUnit.Framework;
 using UnityEngine;
 using UnityEngine.TestTools;
 using UnityScreenNavigator.Tests.PlayMode.Core.Shared;
+using UnityScreenNavigator.Tests.Shared;
 using Object = UnityEngine.Object;
 using RuntimePage = UnityScreenNavigator.Page;
 
