@@ -5,7 +5,7 @@ using System.Threading;
 using UnityEngine;
 using Object = UnityEngine.Object;
 
-namespace UnityScreenNavigator.Tests.PlayMode.Core.Shared
+namespace UnityScreenNavigator.Tests.Shared
 {
     internal sealed class FakeAssetLoader : IAssetLoader
     {
