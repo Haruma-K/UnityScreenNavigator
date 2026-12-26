@@ -147,10 +147,12 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Shared
             private static readonly bool[] HasFinishedTransition = { false, true };
 
             [Test]
-            public async Task 操作禁止のコンテナがある_別のコンテナの遷移終了後も指定値を保つ()
+            public async Task 操作禁止のコンテナがある_別のコンテナの遷移終了後も指定値を保つ(
+                [ValueSource(typeof(ScreenContainerTransitionHandlerTest), nameof(ContainerKinds))]
+                ContainerKind disabledContainerKind)
             {
-                var disabledContainer = CreateContainer<PageContainer>(Guid.NewGuid().ToString());
-                disabledContainer.Interactable = false;
+                var (disabledContainer, getDisabledContainerInteractable) =
+                    CreateDisabledContainer(disabledContainerKind);
                 var transitioningContainer = CreateContainer<ModalContainer>(Guid.NewGuid().ToString());
                 transitioningContainer.AssetLoader = _scene.AssetLoader;
                 _scene.CreatePrefab("dialog");
@@ -164,13 +166,13 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Shared
                     _scene.AssetLoader.CompletesImmediately = false;
                     var transition = transitioningContainer.Push("dialog", playAnimation: false);
 
-                    Assert.That(disabledContainer.Interactable, Is.False);
+                    Assert.That(getDisabledContainerInteractable(), Is.False);
                     Assert.That(IsCanvasGroupInteractable(disabledContainer), Is.False);
                     Assert.That(IsCanvasGroupInteractable(transitioningContainer), Is.False);
 
                     _scene.AssetLoader.CompleteLoad("dialog");
                     await TransitionWaiter.WaitAsync(transition);
-                    Assert.That(disabledContainer.Interactable, Is.False);
+                    Assert.That(getDisabledContainerInteractable(), Is.False);
                     Assert.That(IsCanvasGroupInteractable(disabledContainer), Is.False);
                     Assert.That(IsCanvasGroupInteractable(transitioningContainer), Is.True);
                 }
@@ -210,6 +212,29 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Shared
                 {
                     settings.EnableInteractionInTransition = previousEnableInteraction;
                     settings.ControlInteractionsOfAllContainers = previousControlAll;
+                }
+            }
+
+            private (MonoBehaviour Container, Func<bool> GetInteractable) CreateDisabledContainer(
+                ContainerKind containerKind)
+            {
+                var containerName = Guid.NewGuid().ToString();
+                switch (containerKind)
+                {
+                    case ContainerKind.Page:
+                        var pageContainer = CreateContainer<PageContainer>(containerName);
+                        pageContainer.Interactable = false;
+                        return (pageContainer, () => pageContainer.Interactable);
+                    case ContainerKind.Modal:
+                        var modalContainer = CreateContainer<ModalContainer>(containerName);
+                        modalContainer.Interactable = false;
+                        return (modalContainer, () => modalContainer.Interactable);
+                    case ContainerKind.Sheet:
+                        var sheetContainer = CreateContainer<SheetContainer>(containerName);
+                        sheetContainer.Interactable = false;
+                        return (sheetContainer, () => sheetContainer.Interactable);
+                    default:
+                        throw new ArgumentOutOfRangeException(nameof(containerKind), containerKind, null);
                 }
             }
         }

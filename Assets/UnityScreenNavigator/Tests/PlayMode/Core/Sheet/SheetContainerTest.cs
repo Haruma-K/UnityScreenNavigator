@@ -647,7 +647,8 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Sheet
                 };
                 expectedChildren.Insert(nonScreenIndex, nonScreen);
                 expectedChildren.Insert(expectedSiblingIndex, container.Sheets["new-sheet"].transform);
-                Assert.That(container.transform.Cast<Transform>(), Is.EqualTo(expectedChildren));
+                Assert.That(container.transform.Cast<Transform>().Select(child => child.gameObject),
+                    Is.EqualTo(expectedChildren.Select(child => child.gameObject)));
             }
         }
 

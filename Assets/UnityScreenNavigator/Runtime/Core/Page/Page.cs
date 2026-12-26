@@ -209,10 +209,10 @@ namespace UnityScreenNavigator
         {
             IsTransitioning = true;
             TransitionAnimationType = push ? PageTransitionAnimationType.PushExit : PageTransitionAnimationType.PopExit;
-            _canvasGroup.alpha = visible ? 1.0f : 0.0f;
             gameObject.SetActive(true);
             _rectTransform.FillParent(_parentTransform);
             SetTransitionProgress(0.0f);
+            _canvasGroup.alpha = visible ? 1.0f : 0.0f;
 
             await (push
                 ? _lifecycleEvents.ExecuteLifecycleEventsSequentially(x => x.WillPushExit())
