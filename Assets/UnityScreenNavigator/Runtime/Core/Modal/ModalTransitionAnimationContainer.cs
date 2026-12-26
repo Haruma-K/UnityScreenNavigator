@@ -42,7 +42,11 @@ namespace UnityScreenNavigator
             public string PartnerModalIdentifierRegex
             {
                 get => _partnerModalIdentifierRegex;
-                set => _partnerModalIdentifierRegex = value;
+                set
+                {
+                    _partnerModalIdentifierRegex = value;
+                    _partnerSheetIdentifierRegexCache = null;
+                }
             }
 
             public AnimationAssetType AssetType
@@ -65,7 +69,13 @@ namespace UnityScreenNavigator
 
             public bool IsValid(string partnerModalIdentifier)
             {
-                if (GetAnimation() == null)
+                var hasAnimation = _assetType switch
+                {
+                    AnimationAssetType.MonoBehaviour => _animationBehaviour != null,
+                    AnimationAssetType.ScriptableObject => _animationObject != null,
+                    _ => throw new ArgumentOutOfRangeException()
+                };
+                if (!hasAnimation)
                 {
                     return false;
                 }

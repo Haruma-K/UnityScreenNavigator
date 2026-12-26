@@ -23,6 +23,12 @@ namespace UnityScreenNavigator
             SetTime(0.0f);
         }
 
+        internal static void DestroyRuntimeInstance(ITransitionAnimation animation)
+        {
+            if (animation is TransitionAnimationObject animationObject)
+                Destroy(animationObject);
+        }
+
         public abstract void SetTime(float time);
 
         public abstract void Setup();

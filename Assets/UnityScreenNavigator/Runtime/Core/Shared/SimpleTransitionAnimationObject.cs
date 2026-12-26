@@ -19,7 +19,7 @@ namespace UnityScreenNavigator
         private Vector3 _beforePosition;
         private CanvasGroup _canvasGroup;
 
-        public override float Duration => _duration;
+        public override float Duration => _delay + _duration;
 
         public static SimpleTransitionAnimationObject CreateInstance(float? duration = null, EaseType? easeType = null,
             SheetAlignment? beforeAlignment = null, Vector3? beforeScale = null, float? beforeAlpha = null,

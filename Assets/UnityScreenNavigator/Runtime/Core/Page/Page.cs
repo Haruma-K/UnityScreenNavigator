@@ -162,12 +162,13 @@ namespace UnityScreenNavigator
         {
             _canvasGroup.alpha = 1.0f;
 
+            ITransitionAnimation anim = null;
             var animationSucceeded = false;
             try
             {
                 if (playAnimation)
                 {
-                    var anim = GetTransitionAnimation(push, true, partnerPage);
+                    anim = GetTransitionAnimation(push, true, partnerPage);
                     if (anim.Duration > 0.0f)
                     {
                         anim.SetPartner(partnerPage != null ? partnerPage.transform as RectTransform : null);
@@ -180,6 +181,8 @@ namespace UnityScreenNavigator
             }
             finally
             {
+                TransitionAnimationObject.DestroyRuntimeInstance(anim);
+
                 // If the page is already destroyed when the animation fails, there is no state left to apply,
                 // and accessing it would replace the exception of the animation.
                 if (animationSucceeded || this != null)
@@ -226,12 +229,13 @@ namespace UnityScreenNavigator
 
         internal async Awaitable Exit(bool push, bool playAnimation, Page partnerPage)
         {
+            ITransitionAnimation anim = null;
             var animationSucceeded = false;
             try
             {
                 if (playAnimation)
                 {
-                    var anim = GetTransitionAnimation(push, false, partnerPage);
+                    anim = GetTransitionAnimation(push, false, partnerPage);
                     if (anim.Duration > 0.0f)
                     {
                         anim.SetPartner(partnerPage != null ? partnerPage.transform as RectTransform : null);
@@ -244,6 +248,8 @@ namespace UnityScreenNavigator
             }
             finally
             {
+                TransitionAnimationObject.DestroyRuntimeInstance(anim);
+
                 // If the page is already destroyed when the animation fails, there is no state left to apply,
                 // and accessing it would replace the exception of the animation.
                 if (animationSucceeded || this != null)
