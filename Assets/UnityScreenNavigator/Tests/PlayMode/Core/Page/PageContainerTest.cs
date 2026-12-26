@@ -684,7 +684,6 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Page
                 var container = CreateContainer();
                 RegisterPage("home");
                 var listenerException = new InvalidOperationException("Playback progress listener failed.");
-                var animationScale = Vector3.one * 0.5f;
 
                 LogAssert.Expect(LogType.Exception, "InvalidOperationException: Playback progress listener failed.");
                 var (exception, isInTransition) = await WaitForExceptionAsync(container, container.Push("home",
@@ -692,21 +691,24 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Page
                     {
                         var page = loaded.page;
                         AddAnimation(page, page.AnimationContainer.PushEnterAnimations);
-                        page.GetComponent<RecordingTransitionAnimation>().Completed += () =>
+                        var enterAnimation = page.GetComponent<RecordingTransitionAnimation>();
+                        enterAnimation.SetupPerformed += () =>
                         {
                             page.GetComponent<CanvasGroup>().alpha = 0.5f;
-                            page.transform.localScale = animationScale;
+                            page.transform.localScale = Vector3.one * 0.5f;
                         };
                         page.TransitionAnimationProgressChanged += progress =>
                         {
-                            if (progress == 1f && page.transform.localScale == animationScale)
+                            if (enterAnimation.SetupCalled && progress == 0f)
                                 throw listenerException;
                         };
                     }));
 
                 Assert.That(exception, Is.SameAs(listenerException));
                 Assert.That(isInTransition, Is.False);
+                Assert.That(container.OrderedPagesIds, Is.EqualTo(new[] { "home" }));
                 var displayedPage = container.Pages["home"];
+                Assert.That(displayedPage.GetComponent<RecordingTransitionAnimation>().LastTime, Is.Zero);
                 Assert.That(displayedPage.gameObject.activeInHierarchy, Is.True);
                 Assert.That(displayedPage.GetComponent<CanvasGroup>().alpha, Is.EqualTo(1f));
                 Assert.That(displayedPage.transform.localScale, Is.EqualTo(Vector3.one));
