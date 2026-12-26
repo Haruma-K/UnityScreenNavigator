@@ -55,7 +55,7 @@ namespace UnityScreenNavigator
                     case AnimationAssetType.MonoBehaviour:
                         return _animationBehaviour;
                     case AnimationAssetType.ScriptableObject:
-                        return Object.Instantiate(_animationObject);
+                        return _animationObject != null ? Object.Instantiate(_animationObject) : null;
                     default:
                         throw new ArgumentOutOfRangeException();
                 }

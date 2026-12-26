@@ -160,12 +160,13 @@ namespace UnityScreenNavigator
 
             _canvasGroup.alpha = 1.0f;
 
+            ITransitionAnimation anim = null;
             var animationSucceeded = false;
             try
             {
                 if (playAnimation)
                 {
-                    var anim = GetTransitionAnimation(true, partnerModal);
+                    anim = GetTransitionAnimation(true, partnerModal);
                     if (anim.Duration > 0.0f)
                     {
                         anim.SetPartner(partnerModal != null ? partnerModal.transform as RectTransform : null);
@@ -178,6 +179,8 @@ namespace UnityScreenNavigator
             }
             finally
             {
+                TransitionAnimationObject.DestroyRuntimeInstance(anim);
+
                 // If the modal is already destroyed when the animation fails, there is no state left to apply,
                 // and accessing it would replace the exception of the animation.
                 if (animationSucceeded || this != null)
@@ -234,12 +237,13 @@ namespace UnityScreenNavigator
                 return;
             }
 
+            ITransitionAnimation anim = null;
             var animationSucceeded = false;
             try
             {
                 if (playAnimation)
                 {
-                    var anim = GetTransitionAnimation(false, partnerModal);
+                    anim = GetTransitionAnimation(false, partnerModal);
                     if (anim.Duration > 0.0f)
                     {
                         anim.SetPartner(partnerModal != null ? partnerModal.transform as RectTransform : null);
@@ -252,6 +256,8 @@ namespace UnityScreenNavigator
             }
             finally
             {
+                TransitionAnimationObject.DestroyRuntimeInstance(anim);
+
                 // If the modal is already destroyed when the animation fails, there is no state left to apply,
                 // and accessing it would replace the exception of the animation.
                 if (animationSucceeded || this != null)

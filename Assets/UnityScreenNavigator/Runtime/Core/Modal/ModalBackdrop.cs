@@ -95,12 +95,13 @@ namespace UnityScreenNavigator
             _rectTransform.FillParent(_parentTransform);
             _canvasGroup.alpha = 1;
 
+            ITransitionAnimation anim = null;
             var animationSucceeded = false;
             try
             {
                 if (playAnimation)
                 {
-                    var anim = GetTransitionAnimation(true);
+                    anim = GetTransitionAnimation(true);
                     if (anim.Duration > 0)
                     {
                         anim.Setup(_rectTransform);
@@ -112,6 +113,8 @@ namespace UnityScreenNavigator
             }
             finally
             {
+                TransitionAnimationObject.DestroyRuntimeInstance(anim);
+
                 // If the backdrop is already destroyed when the animation fails, there is no state left to apply,
                 // and accessing it would replace the exception of the animation.
                 if (animationSucceeded || this != null)
@@ -131,12 +134,13 @@ namespace UnityScreenNavigator
             _rectTransform.FillParent(_parentTransform);
             _canvasGroup.alpha = 1;
 
+            ITransitionAnimation anim = null;
             var animationSucceeded = false;
             try
             {
                 if (playAnimation)
                 {
-                    var anim = GetTransitionAnimation(false);
+                    anim = GetTransitionAnimation(false);
                     if (anim.Duration > 0)
                     {
                         anim.Setup(_rectTransform);
@@ -148,6 +152,8 @@ namespace UnityScreenNavigator
             }
             finally
             {
+                TransitionAnimationObject.DestroyRuntimeInstance(anim);
+
                 // If the backdrop is already destroyed when the animation fails, there is no state left to apply,
                 // and accessing it would replace the exception of the animation.
                 if (animationSucceeded || this != null)

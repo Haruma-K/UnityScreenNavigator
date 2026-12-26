@@ -133,12 +133,13 @@ namespace UnityScreenNavigator
         {
             _canvasGroup.alpha = 1.0f;
 
+            ITransitionAnimation anim = null;
             var animationSucceeded = false;
             try
             {
                 if (playAnimation)
                 {
-                    var anim = GetTransitionAnimation(true, partnerSheet);
+                    anim = GetTransitionAnimation(true, partnerSheet);
                     if (anim.Duration > 0.0f)
                     {
                         anim.SetPartner(partnerSheet != null ? partnerSheet.transform as RectTransform : null);
@@ -151,6 +152,8 @@ namespace UnityScreenNavigator
             }
             finally
             {
+                TransitionAnimationObject.DestroyRuntimeInstance(anim);
+
                 // If the sheet is already destroyed when the animation fails, there is no state left to apply,
                 // and accessing it would replace the exception of the animation.
                 if (animationSucceeded || this != null)
@@ -193,12 +196,13 @@ namespace UnityScreenNavigator
 
         internal async Awaitable Exit(bool playAnimation, Sheet partnerSheet)
         {
+            ITransitionAnimation anim = null;
             var animationSucceeded = false;
             try
             {
                 if (playAnimation)
                 {
-                    var anim = GetTransitionAnimation(false, partnerSheet);
+                    anim = GetTransitionAnimation(false, partnerSheet);
                     if (anim.Duration > 0.0f)
                     {
                         anim.SetPartner(partnerSheet != null ? partnerSheet.transform as RectTransform : null);
@@ -211,6 +215,8 @@ namespace UnityScreenNavigator
             }
             finally
             {
+                TransitionAnimationObject.DestroyRuntimeInstance(anim);
+
                 // If the sheet is already destroyed when the animation fails, there is no state left to apply,
                 // and accessing it would replace the exception of the animation.
                 if (animationSucceeded || this != null)

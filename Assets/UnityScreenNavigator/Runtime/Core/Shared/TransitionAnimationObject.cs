@@ -1,4 +1,5 @@
-﻿using UnityEngine;
+﻿using System;
+using UnityEngine;
 
 namespace UnityScreenNavigator
 {
@@ -21,6 +22,25 @@ namespace UnityScreenNavigator
             RectTransform = rectTransform;
             Setup();
             SetTime(0.0f);
+        }
+
+        internal static void DestroyRuntimeInstance(ITransitionAnimation animation)
+        {
+            if (animation is not TransitionAnimationObject animationObject || animationObject == null)
+                return;
+
+            try
+            {
+                if (Application.isPlaying)
+                    Destroy(animationObject);
+                else
+                    DestroyImmediate(animationObject);
+            }
+            catch (Exception exception)
+            {
+                // Preserve any playback exception and let the caller finish applying the transition state.
+                Debug.LogException(exception);
+            }
         }
 
         public abstract void SetTime(float time);
