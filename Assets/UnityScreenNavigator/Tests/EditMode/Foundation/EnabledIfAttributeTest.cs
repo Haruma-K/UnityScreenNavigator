@@ -1,3 +1,4 @@
+using System.Text.RegularExpressions;
 using NUnit.Framework;
 using UnityEditor;
 
@@ -12,8 +13,9 @@ namespace UnityScreenNavigator.Tests.EditMode.Foundation
             var script = AssetDatabase.LoadAssetAtPath<MonoScript>(scriptPath);
 
             Assert.That(script, Is.Not.Null);
-            Assert.That(script.text, Does.Match(
-                @"(?m)^[ \t]*#if[ \t]+UNITY_EDITOR\s+using[ \t]+UnityEditor;\s+#endif\b"));
+            var playerSource = Regex.Replace(script.text,
+                @"(?ms)^[ \t]*#if[ \t]+UNITY_EDITOR[ \t]*\r?\n.*?^[ \t]*#endif\b[^\r\n]*", string.Empty);
+            Assert.That(playerSource, Does.Not.Match(@"\busing\s+UnityEditor\s*;"));
         }
     }
 }

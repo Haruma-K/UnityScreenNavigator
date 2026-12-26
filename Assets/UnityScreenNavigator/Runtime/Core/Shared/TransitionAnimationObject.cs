@@ -1,5 +1,4 @@
-﻿using System;
-using UnityEngine;
+﻿using UnityEngine;
 
 namespace UnityScreenNavigator
 {
@@ -26,21 +25,8 @@ namespace UnityScreenNavigator
 
         internal static void DestroyRuntimeInstance(ITransitionAnimation animation)
         {
-            if (animation is not TransitionAnimationObject animationObject || animationObject == null)
-                return;
-
-            try
-            {
-                if (Application.isPlaying)
-                    Destroy(animationObject);
-                else
-                    DestroyImmediate(animationObject);
-            }
-            catch (Exception exception)
-            {
-                // Preserve any playback exception and let the caller finish applying the transition state.
-                Debug.LogException(exception);
-            }
+            if (animation is TransitionAnimationObject animationObject)
+                Destroy(animationObject);
         }
 
         public abstract void SetTime(float time);

@@ -4,6 +4,7 @@ using System.Reflection;
 using System.Threading.Tasks;
 using NUnit.Framework;
 using UnityEngine;
+using UnityEngine.TestTools;
 using Object = UnityEngine.Object;
 using RuntimeModal = UnityScreenNavigator.Modal;
 using RuntimePage = UnityScreenNavigator.Page;
@@ -140,6 +141,101 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Shared
             Assert.That(FindAnimationInstances(), Is.EqualTo(new[] { animation }));
         }
 
+        [Test]
+        public async Task ページの入場アニメーションが失敗する_取得した複製を破棄する()
+        {
+            var container = CreateContainer<PageContainer>(pageContainer =>
+                pageContainer.AssetLoader = _scene.AssetLoader);
+            var pagePrefab = _scene.CreatePrefab(ResourceKey).AddComponent<RuntimePage>();
+            var animation = CreateFailingAnimation();
+            pagePrefab.AnimationContainer.PushEnterAnimations.Add(new PageTransitionAnimationContainer.TransitionAnimation
+            {
+                AssetType = AnimationAssetType.ScriptableObject,
+                AnimationObject = animation
+            });
+
+            var transitionException = await WaitForTransitionExceptionAsync(() =>
+                container.Push(ResourceKey, playAnimation: true, pageId: ResourceKey));
+            Assert.That(transitionException, Is.TypeOf<InvalidOperationException>());
+            await Awaitable.NextFrameAsync();
+            await Awaitable.NextFrameAsync();
+
+            Assert.That(FindAnimationInstances(), Is.EqualTo(new[] { animation }));
+            Assert.That(animation.RectTransform, Is.Null);
+        }
+
+        [Test]
+        public async Task モーダルの入場アニメーションが失敗する_取得した複製を破棄する()
+        {
+            var container = CreateContainer<ModalContainer>(modalContainer =>
+                modalContainer.AssetLoader = _scene.AssetLoader);
+            var modalPrefab = _scene.CreatePrefab(ResourceKey).AddComponent<RuntimeModal>();
+            var animation = CreateFailingAnimation();
+            modalPrefab.AnimationContainer.EnterAnimations.Add(new ModalTransitionAnimationContainer.TransitionAnimation
+            {
+                AssetType = AnimationAssetType.ScriptableObject,
+                AnimationObject = animation
+            });
+
+            var transitionException = await WaitForTransitionExceptionAsync(() =>
+                container.Push(ResourceKey, playAnimation: true, modalId: ResourceKey));
+            Assert.That(transitionException, Is.TypeOf<InvalidOperationException>());
+            await Awaitable.NextFrameAsync();
+            await Awaitable.NextFrameAsync();
+
+            Assert.That(FindAnimationInstances(), Is.EqualTo(new[] { animation }));
+            Assert.That(animation.RectTransform, Is.Null);
+        }
+
+        [Test]
+        public async Task 背景の入場アニメーションが失敗する_取得した複製を破棄する()
+        {
+            var backdropPrefab = Object.Instantiate(Resources.Load<ModalBackdrop>("DefaultModalBackdrop"),
+                _scene.Canvas.transform);
+            var animation = CreateFailingAnimation();
+            backdropPrefab.AnimationContainer.EnterAnimation.AssetType = AnimationAssetType.ScriptableObject;
+            backdropPrefab.AnimationContainer.EnterAnimation.AnimationObject = animation;
+            var container = CreateContainer<ModalContainer>(modalContainer =>
+            {
+                modalContainer.AssetLoader = _scene.AssetLoader;
+                SerializedField<ModalContainer>("_overrideBackdropPrefab").SetValue(modalContainer, backdropPrefab);
+            });
+            _scene.CreatePrefab(ResourceKey).AddComponent<RuntimeModal>();
+
+            var transitionException = await WaitForTransitionExceptionAsync(() =>
+                container.Push(ResourceKey, playAnimation: true, modalId: ResourceKey));
+            Assert.That(transitionException, Is.TypeOf<InvalidOperationException>());
+            await Awaitable.NextFrameAsync();
+            await Awaitable.NextFrameAsync();
+
+            Assert.That(FindAnimationInstances(), Is.EqualTo(new[] { animation }));
+            Assert.That(animation.RectTransform, Is.Null);
+        }
+
+        [Test]
+        public async Task シートの入場アニメーションが失敗する_取得した複製を破棄する()
+        {
+            var container = CreateContainer<SheetContainer>(sheetContainer =>
+                sheetContainer.AssetLoader = _scene.AssetLoader);
+            var sheetPrefab = _scene.CreatePrefab(ResourceKey).AddComponent<RuntimeSheet>();
+            var animation = CreateFailingAnimation();
+            sheetPrefab.AnimationContainer.EnterAnimations.Add(new SheetTransitionAnimationContainer.TransitionAnimation
+            {
+                AssetType = AnimationAssetType.ScriptableObject,
+                AnimationObject = animation
+            });
+            await TransitionWaiter.WaitAsync(container.Register(ResourceKey, sheetId: ResourceKey));
+
+            var transitionException = await WaitForTransitionExceptionAsync(() =>
+                container.Show(ResourceKey, playAnimation: true));
+            Assert.That(transitionException, Is.TypeOf<InvalidOperationException>());
+            await Awaitable.NextFrameAsync();
+            await Awaitable.NextFrameAsync();
+
+            Assert.That(FindAnimationInstances(), Is.EqualTo(new[] { animation }));
+            Assert.That(animation.RectTransform, Is.Null);
+        }
+
         [TestCase(true)]
         [TestCase(false)]
         public async Task シートの個別アセットが未設定_既定アニメーションで入退場してインスタンスを破棄する(
@@ -169,15 +265,24 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Shared
             {
                 enterField.SetValue(settings, settingsAnimation);
                 exitField.SetValue(settings, settingsAnimation);
-                await TransitionWaiter.WaitAsync(container.Show(ResourceKey, playAnimation: true));
+                var showTask = container.Show(ResourceKey, playAnimation: true).AsTask();
+                Assert.That(showTask.IsCompleted, Is.False);
+                Assert.That(FindAnimationInstances(), Has.Length.EqualTo(hasSettingsAnimation ? 2 : 1));
+
+                await TransitionWaiter.WaitAsync(showTask);
                 Assert.That(sheet.GetComponent<CanvasGroup>().alpha, Is.EqualTo(hasSettingsAnimation ? AfterAlpha : 1f));
-                await TransitionWaiter.WaitAsync(container.Hide(playAnimation: true));
                 await Awaitable.NextFrameAsync();
                 await Awaitable.NextFrameAsync();
 
                 var expectedInstances = hasSettingsAnimation
                     ? new[] { settingsAnimation }
                     : Array.Empty<SimpleTransitionAnimationObject>();
+                Assert.That(FindAnimationInstances(), Is.EqualTo(expectedInstances));
+
+                await TransitionWaiter.WaitAsync(container.Hide(playAnimation: true));
+                await Awaitable.NextFrameAsync();
+                await Awaitable.NextFrameAsync();
+
                 Assert.That(FindAnimationInstances(), Is.EqualTo(expectedInstances));
             }
             finally
@@ -210,9 +315,26 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Shared
             return animation;
         }
 
-        private SimpleTransitionAnimationObject[] FindAnimationInstances()
+        private FailingTransitionAnimationObject CreateFailingAnimation()
         {
-            return Resources.FindObjectsOfTypeAll<SimpleTransitionAnimationObject>()
+            var animation = ScriptableObject.CreateInstance<FailingTransitionAnimationObject>();
+            animation.name = _animationName;
+            return animation;
+        }
+
+        private static async Task<Exception> WaitForTransitionExceptionAsync(Func<Awaitable> startTransition)
+        {
+            LogAssert.Expect(LogType.Exception,
+                $"InvalidOperationException: {FailingTransitionAnimationObject.SetupFailureMessage}");
+            var transitionTask = startTransition().AsTask();
+            await TransitionWaiter.WaitUntilAsync(() => transitionTask.IsCompleted,
+                "the failed navigation operation to finish");
+            return transitionTask.Exception?.GetBaseException();
+        }
+
+        private TransitionAnimationObject[] FindAnimationInstances()
+        {
+            return Resources.FindObjectsOfTypeAll<TransitionAnimationObject>()
                 .Where(animation => animation.name.StartsWith(_animationName, StringComparison.Ordinal)
                     || (_sheetUsingBuiltInAnimations != null && animation.RectTransform == _sheetUsingBuiltInAnimations))
                 .ToArray();
