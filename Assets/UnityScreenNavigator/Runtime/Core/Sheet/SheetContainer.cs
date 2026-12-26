@@ -11,13 +11,7 @@ namespace UnityScreenNavigator
     [RequireComponent(typeof(RectMask2D))]
     public sealed class SheetContainer : MonoBehaviour, IScreenContainer
     {
-#if UNITY_6000_5_OR_NEWER
-        private static readonly Dictionary<EntityId, SheetContainer> InstanceCacheByTransform = new();
-#else
-        private static readonly Dictionary<int, SheetContainer> InstanceCacheByTransform = new();
-#endif
-
-        private static readonly Dictionary<string, SheetContainer> InstanceCacheByName = new();
+        private static readonly ContainerRegistry<SheetContainer> Registry = new();
 
         [SerializeField] private string _name;
 
@@ -39,7 +33,7 @@ namespace UnityScreenNavigator
         private bool _isDestroyed;
         private SheetLifecycleHandler _lifecycleHandler;
         private ScreenContainerTransitionHandler _transitionHandler;
-        public static List<SheetContainer> Instances { get; } = new();
+        public static List<SheetContainer> Instances => Registry.Instances;
 
         // The container is not yet equal to null in OnDestroy, but the registration or the transition may resume synchronously there.
         private bool IsDestroyed => _isDestroyed || this == null;
@@ -86,7 +80,7 @@ namespace UnityScreenNavigator
         private void Awake()
         {
             _callbackReceivers.AddRange(GetComponents<ISheetContainerCallbackReceiver>());
-            if (!string.IsNullOrWhiteSpace(_name)) InstanceCacheByName.Add(_name, this);
+            if (!string.IsNullOrWhiteSpace(_name)) Registry.AddName(_name, this);
 
             _canvasGroup = gameObject.GetOrAddComponent<CanvasGroup>();
             _transitionHandler = new ScreenContainerTransitionHandler(this);
@@ -96,7 +90,7 @@ namespace UnityScreenNavigator
                 IsRegistered);
 
             // Add last so that a container whose Awake failed is not in Instances.
-            Instances.Add(this);
+            Registry.AddInstance(this);
         }
 
         private void OnDestroy()
@@ -110,32 +104,18 @@ namespace UnityScreenNavigator
                 // because the container is destroyed, not because the ID is unknown.
                 ReleaseAllSheets();
 
-                InstanceCacheByName.Remove(_name);
-                RemoveFromInstanceCacheByTransform();
+                Registry.RemoveName(_name);
+                Registry.RemoveFromTransformCache(this);
             }
             finally
             {
-                Instances.Remove(this);
+                Registry.RemoveInstance(this);
 
                 CancelLoads(canceledRegistrations);
 
                 // Null if Awake failed before creating it.
                 _transitionHandler?.End();
             }
-        }
-
-        private void RemoveFromInstanceCacheByTransform()
-        {
-#if UNITY_6000_5_OR_NEWER
-            var keysToRemove = new List<EntityId>();
-#else
-            var keysToRemove = new List<int>();
-#endif
-            foreach (var cache in InstanceCacheByTransform)
-                if (Equals(cache.Value))
-                    keysToRemove.Add(cache.Key);
-
-            foreach (var keyToRemove in keysToRemove) InstanceCacheByTransform.Remove(keyToRemove);
         }
 
         /// <summary>
@@ -157,22 +137,7 @@ namespace UnityScreenNavigator
         /// <returns></returns>
         public static SheetContainer Of(RectTransform rectTransform, bool useCache = true)
         {
-#if UNITY_6000_5_OR_NEWER
-            var id = rectTransform.GetEntityId();
-#else
-            var id = rectTransform.GetInstanceID();
-#endif
-            if (useCache && InstanceCacheByTransform.TryGetValue(id, out var container)) return container;
-
-            container = rectTransform.GetComponentInParent<SheetContainer>();
-            if (container != null)
-            {
-                InstanceCacheByTransform[id] = container;
-                return container;
-            }
-
-            InstanceCacheByTransform.Remove(id);
-            return null;
+            return Registry.Of(rectTransform, useCache);
         }
 
         /// <summary>
@@ -182,9 +147,7 @@ namespace UnityScreenNavigator
         /// <returns></returns>
         public static SheetContainer Find(string containerName)
         {
-            if (InstanceCacheByName.TryGetValue(containerName, out var instance)) return instance;
-
-            return null;
+            return Registry.Find(containerName);
         }
 
         /// <summary>

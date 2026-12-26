@@ -11,13 +11,7 @@ namespace UnityScreenNavigator
     [RequireComponent(typeof(RectMask2D))]
     public sealed class PageContainer : MonoBehaviour, IScreenContainer
     {
-#if UNITY_6000_5_OR_NEWER
-        private static readonly Dictionary<EntityId, PageContainer> InstanceCacheByTransform = new();
-#else
-        private static readonly Dictionary<int, PageContainer> InstanceCacheByTransform = new();
-#endif
-
-        private static readonly Dictionary<string, PageContainer> InstanceCacheByName = new();
+        private static readonly ContainerRegistry<PageContainer> Registry = new();
 
         [SerializeField] private string _name;
 
@@ -44,7 +38,7 @@ namespace UnityScreenNavigator
 
         private ResourcePreloader _resourcePreloader;
         private ScreenContainerTransitionHandler _transitionHandler;
-        public static List<PageContainer> Instances { get; } = new();
+        public static List<PageContainer> Instances => Registry.Instances;
 
         // The container is not yet equal to null in OnDestroy, but the transition or the preload may resume synchronously there.
         private bool IsDestroyed => _isDestroyed || this == null;
@@ -75,14 +69,14 @@ namespace UnityScreenNavigator
         private void Awake()
         {
             _callbackReceivers.AddRange(GetComponents<IPageContainerCallbackReceiver>());
-            if (!string.IsNullOrWhiteSpace(_name)) InstanceCacheByName.Add(_name, this);
+            if (!string.IsNullOrWhiteSpace(_name)) Registry.AddName(_name, this);
 
             _canvasGroup = gameObject.GetOrAddComponent<CanvasGroup>();
             _transitionHandler = new ScreenContainerTransitionHandler(this);
             _lifecycleHandler = new PageLifecycleHandler((RectTransform)transform, _callbackReceivers, () => IsDestroyed);
 
             // Add last so that a container whose Awake failed is not in Instances.
-            Instances.Add(this);
+            Registry.AddInstance(this);
         }
 
         private void OnDestroy()
@@ -110,12 +104,12 @@ namespace UnityScreenNavigator
                 _pages.Clear();
                 _orderedPageIds.Clear();
 
-                InstanceCacheByName.Remove(_name);
-                RemoveFromInstanceCacheByTransform();
+                Registry.RemoveName(_name);
+                Registry.RemoveFromTransformCache(this);
             }
             finally
             {
-                Instances.Remove(this);
+                Registry.RemoveInstance(this);
 
                 // Release them after the pages because Cleanup of a page may call ReleasePreloaded.
                 ResourcePreloader.ReleaseAllPreloadedResources();
@@ -125,20 +119,6 @@ namespace UnityScreenNavigator
                 // Null if Awake failed before creating it.
                 _transitionHandler?.End();
             }
-        }
-
-        private void RemoveFromInstanceCacheByTransform()
-        {
-#if UNITY_6000_5_OR_NEWER
-            var keysToRemove = new List<EntityId>();
-#else
-            var keysToRemove = new List<int>();
-#endif
-            foreach (var cache in InstanceCacheByTransform)
-                if (Equals(cache.Value))
-                    keysToRemove.Add(cache.Key);
-
-            foreach (var keyToRemove in keysToRemove) InstanceCacheByTransform.Remove(keyToRemove);
         }
 
         /// <summary>
@@ -171,22 +151,7 @@ namespace UnityScreenNavigator
         /// <returns></returns>
         public static PageContainer Of(RectTransform rectTransform, bool useCache = true)
         {
-#if UNITY_6000_5_OR_NEWER
-            var id = rectTransform.GetEntityId();
-#else
-            var id = rectTransform.GetInstanceID();
-#endif
-            if (useCache && InstanceCacheByTransform.TryGetValue(id, out var container)) return container;
-
-            container = rectTransform.GetComponentInParent<PageContainer>();
-            if (container != null)
-            {
-                InstanceCacheByTransform[id] = container;
-                return container;
-            }
-
-            InstanceCacheByTransform.Remove(id);
-            return null;
+            return Registry.Of(rectTransform, useCache);
         }
 
         /// <summary>
@@ -196,9 +161,7 @@ namespace UnityScreenNavigator
         /// <returns></returns>
         public static PageContainer Find(string containerName)
         {
-            if (InstanceCacheByName.TryGetValue(containerName, out var instance)) return instance;
-
-            return null;
+            return Registry.Find(containerName);
         }
 
         /// <summary>
