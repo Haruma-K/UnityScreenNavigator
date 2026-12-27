@@ -221,11 +221,12 @@ namespace UnityScreenNavigator
             Action<(string modalId, Modal modal)> onLoad = null
         )
         {
-            return LogTransitionExceptionsAndRethrow(PushAsync(typeof(Modal),
+            return PushAsync(typeof(Modal),
                 resourceKey,
                 playAnimation,
                 onLoad,
-                modalId));
+                modalId)
+                .LogContainerOperationExceptionsAndRethrow(() => IsDestroyed);
         }
 
         /// <summary>
@@ -245,11 +246,12 @@ namespace UnityScreenNavigator
             Action<(string modalId, Modal modal)> onLoad = null
         )
         {
-            return LogTransitionExceptionsAndRethrow(PushAsync(modalType,
+            return PushAsync(modalType,
                 resourceKey,
                 playAnimation,
                 onLoad,
-                modalId));
+                modalId)
+                .LogContainerOperationExceptionsAndRethrow(() => IsDestroyed);
         }
 
         /// <summary>
@@ -269,11 +271,12 @@ namespace UnityScreenNavigator
         )
             where TModal : Modal
         {
-            return LogTransitionExceptionsAndRethrow(PushAsync(typeof(TModal),
+            return PushAsync(typeof(TModal),
                 resourceKey,
                 playAnimation,
                 x => onLoad?.Invoke((x.modalId, (TModal)x.modal)),
-                modalId));
+                modalId)
+                .LogContainerOperationExceptionsAndRethrow(() => IsDestroyed);
         }
 
         /// <summary>
@@ -284,7 +287,8 @@ namespace UnityScreenNavigator
         /// <returns></returns>
         public Awaitable Pop(bool playAnimation, int popCount = 1)
         {
-            return LogTransitionExceptionsAndRethrow(PopAsync(playAnimation, popCount));
+            return PopAsync(playAnimation, popCount)
+                .LogContainerOperationExceptionsAndRethrow(() => IsDestroyed);
         }
 
         /// <summary>
@@ -295,7 +299,8 @@ namespace UnityScreenNavigator
         /// <returns></returns>
         public Awaitable Pop(bool playAnimation, string destinationModalId)
         {
-            return LogTransitionExceptionsAndRethrow(PopToDestinationAsync(playAnimation, destinationModalId));
+            return PopToDestinationAsync(playAnimation, destinationModalId)
+                .LogContainerOperationExceptionsAndRethrow(() => IsDestroyed);
         }
 
         private async Awaitable PushAsync(
@@ -441,28 +446,6 @@ namespace UnityScreenNavigator
             _loadedModalOwner.CleanupAndReleaseAsync(removedModals, () => IsDestroyed).Forget();
 
             ScreenTransitionExceptionHandler.ThrowFlattenedExceptions(transitionExceptions);
-        }
-
-        /// <summary>
-        ///     Unity drops the exception of an <see cref="Awaitable" /> that nobody awaits, so log it before passing it to the caller.
-        ///     The cancellation by the destruction of the container is not logged because it also happens
-        ///     when the scene is unloaded normally.
-        /// </summary>
-        private async Awaitable LogTransitionExceptionsAndRethrow(Awaitable transition)
-        {
-            try
-            {
-                await transition;
-            }
-            catch (OperationCanceledException) when (IsDestroyed)
-            {
-                throw;
-            }
-            catch (Exception exception)
-            {
-                Debug.LogException(exception);
-                throw;
-            }
         }
 
         private void ThrowIfContainerDestroyed()

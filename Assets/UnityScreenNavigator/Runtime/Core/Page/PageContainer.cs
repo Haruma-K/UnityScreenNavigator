@@ -208,12 +208,13 @@ namespace UnityScreenNavigator
             Action<(string pageId, Page page)> onLoad = null
         )
         {
-            return LogTransitionExceptionsAndRethrow(PushAsync(typeof(Page),
+            return PushAsync(typeof(Page),
                 resourceKey,
                 playAnimation,
                 stack,
                 onLoad,
-                pageId));
+                pageId)
+                .LogContainerOperationExceptionsAndRethrow(() => IsDestroyed);
         }
 
         /// <summary>
@@ -235,12 +236,13 @@ namespace UnityScreenNavigator
             Action<(string pageId, Page page)> onLoad = null
         )
         {
-            return LogTransitionExceptionsAndRethrow(PushAsync(pageType,
+            return PushAsync(pageType,
                 resourceKey,
                 playAnimation,
                 stack,
                 onLoad,
-                pageId));
+                pageId)
+                .LogContainerOperationExceptionsAndRethrow(() => IsDestroyed);
         }
 
         /// <summary>
@@ -262,12 +264,13 @@ namespace UnityScreenNavigator
         )
             where TPage : Page
         {
-            return LogTransitionExceptionsAndRethrow(PushAsync(typeof(TPage),
+            return PushAsync(typeof(TPage),
                 resourceKey,
                 playAnimation,
                 stack,
                 x => onLoad?.Invoke((x.pageId, (TPage)x.page)),
-                pageId));
+                pageId)
+                .LogContainerOperationExceptionsAndRethrow(() => IsDestroyed);
         }
 
         /// <summary>
@@ -278,7 +281,8 @@ namespace UnityScreenNavigator
         /// <returns></returns>
         public Awaitable Pop(bool playAnimation, int popCount = 1)
         {
-            return LogTransitionExceptionsAndRethrow(PopAsync(playAnimation, popCount));
+            return PopAsync(playAnimation, popCount)
+                .LogContainerOperationExceptionsAndRethrow(() => IsDestroyed);
         }
 
         /// <summary>
@@ -289,7 +293,8 @@ namespace UnityScreenNavigator
         /// <returns></returns>
         public Awaitable Pop(bool playAnimation, string destinationPageId)
         {
-            return LogTransitionExceptionsAndRethrow(PopToDestinationAsync(playAnimation, destinationPageId));
+            return PopToDestinationAsync(playAnimation, destinationPageId)
+                .LogContainerOperationExceptionsAndRethrow(() => IsDestroyed);
         }
 
         private async Awaitable PushAsync(
@@ -443,28 +448,6 @@ namespace UnityScreenNavigator
             _loadedPageOwner.CleanupAndReleaseAsync(removedPages, () => IsDestroyed).Forget();
 
             ScreenTransitionExceptionHandler.ThrowFlattenedExceptions(transitionExceptions);
-        }
-
-        /// <summary>
-        ///     Unity drops the exception of an <see cref="Awaitable" /> that nobody awaits, so log it before passing it to the caller.
-        ///     The cancellation by the destruction of the container is not logged because it also happens
-        ///     when the scene is unloaded normally.
-        /// </summary>
-        private async Awaitable LogTransitionExceptionsAndRethrow(Awaitable transition)
-        {
-            try
-            {
-                await transition;
-            }
-            catch (OperationCanceledException) when (IsDestroyed)
-            {
-                throw;
-            }
-            catch (Exception exception)
-            {
-                Debug.LogException(exception);
-                throw;
-            }
         }
 
         private void ThrowIfContainerDestroyed()

@@ -14,7 +14,7 @@ namespace Demo.Core.Scripts.Presentation.LockConfirmation
         {
         }
 
-        protected override async Awaitable ViewDidLoad(ConfirmationModal view, ConfirmationViewState viewState)
+        protected override Awaitable ViewDidLoad(ConfirmationModal view, ConfirmationViewState viewState)
         {
             // Set view state with initial values.
             viewState.Message.Value = "This feature is locked.";
@@ -23,6 +23,8 @@ namespace Demo.Core.Scripts.Presentation.LockConfirmation
             viewState.CloseButtonClicked
                 .Subscribe(_ => TransitionService.PopCommandExecuted())
                 .AddTo(this);
+
+            return base.ViewDidLoad(view, viewState);
         }
     }
 }
