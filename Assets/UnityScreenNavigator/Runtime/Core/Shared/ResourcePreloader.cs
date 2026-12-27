@@ -21,7 +21,7 @@ namespace UnityScreenNavigator
         // Resolve the container's loader after registering the request and inside the preload's exception handling.
         internal Awaitable Preload(string resourceKey, Func<IAssetLoader> getAssetLoader)
         {
-            return LogPreloadExceptionsAndRethrow(PreloadAsync(resourceKey, getAssetLoader));
+            return PreloadAsync(resourceKey, getAssetLoader).LogContainerOperationExceptionsAndRethrow(_isDestroyed);
         }
 
         private async Awaitable PreloadAsync(string resourceKey, Func<IAssetLoader> getAssetLoader)
@@ -92,28 +92,6 @@ namespace UnityScreenNavigator
 
             foreach (var preloadedResource in preloadedResources)
                 preloadedResource.DisposeAndLogException();
-        }
-
-        /// <summary>
-        ///     Unity drops the exception of an <see cref="Awaitable" /> that nobody awaits, so log it before passing it to the caller.
-        ///     The cancellation by the destruction of the container is not logged because it also happens
-        ///     when the scene is unloaded normally.
-        /// </summary>
-        private async Awaitable LogPreloadExceptionsAndRethrow(Awaitable preload)
-        {
-            try
-            {
-                await preload;
-            }
-            catch (OperationCanceledException) when (_isDestroyed())
-            {
-                throw;
-            }
-            catch (Exception exception)
-            {
-                Debug.LogException(exception);
-                throw;
-            }
         }
 
         private OperationCanceledException CreatePreloadCanceledException()

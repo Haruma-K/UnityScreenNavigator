@@ -199,7 +199,8 @@ namespace UnityScreenNavigator
         /// <returns></returns>
         public Awaitable ShowByResourceKey(string resourceKey, bool playAnimation)
         {
-            return LogTransitionExceptionsAndRethrow(ShowByResourceKeyAsync(resourceKey, playAnimation));
+            return ShowByResourceKeyAsync(resourceKey, playAnimation)
+                .LogContainerOperationExceptionsAndRethrow(() => IsDestroyed);
         }
 
         /// <summary>
@@ -210,7 +211,8 @@ namespace UnityScreenNavigator
         /// <returns></returns>
         public Awaitable Show(string sheetId, bool playAnimation)
         {
-            return LogTransitionExceptionsAndRethrow(ShowAsync(sheetId, playAnimation));
+            return ShowAsync(sheetId, playAnimation)
+                .LogContainerOperationExceptionsAndRethrow(() => IsDestroyed);
         }
 
         /// <summary>
@@ -219,7 +221,8 @@ namespace UnityScreenNavigator
         /// <param name="playAnimation"></param>
         public Awaitable Hide(bool playAnimation)
         {
-            return LogTransitionExceptionsAndRethrow(HideAsync(playAnimation));
+            return HideAsync(playAnimation)
+                .LogContainerOperationExceptionsAndRethrow(() => IsDestroyed);
         }
 
         /// <summary>
@@ -233,8 +236,8 @@ namespace UnityScreenNavigator
         public Awaitable<string> Register(string resourceKey,
             Action<(string sheetId, Sheet sheet)> onLoad = null, string sheetId = null)
         {
-            return LogRegistrationExceptionsAndRethrow(
-                RegisterAsync(typeof(Sheet), resourceKey, onLoad, sheetId));
+            return RegisterAsync(typeof(Sheet), resourceKey, onLoad, sheetId)
+                .LogContainerOperationExceptionsAndRethrow(() => IsDestroyed);
         }
 
         /// <summary>
@@ -249,8 +252,8 @@ namespace UnityScreenNavigator
         public Awaitable<string> Register(Type sheetType, string resourceKey,
             Action<(string sheetId, Sheet sheet)> onLoad = null, string sheetId = null)
         {
-            return LogRegistrationExceptionsAndRethrow(
-                RegisterAsync(sheetType, resourceKey, onLoad, sheetId));
+            return RegisterAsync(sheetType, resourceKey, onLoad, sheetId)
+                .LogContainerOperationExceptionsAndRethrow(() => IsDestroyed);
         }
 
         /// <summary>
@@ -265,8 +268,9 @@ namespace UnityScreenNavigator
             Action<(string sheetId, TSheet sheet)> onLoad = null, string sheetId = null)
             where TSheet : Sheet
         {
-            return LogRegistrationExceptionsAndRethrow(RegisterAsync(typeof(TSheet), resourceKey,
-                x => onLoad?.Invoke((x.sheetId, (TSheet)x.sheet)), sheetId));
+            return RegisterAsync(typeof(TSheet), resourceKey,
+                    x => onLoad?.Invoke((x.sheetId, (TSheet)x.sheet)), sheetId)
+                .LogContainerOperationExceptionsAndRethrow(() => IsDestroyed);
         }
 
         private async Awaitable<string> RegisterAsync(Type sheetType, string resourceKey,
@@ -372,28 +376,6 @@ namespace UnityScreenNavigator
         private bool IsRegistered(string sheetId, Sheet sheet)
         {
             return _sheets.TryGetValue(sheetId, out var registeredSheet) && registeredSheet == sheet;
-        }
-
-        /// <summary>
-        ///     Unity drops the exception of an <see cref="Awaitable" /> that nobody awaits, so log it before passing it to the caller.
-        ///     The cancellation by the destruction of the container is not logged because it also happens
-        ///     when the scene is unloaded normally.
-        /// </summary>
-        private async Awaitable<string> LogRegistrationExceptionsAndRethrow(Awaitable<string> registration)
-        {
-            try
-            {
-                return await registration;
-            }
-            catch (OperationCanceledException) when (IsDestroyed)
-            {
-                throw;
-            }
-            catch (Exception exception)
-            {
-                Debug.LogException(exception);
-                throw;
-            }
         }
 
         private void ThrowIfRegistrationCanceled(SheetRegistration registration)
@@ -502,28 +484,6 @@ namespace UnityScreenNavigator
                     transitionExceptions);
 
             ScreenTransitionExceptionHandler.ThrowFlattenedExceptions(transitionExceptions);
-        }
-
-        /// <summary>
-        ///     Unity drops the exception of an <see cref="Awaitable" /> that nobody awaits, so log it before passing it to the caller.
-        ///     The cancellation by the destruction of the container is not logged because it also happens
-        ///     when the scene is unloaded normally.
-        /// </summary>
-        private async Awaitable LogTransitionExceptionsAndRethrow(Awaitable transition)
-        {
-            try
-            {
-                await transition;
-            }
-            catch (OperationCanceledException) when (IsDestroyed)
-            {
-                throw;
-            }
-            catch (Exception exception)
-            {
-                Debug.LogException(exception);
-                throw;
-            }
         }
 
         private void ThrowIfContainerDestroyed()

@@ -58,6 +58,52 @@ namespace UnityScreenNavigator
             }
         }
 
+        /// <summary>
+        ///     Unity drops the exception of an <see cref="Awaitable" /> that nobody awaits, so log it before passing it to the caller.
+        ///     The cancellation by the destruction of the container is not logged because it also happens
+        ///     when the scene is unloaded normally.
+        /// </summary>
+        internal static async Awaitable LogContainerOperationExceptionsAndRethrow(
+            this Awaitable operation, Func<bool> isContainerDestroyed)
+        {
+            try
+            {
+                await operation;
+            }
+            catch (OperationCanceledException) when (isContainerDestroyed())
+            {
+                throw;
+            }
+            catch (Exception exception)
+            {
+                Debug.LogException(exception);
+                throw;
+            }
+        }
+
+        /// <summary>
+        ///     Unity drops the exception of an <see cref="Awaitable" /> that nobody awaits, so log it before passing it to the caller.
+        ///     The cancellation by the destruction of the container is not logged because it also happens
+        ///     when the scene is unloaded normally.
+        /// </summary>
+        internal static async Awaitable<T> LogContainerOperationExceptionsAndRethrow<T>(
+            this Awaitable<T> operation, Func<bool> isContainerDestroyed)
+        {
+            try
+            {
+                return await operation;
+            }
+            catch (OperationCanceledException) when (isContainerDestroyed())
+            {
+                throw;
+            }
+            catch (Exception exception)
+            {
+                Debug.LogException(exception);
+                throw;
+            }
+        }
+
         // Both Forget overloads consume their input. The callback may run inline or on the completion thread.
         internal static void Forget(this Awaitable awaitable, Action<Exception>? onException = null)
         {

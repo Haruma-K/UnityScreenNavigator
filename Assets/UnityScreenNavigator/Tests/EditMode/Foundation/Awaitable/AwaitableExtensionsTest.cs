@@ -276,6 +276,177 @@ namespace UnityScreenNavigator.Tests.EditMode.Foundation.Awaitable
             }
         }
 
+        public sealed class LogContainerOperationExceptionsAndRethrow
+        {
+            [Test]
+            public async Task 処理が正常終了する_正常に完了する()
+            {
+                var completionSource = new AwaitableCompletionSource();
+                var operation = completionSource.Awaitable.LogContainerOperationExceptionsAndRethrow(() => false);
+
+                completionSource.SetResult();
+
+                await operation;
+                LogAssert.NoUnexpectedReceived();
+            }
+
+            [Test]
+            public async Task コンテナ破棄後に通常例外で失敗する_ログに出して再スローする()
+            {
+                var completionSource = new AwaitableCompletionSource();
+                var expectedException = new InvalidOperationException("container-operation-failed");
+                var operation = completionSource.Awaitable.LogContainerOperationExceptionsAndRethrow(() => true);
+
+                LogAssert.Expect(LogType.Exception, "InvalidOperationException: container-operation-failed");
+                completionSource.SetException(expectedException);
+
+                Exception? caughtException = null;
+                try
+                {
+                    await operation;
+                }
+                catch (InvalidOperationException exception)
+                {
+                    caughtException = exception;
+                }
+
+                Assert.That(caughtException, Is.SameAs(expectedException));
+            }
+
+            [Test]
+            public async Task コンテナ破棄後にキャンセルされる_ログを出さず再スローする()
+            {
+                var completionSource = new AwaitableCompletionSource();
+                var expectedException = new OperationCanceledException("container-destroyed");
+                var isContainerDestroyed = false;
+                var operation = completionSource.Awaitable
+                    .LogContainerOperationExceptionsAndRethrow(() => isContainerDestroyed);
+
+                isContainerDestroyed = true;
+                completionSource.SetException(expectedException);
+
+                Exception? caughtException = null;
+                try
+                {
+                    await operation;
+                }
+                catch (OperationCanceledException exception)
+                {
+                    caughtException = exception;
+                }
+
+                Assert.That(caughtException, Is.SameAs(expectedException));
+                LogAssert.NoUnexpectedReceived();
+            }
+
+            [Test]
+            public async Task コンテナ破棄以外でキャンセルされる_ログに出して再スローする()
+            {
+                var completionSource = new AwaitableCompletionSource();
+                var expectedException = new OperationCanceledException("container-operation-canceled");
+                var operation = completionSource.Awaitable.LogContainerOperationExceptionsAndRethrow(() => false);
+
+                LogAssert.Expect(LogType.Exception, "OperationCanceledException: container-operation-canceled");
+                completionSource.SetException(expectedException);
+
+                Exception? caughtException = null;
+                try
+                {
+                    await operation;
+                }
+                catch (OperationCanceledException exception)
+                {
+                    caughtException = exception;
+                }
+
+                Assert.That(caughtException, Is.SameAs(expectedException));
+            }
+
+            [Test]
+            public async Task 値を返す処理が正常終了する_処理の結果を返す()
+            {
+                var completionSource = new AwaitableCompletionSource<int>();
+                var operation = completionSource.Awaitable.LogContainerOperationExceptionsAndRethrow(() => false);
+
+                completionSource.SetResult(42);
+
+                Assert.That(await operation, Is.EqualTo(42));
+                LogAssert.NoUnexpectedReceived();
+            }
+
+            [Test]
+            public async Task 値を返す処理がコンテナ破棄後に通常例外で失敗する_ログに出して再スローする()
+            {
+                var completionSource = new AwaitableCompletionSource<int>();
+                var expectedException = new InvalidOperationException("container-operation-failed");
+                var operation = completionSource.Awaitable.LogContainerOperationExceptionsAndRethrow(() => true);
+
+                LogAssert.Expect(LogType.Exception, "InvalidOperationException: container-operation-failed");
+                completionSource.SetException(expectedException);
+
+                Exception? caughtException = null;
+                try
+                {
+                    await operation;
+                }
+                catch (InvalidOperationException exception)
+                {
+                    caughtException = exception;
+                }
+
+                Assert.That(caughtException, Is.SameAs(expectedException));
+            }
+
+            [Test]
+            public async Task 値を返す処理がコンテナ破棄後にキャンセルされる_ログを出さず再スローする()
+            {
+                var completionSource = new AwaitableCompletionSource<int>();
+                var expectedException = new OperationCanceledException("container-destroyed");
+                var isContainerDestroyed = false;
+                var operation = completionSource.Awaitable
+                    .LogContainerOperationExceptionsAndRethrow(() => isContainerDestroyed);
+
+                isContainerDestroyed = true;
+                completionSource.SetException(expectedException);
+
+                Exception? caughtException = null;
+                try
+                {
+                    await operation;
+                }
+                catch (OperationCanceledException exception)
+                {
+                    caughtException = exception;
+                }
+
+                Assert.That(caughtException, Is.SameAs(expectedException));
+                LogAssert.NoUnexpectedReceived();
+            }
+
+            [Test]
+            public async Task 値を返す処理がコンテナ破棄以外でキャンセルされる_ログに出して再スローする()
+            {
+                var completionSource = new AwaitableCompletionSource<int>();
+                var expectedException = new OperationCanceledException("container-operation-canceled");
+                var operation = completionSource.Awaitable.LogContainerOperationExceptionsAndRethrow(() => false);
+
+                LogAssert.Expect(LogType.Exception, "OperationCanceledException: container-operation-canceled");
+                completionSource.SetException(expectedException);
+
+                Exception? caughtException = null;
+                try
+                {
+                    await operation;
+                }
+                catch (OperationCanceledException exception)
+                {
+                    caughtException = exception;
+                }
+
+                Assert.That(caughtException, Is.SameAs(expectedException));
+            }
+        }
+
         public sealed class Forget
         {
             [Test]
