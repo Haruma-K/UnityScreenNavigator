@@ -21,7 +21,8 @@ namespace UnityScreenNavigator
 
         // All the pages that the container has to destroy. In addition to the pages in the history,
         // this includes the page being pushed and the pages waiting for Cleanup after leaving the history.
-        private readonly Dictionary<Page, LoadedPage> _loadedPages = new();
+        private readonly LoadedScreenOwner<Page> _loadedPageOwner =
+            new("page", page => page.BeforeRelease());
 
         private readonly List<string> _orderedPageIds = new();
 
@@ -89,21 +90,7 @@ namespace UnityScreenNavigator
 
             try
             {
-                // Release the pages in the history first, in the order they are stacked.
-                var loadedPagesInHistory = _orderedPageIds.Select(pageId => _loadedPages[_pages[pageId]]).ToArray();
-                var remainingLoadedPages = _loadedPages.Values.Except(loadedPagesInHistory);
-
-                // Enumerate a copy because Cleanup may complete the release of another page.
-                foreach (var loadedPage in loadedPagesInHistory.Concat(remainingLoadedPages).ToArray())
-                {
-                    if (UnityScreenNavigatorSettings.Instance.CallCleanupWhenDestroy && loadedPage.NeedsCleanup)
-                    {
-                        loadedPage.NeedsCleanup = false;
-                        loadedPage.Page.BeforeRelease().Forget();
-                    }
-
-                    DestroyPageAndReleaseAsset(loadedPage.Page);
-                }
+                _loadedPageOwner.ReleaseAllInHistoryOrder(_orderedPageIds.Select(pageId => _pages[pageId]));
 
                 _pages.Clear();
                 _orderedPageIds.Clear();
@@ -366,7 +353,7 @@ namespace UnityScreenNavigator
                     transitionExceptions);
 
             // Resource cleanup isn't tied to the transition itself, so it should be handled asynchronously in the background.
-            CleanupAndReleaseAsync(removedPages).Forget();
+            _loadedPageOwner.CleanupAndReleaseAsync(removedPages, () => IsDestroyed).Forget();
 
             ScreenTransitionExceptionHandler.ThrowFlattenedExceptions(transitionExceptions);
         }
@@ -385,7 +372,7 @@ namespace UnityScreenNavigator
                 onLoad?.Invoke((context.EnterPageId, context.EnterPage));
                 ThrowIfContainerDestroyed();
 
-                _loadedPages[context.EnterPage].NeedsCleanup = true;
+                _loadedPageOwner.MarkInitializationStarted(context.EnterPage);
                 await context.EnterPage.AfterLoad((RectTransform)transform);
                 ThrowIfContainerDestroyed();
 
@@ -398,7 +385,7 @@ namespace UnityScreenNavigator
                 if (context.EnterPage != null)
                     context.EnterPage.gameObject.SetActive(false);
 
-                CleanupAndReleaseAsync(new[] { context.EnterPage }).Forget();
+                _loadedPageOwner.CleanupAndReleaseAsync(context.EnterPage, () => IsDestroyed).Forget();
                 throw;
             }
         }
@@ -453,7 +440,7 @@ namespace UnityScreenNavigator
                     transitionExceptions);
 
             // Resource cleanup isn't tied to the transition itself, so it should be handled asynchronously in the background.
-            CleanupAndReleaseAsync(removedPages).Forget();
+            _loadedPageOwner.CleanupAndReleaseAsync(removedPages, () => IsDestroyed).Forget();
 
             ScreenTransitionExceptionHandler.ThrowFlattenedExceptions(transitionExceptions);
         }
@@ -493,53 +480,6 @@ namespace UnityScreenNavigator
         }
 
         /// <summary>
-        ///     Executes Cleanup of the pages in order, and destroys each page after its Cleanup finishes.
-        ///     The exceptions are logged so that the remaining pages are always released.
-        /// </summary>
-        private async Awaitable CleanupAndReleaseAsync(IReadOnlyList<Page> pages)
-        {
-            foreach (var page in pages)
-            {
-                // If the container is destroyed while waiting for Cleanup, OnDestroy releases the remaining pages.
-                if (!_loadedPages.TryGetValue(page, out var loadedPage))
-                    continue;
-
-                if (loadedPage.NeedsCleanup)
-                {
-                    loadedPage.NeedsCleanup = false;
-                    try
-                    {
-                        await page.BeforeRelease();
-                    }
-                    catch (OperationCanceledException) when (IsDestroyed)
-                    {
-                        // The cancellation by the destruction of the container also happens when the scene is unloaded normally.
-                    }
-                    catch (Exception exception)
-                    {
-                        Debug.LogException(exception);
-                    }
-                }
-
-                DestroyPageAndReleaseAsset(page);
-            }
-        }
-
-        /// <summary>
-        ///     Does nothing if the page has already been released, so that the asset is released only once
-        ///     even if the container is destroyed while waiting for Cleanup.
-        /// </summary>
-        private void DestroyPageAndReleaseAsset(Page page)
-        {
-            if (!_loadedPages.Remove(page, out var loadedPage))
-                return;
-
-            if (page != null)
-                Destroy(page.gameObject);
-            loadedPage.AssetHandle.DisposeAndLogException();
-        }
-
-        /// <summary>
         ///     Preload the resource.
         ///     If it fails, the resource is released automatically, so the same key can be preloaded again.
         /// </summary>
@@ -572,7 +512,7 @@ namespace UnityScreenNavigator
         }
 
         /// <summary>
-        ///     Loads the page and adds it to <see cref="_loadedPages" />.
+        ///     Loads the page and adds it to <see cref="_loadedPageOwner" />.
         ///     If it fails, nothing remains in the scene and the asset is released.
         /// </summary>
         private async Awaitable<Page> LoadPageAsync(Type pageType, string resourceKey)
@@ -582,48 +522,15 @@ namespace UnityScreenNavigator
             var assetHandle = await AssetLoader.LoadUntilCanceledAsync<GameObject>(resourceKey,
                 _destroyCancellation.Token);
 
-            GameObject instance = null;
-            try
+            // The load may finish in OnDestroy before it is canceled.
+            if (IsDestroyed)
             {
-                // The load may finish in OnDestroy before it is canceled.
-                ThrowIfContainerDestroyed();
-
-                instance = Instantiate(assetHandle.Asset);
-                if (!instance.TryGetComponent(pageType, out var c))
-                    c = instance.AddComponent(pageType);
-
-                // AddComponent returns null if the prefab already has another type of page.
-                if (!(c is Page page))
-                    throw new InvalidCastException(
-                        $"The component of type '{pageType}' could not be obtained as a page from the resource '{resourceKey}'.");
-
-                _loadedPages.Add(page, new LoadedPage(page, assetHandle));
-                return page;
-            }
-            catch
-            {
-                if (instance != null)
-                    Destroy(instance);
+                var cancellationException = ScreenTransitionExceptionHandler.CreateContainerDestroyedException();
                 assetHandle.DisposeAndLogException();
-                throw;
-            }
-        }
-
-        private sealed class LoadedPage
-        {
-            public LoadedPage(Page page, AssetHandle<GameObject> assetHandle)
-            {
-                Page = page;
-                AssetHandle = assetHandle;
+                throw cancellationException;
             }
 
-            public Page Page { get; }
-            public AssetHandle<GameObject> AssetHandle { get; }
-
-            /// <summary>
-            ///     True from the start of the initialization until the start of Cleanup.
-            /// </summary>
-            public bool NeedsCleanup { get; set; }
+            return _loadedPageOwner.InstantiateAndTrack(assetHandle, pageType, resourceKey);
         }
     }
 }
