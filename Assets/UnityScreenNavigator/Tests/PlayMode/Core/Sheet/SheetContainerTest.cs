@@ -2318,6 +2318,48 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Sheet
             }
 
             [Test]
+            public async Task Awakeの中で呼ぶ_登録をキャンセルして生成したシートを残さない()
+            {
+                var container = CreateContainer();
+                var prefab = _scene.CreatePrefab("home");
+                prefab.AddComponent<TestSheet>();
+                prefab.AddComponent<PrefabAwakeCallback>();
+                prefab.SetActive(true);
+                var loadedSheets = new List<(string sheetId, TestSheet sheet)>();
+                GameObject instantiatedSheetObject = null;
+                List<string> sheetEventLog = null;
+                PrefabAwakeCallback.OnAwake = instance =>
+                {
+                    instantiatedSheetObject = instance;
+                    sheetEventLog = instance.GetComponent<TestSheet>().EventLog;
+                    container.UnregisterAll();
+                };
+
+                try
+                {
+                    LogAssert.Expect(LogType.Exception, new Regex(nameof(OperationCanceledException)));
+                    var exception = await WaitForExceptionAsync(
+                        container.Register<TestSheet>("home", onLoad: loadedSheets.Add));
+
+                    Assert.That(exception, Is.InstanceOf<OperationCanceledException>());
+                    Assert.That(instantiatedSheetObject, Is.Not.Null);
+                    Assert.That(instantiatedSheetObject, Is.Not.SameAs(prefab));
+                    Assert.That(loadedSheets, Is.Empty);
+                    Assert.That(sheetEventLog, Does.Not.Contain("sheet.Initialize"));
+                    Assert.That(container.Sheets, Is.Empty);
+                    await TransitionWaiter.WaitUntilAsync(() => instantiatedSheetObject == null,
+                        "the canceled sheet GameObject to be destroyed");
+                    Assert.That(_scene.AssetLoader.ReleaseCount("home"), Is.EqualTo(1));
+                }
+                finally
+                {
+                    PrefabAwakeCallback.OnAwake = null;
+                    if (instantiatedSheetObject != null)
+                        Object.Destroy(instantiatedSheetObject);
+                }
+            }
+
+            [Test]
             public async Task onLoadの中で呼ぶ_初期化も後始末もせずに登録をキャンセルして一度だけ解放する()
             {
                 var container = CreateContainer();
@@ -2374,6 +2416,16 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Sheet
                 await Awaitable.NextFrameAsync();
                 await Awaitable.NextFrameAsync();
                 Assert.That(_scene.AssetLoader.ReleaseCount("home"), Is.EqualTo(1));
+            }
+
+            private sealed class PrefabAwakeCallback : MonoBehaviour
+            {
+                public static Action<GameObject> OnAwake { get; set; }
+
+                private void Awake()
+                {
+                    OnAwake?.Invoke(gameObject);
+                }
             }
         }
 

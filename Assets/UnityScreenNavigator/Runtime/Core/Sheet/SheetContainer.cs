@@ -18,7 +18,8 @@ namespace UnityScreenNavigator
 
         // All the sheets that the container has to destroy. In addition to the registered sheets,
         // this includes the sheets waiting for Cleanup after their registration fails.
-        private readonly Dictionary<Sheet, LoadedSheet> _loadedSheets = new();
+        private readonly LoadedScreenOwner<Sheet> _loadedSheetOwner =
+            new("sheet", sheet => sheet.BeforeRelease());
 
         // The key is SheetId. It is reserved from the start of the registration, before the sheet is loaded.
         private readonly Dictionary<string, SheetRegistration> _registrationsInProgress = new();
@@ -124,7 +125,7 @@ namespace UnityScreenNavigator
             {
                 // Keep the registered IDs, unlike UnregisterAll, so that Show after this fails
                 // because the container is destroyed, not because the ID is unknown.
-                ReleaseAllSheets();
+                _loadedSheetOwner.ReleaseAllAfterStartingCleanup();
 
                 Registry.RemoveName(_name, this);
                 Registry.RemoveFromTransformCache(this);
@@ -321,7 +322,7 @@ namespace UnityScreenNavigator
                 onLoad?.Invoke((context.SheetId, context.Sheet));
                 ThrowIfRegistrationCanceled(registration);
 
-                _loadedSheets[context.Sheet].NeedsCleanup = true;
+                _loadedSheetOwner.MarkInitializationStarted(context.Sheet);
                 await context.Sheet.AfterLoad((RectTransform)transform);
                 ThrowIfRegistrationCanceled(registration);
             }
@@ -332,7 +333,7 @@ namespace UnityScreenNavigator
                     context.Sheet.gameObject.SetActive(false);
 
                 RemoveFromRegisteredSheets(context);
-                CleanupAndReleaseAsync(context.Sheet).Forget();
+                _loadedSheetOwner.CleanupAndReleaseAsync(context.Sheet, () => IsDestroyed).Forget();
                 throw;
             }
         }
@@ -543,7 +544,7 @@ namespace UnityScreenNavigator
             ActiveSheetId = null;
             var canceledRegistrations = RemoveRegistrationsInProgress();
 
-            ReleaseAllSheets();
+            _loadedSheetOwner.ReleaseAllAfterStartingCleanup();
             CancelLoads(canceledRegistrations);
         }
 
@@ -571,70 +572,7 @@ namespace UnityScreenNavigator
         }
 
         /// <summary>
-        ///     Destroys all the loaded sheets without waiting for their Cleanup.
-        /// </summary>
-        private void ReleaseAllSheets()
-        {
-            // Enumerate a copy because Cleanup may register a sheet or complete the release of another sheet.
-            var loadedSheets = _loadedSheets.Values.ToArray();
-
-            foreach (var loadedSheet in loadedSheets)
-                if (UnityScreenNavigatorSettings.Instance.CallCleanupWhenDestroy && loadedSheet.NeedsCleanup)
-                {
-                    loadedSheet.NeedsCleanup = false;
-                    loadedSheet.Sheet.BeforeRelease().Forget();
-                }
-
-            foreach (var loadedSheet in loadedSheets)
-                DestroySheetAndReleaseAsset(loadedSheet.Sheet);
-        }
-
-        /// <summary>
-        ///     Executes Cleanup of the sheet whose registration failed, and destroys it after Cleanup finishes.
-        ///     The exception is logged so that the sheet is always released.
-        /// </summary>
-        private async Awaitable CleanupAndReleaseAsync(Sheet sheet)
-        {
-            // If the registration is canceled, the sheet has already been released.
-            if (!_loadedSheets.TryGetValue(sheet, out var loadedSheet))
-                return;
-
-            if (loadedSheet.NeedsCleanup)
-            {
-                loadedSheet.NeedsCleanup = false;
-                try
-                {
-                    await sheet.BeforeRelease();
-                }
-                catch (OperationCanceledException) when (IsDestroyed)
-                {
-                    // The cancellation by the destruction of the container also happens when the scene is unloaded normally.
-                }
-                catch (Exception exception)
-                {
-                    Debug.LogException(exception);
-                }
-            }
-
-            DestroySheetAndReleaseAsset(sheet);
-        }
-
-        /// <summary>
-        ///     Does nothing if the sheet has already been released, so that the asset is released only once
-        ///     even if the container is destroyed or all the sheets are unregistered while waiting for Cleanup.
-        /// </summary>
-        private void DestroySheetAndReleaseAsset(Sheet sheet)
-        {
-            if (!_loadedSheets.Remove(sheet, out var loadedSheet))
-                return;
-
-            if (sheet != null)
-                Destroy(sheet.gameObject);
-            loadedSheet.AssetHandle.DisposeAndLogException();
-        }
-
-        /// <summary>
-        ///     Loads the sheet and adds it to <see cref="_loadedSheets" />.
+        ///     Loads the sheet and adds it to <see cref="_loadedSheetOwner" />.
         ///     If it fails, nothing remains in the scene and the asset is released.
         /// </summary>
         private async Awaitable<Sheet> LoadSheetAsync(
@@ -648,34 +586,17 @@ namespace UnityScreenNavigator
             var assetHandle = await AssetLoader.LoadUntilCanceledAsync<GameObject>(resourceKey,
                 registration.LoadCancellation.Token);
 
-            GameObject instance = null;
-            try
+            // The load may finish after the registration is canceled but before its load is canceled.
+            if (IsDestroyed || registration.IsCanceled)
             {
-                // The load may finish after the registration is canceled but before its load is canceled.
-                ThrowIfRegistrationCanceled(registration);
-
-                instance = Instantiate(assetHandle.Asset);
-                if (!instance.TryGetComponent(sheetType, out var c))
-                    c = instance.AddComponent(sheetType);
-
-                // AddComponent returns null if the prefab already has another type of sheet.
-                if (!(c is Sheet sheet))
-                    throw new InvalidCastException(
-                        $"The component of type '{sheetType}' could not be obtained as a sheet from the resource '{resourceKey}'.");
-
-                // Awake of the sheet may cancel the registration.
-                ThrowIfRegistrationCanceled(registration);
-
-                _loadedSheets.Add(sheet, new LoadedSheet(sheet, assetHandle));
-                return sheet;
-            }
-            catch
-            {
-                if (instance != null)
-                    Destroy(instance);
+                var cancellationException = CreateRegistrationCanceledException();
                 assetHandle.DisposeAndLogException();
-                throw;
+                throw cancellationException;
             }
+
+            // Awake of the sheet may cancel the registration.
+            return _loadedSheetOwner.InstantiateAndTrack(assetHandle, sheetType, resourceKey,
+                throwIfCanceledBeforeTracking: () => ThrowIfRegistrationCanceled(registration));
         }
 
         private sealed class SheetRegistration
@@ -689,23 +610,6 @@ namespace UnityScreenNavigator
             ///     Canceled after <see cref="IsCanceled" /> becomes true and the loaded sheets are released.
             /// </summary>
             public CancellationTokenSource LoadCancellation { get; } = new();
-        }
-
-        private sealed class LoadedSheet
-        {
-            public LoadedSheet(Sheet sheet, AssetHandle<GameObject> assetHandle)
-            {
-                Sheet = sheet;
-                AssetHandle = assetHandle;
-            }
-
-            public Sheet Sheet { get; }
-            public AssetHandle<GameObject> AssetHandle { get; }
-
-            /// <summary>
-            ///     True from the start of the initialization until the start of Cleanup.
-            /// </summary>
-            public bool NeedsCleanup { get; set; }
         }
     }
 }
