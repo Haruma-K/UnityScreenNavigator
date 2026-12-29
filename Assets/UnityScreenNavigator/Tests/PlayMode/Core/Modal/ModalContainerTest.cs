@@ -9,6 +9,7 @@ using NUnit.Framework;
 using UnityEngine;
 using UnityEngine.TestTools;
 using UnityScreenNavigator.Tests.PlayMode.Core.Shared;
+using UnityScreenNavigator.Tests.PlayMode.Core.Sheet;
 using UnityScreenNavigator.Tests.Shared;
 using Object = UnityEngine.Object;
 using RuntimeModal = UnityScreenNavigator.Modal;
@@ -808,6 +809,99 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Modal
             }
 
             [Test]
+            public async Task 背景の再生中に入場済みのモーダルを破棄する_履歴と背景を残さない(
+                [Values] ModalBackdropStrategy strategy)
+            {
+                var backdropPrefab = Object.Instantiate(Resources.Load<ModalBackdrop>("DefaultModalBackdrop"),
+                    _scene.Canvas.transform);
+                var backdropEnter = backdropPrefab.AnimationContainer.EnterAnimation;
+                backdropEnter.AssetType = AnimationAssetType.MonoBehaviour;
+                backdropEnter.AnimationBehaviour = backdropPrefab.gameObject.AddComponent<ControlledSheetAnimation>();
+                var container = CreateContainer(configureBeforeAwake: modalContainer =>
+                {
+                    SerializedField<ModalContainer>("_backdropStrategy").SetValue(modalContainer, strategy);
+                    SerializedField<ModalContainer>("_overrideBackdropPrefab").SetValue(modalContainer, backdropPrefab);
+                });
+                var dialogPrefab = RegisterModal("dialog");
+                AddAnimation(dialogPrefab, dialogPrefab.AnimationContainer.EnterAnimations);
+                GameObject notifiedModalObject = null;
+                var push = container.Push("dialog", playAnimation: true, modalId: "dialog",
+                    onLoad: loaded => loaded.modal.AddLifecycleEvent(
+                        onDidPushEnter: () => notifiedModalObject = loaded.modal.gameObject));
+                var backdropAnimation = container.GetComponentInChildren<ControlledSheetAnimation>();
+                var modalAnimation = container.GetComponentInChildren<RecordingTransitionAnimation>();
+                try
+                {
+                    await TransitionWaiter.WaitUntilAsync(() => modalAnimation.LastTime == modalAnimation.Duration,
+                        "the modal to finish its enter animation");
+                    Object.Destroy(modalAnimation.gameObject);
+                    await TransitionWaiter.WaitUntilAsync(() => modalAnimation == null, "the modal to be destroyed");
+                }
+                finally
+                {
+                    backdropAnimation.CompleteOnNextUpdate();
+                }
+                await TransitionWaiter.WaitAsync(push);
+                await Awaitable.NextFrameAsync();
+
+                Assert.That(notifiedModalObject, Is.Null);
+                Assert.That(container.IsInTransition, Is.False);
+                Assert.That(container.OrderedModalIds, Is.Empty);
+                Assert.That(container.Modals, Is.Empty);
+                Assert.That(container.GetComponentsInChildren<ModalBackdrop>(true), Is.Empty);
+                Assert.That(_scene.AssetLoader.ReleaseCount("dialog"), Is.EqualTo(1));
+            }
+
+            [Test]
+            public async Task Push中に複数の履歴モーダルが破棄される_Popで生存しているモーダルに戻る()
+            {
+                var container = CreateContainer();
+                await PushModalsAsync(container, "root", "first", "second");
+                RegisterModal("top");
+
+                await TransitionWaiter.WaitAsync(container.Push("top", playAnimation: false, modalId: "top",
+                    onLoad: loaded => loaded.modal.AddLifecycleEvent(onWillPushEnter: () =>
+                    {
+                        Object.DestroyImmediate(container.Modals["first"].gameObject);
+                        Object.DestroyImmediate(container.Modals["second"].gameObject);
+                        return AwaitableUtility.Completed();
+                    })));
+                await Awaitable.NextFrameAsync();
+
+                Assert.That(container.OrderedModalIds, Is.EqualTo(new[] { "root", "top" }));
+                Assert.That(container.Modals.Keys, Is.EquivalentTo(new[] { "root", "top" }));
+                Assert.That(_scene.AssetLoader.ReleasedKeys, Is.EquivalentTo(new[] { "first", "second" }));
+                Assert.That(container.GetComponentsInChildren<ModalBackdrop>(true), Has.Length.EqualTo(2));
+
+                await TransitionWaiter.WaitAsync(container.Pop(playAnimation: false));
+                Assert.That(container.OrderedModalIds, Is.EqualTo(new[] { "root" }));
+            }
+
+            [Test]
+            public async Task 退場モーダルの破棄後にWillPushEnterが失敗する_履歴と背景を残さない()
+            {
+                var container = CreateContainer();
+                await PushModalsAsync(container, "home");
+                RegisterModal("details");
+                const string failureMessage = "details.WillPushEnter failed.";
+
+                LogAssert.Expect(LogType.Exception, $"InvalidOperationException: {failureMessage}");
+                var (exception, _) = await WaitForExceptionAsync(container, container.Push("details",
+                    playAnimation: false, onLoad: loaded => loaded.modal.AddLifecycleEvent(onWillPushEnter: () =>
+                    {
+                        Object.DestroyImmediate(container.Modals["home"].gameObject);
+                        throw new InvalidOperationException(failureMessage);
+                    })));
+                await Awaitable.NextFrameAsync();
+
+                Assert.That(exception.Message, Is.EqualTo(failureMessage));
+                Assert.That(container.OrderedModalIds, Is.Empty);
+                Assert.That(container.Modals, Is.Empty);
+                Assert.That(container.GetComponentsInChildren<ModalBackdrop>(true), Is.Empty);
+                Assert.That(_scene.AssetLoader.ReleasedKeys, Is.EquivalentTo(new[] { "home", "details" }));
+            }
+
+            [Test]
             public async Task WillPushEnterの待機中に退場モーダルを破棄する_相手の指定がないアニメーションで入場する()
             {
                 var container = CreateContainer();
@@ -912,6 +1006,32 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Modal
 
         public sealed class Pop : ModalContainerTest
         {
+            [Test]
+            public async Task Push中に下のモーダルを破棄する_最後のPopで背景もなくなる(
+                [Values] ModalBackdropStrategy strategy)
+            {
+                var container = CreateContainer(configureBeforeAwake: modalContainer =>
+                    SerializedField<ModalContainer>("_backdropStrategy").SetValue(modalContainer, strategy));
+                await PushModalsAsync(container, "bottom");
+                RegisterModal("top");
+                var bottom = container.Modals["bottom"];
+                var willPushEnter = new AwaitableCompletionSource();
+                var push = container.Push("top", playAnimation: false, modalId: "top",
+                    onLoad: loaded => loaded.modal.AddLifecycleEvent(onWillPushEnter: () => willPushEnter.Awaitable));
+                Object.Destroy(bottom.gameObject);
+                await TransitionWaiter.WaitUntilAsync(() => bottom == null, "the lower modal to be destroyed");
+                willPushEnter.SetResult();
+                await TransitionWaiter.WaitAsync(push);
+
+                await TransitionWaiter.WaitAsync(container.Pop(playAnimation: false));
+                await Awaitable.NextFrameAsync();
+
+                Assert.That(container.GetComponentsInChildren<ModalBackdrop>(true), Is.Empty);
+                Assert.That(container.OrderedModalIds, Is.Empty);
+                Assert.That(container.Modals, Is.Empty);
+                Assert.That(_scene.AssetLoader.ReleaseCount("bottom"), Is.EqualTo(1));
+            }
+
             private static readonly int[] InvalidPopCounts = { 0, 2 };
 
             private static readonly string[] PopEvents =

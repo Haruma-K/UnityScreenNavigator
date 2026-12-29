@@ -421,6 +421,84 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Sheet
             }
 
             [Test]
+            public async Task Initializeの待機中に表示したシートがDidEnterで破棄される_登録をキャンセルしCleanupの完了後に解放する()
+            {
+                var container = CreateContainer();
+                _scene.CreatePrefab("home");
+                var initialize = new TaskCompletionSource<bool>();
+                var cleanup = new TaskCompletionSource<bool>();
+                var cleanupStarted = false;
+                var registration = RegisterWithInitializeCompletion(container, "home", "home", initialize.Task);
+                var home = container.Sheets["home"];
+                home.AddLifecycleEvent(onDidEnter: () => Object.DestroyImmediate(home.gameObject));
+                home.AddLifecycleEvent(onCleanup: async () =>
+                {
+                    cleanupStarted = true;
+                    await cleanup.Task;
+                });
+
+                try
+                {
+                    await TransitionWaiter.WaitAsync(container.Show("home", playAnimation: false));
+                    Assert.That(cleanupStarted, Is.True);
+
+                    LogAssert.Expect(LogType.Exception, new Regex(nameof(OperationCanceledException)));
+                    initialize.SetResult(true);
+                    var exception = await WaitForExceptionAsync(registration);
+
+                    Assert.That(exception, Is.TypeOf<OperationCanceledException>());
+                    Assert.That(container.Sheets, Is.Empty);
+                    Assert.That(container.ActiveSheetId, Is.Null);
+                    Assert.That(_scene.AssetLoader.ReleaseCount("home"), Is.Zero);
+                }
+                finally
+                {
+                    cleanup.SetResult(true);
+                }
+
+                await TransitionWaiter.WaitUntilAsync(() => _scene.AssetLoader.ReleaseCount("home") > 0,
+                    "the sheet asset to be released");
+                Assert.That(_scene.AssetLoader.ReleaseCount("home"), Is.EqualTo(1));
+            }
+
+            [Test]
+            public async Task 退場アニメーション中に破棄された入場シートのInitializeが完了する_登録がキャンセルされる()
+            {
+                var container = CreateContainer();
+                await RegisterSheetsAsync(container, "home");
+                await TransitionWaiter.WaitAsync(container.Show("home", playAnimation: false));
+                var home = container.Sheets["home"];
+                var exitAnimation =
+                    AddAnimation<ControlledSheetAnimation>(home, home.AnimationContainer.ExitAnimations, null);
+                _scene.CreatePrefab("details");
+                var initialize = new TaskCompletionSource<bool>();
+                var registration = RegisterWithInitializeCompletion(container, "details", "details", initialize.Task);
+                var details = container.Sheets["details"];
+                var enterAnimation = AddAnimation(details, details.AnimationContainer.EnterAnimations);
+
+                var show = container.Show("details", playAnimation: true);
+                try
+                {
+                    await TransitionWaiter.WaitUntilAsync(() => enterAnimation.LastTime == enterAnimation.Duration,
+                        "the sheet to finish its enter animation");
+                    Object.DestroyImmediate(details.gameObject);
+
+                    LogAssert.Expect(LogType.Exception, new Regex(nameof(OperationCanceledException)));
+                    initialize.SetResult(true);
+                    var exception = await WaitForExceptionAsync(registration);
+
+                    Assert.That(exception, Is.TypeOf<OperationCanceledException>());
+                    Assert.That(container.Sheets.ContainsKey("details"), Is.False);
+                }
+                finally
+                {
+                    exitAnimation.CompleteOnNextUpdate();
+                }
+
+                await TransitionWaiter.WaitAsync(show);
+            }
+
+            [Test]
             public async Task 同じキーの2つの登録が開始順に失敗する_登録済みのシートをキーで表示できる()
             {
                 var container = CreateContainer();
@@ -1502,6 +1580,45 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Sheet
                 Assert.That(details.gameObject.activeSelf, Is.False);
                 Assert.That(details.GetComponent<CanvasGroup>().alpha, Is.Zero);
                 Assert.That(details.IsTransitioning, Is.False);
+            }
+
+            [Test]
+            public async Task 退場の再生中に入場済みのシートを破棄する_登録を解除して遷移を終える()
+            {
+                var container = CreateContainer();
+                _scene.CreatePrefab("panel");
+                await TransitionWaiter.WaitAsync(container.Register("panel", sheetId: "first"));
+                await TransitionWaiter.WaitAsync(container.Register("panel", sheetId: "next"));
+                await TransitionWaiter.WaitAsync(container.Show("first", playAnimation: false));
+                var first = container.Sheets["first"];
+                var next = container.Sheets["next"];
+                GameObject notifiedSheetObject = null;
+                next.AddLifecycleEvent(onDidEnter: () => notifiedSheetObject = next.gameObject);
+                var exitAnimation =
+                    AddAnimation<ControlledSheetAnimation>(first, first.AnimationContainer.ExitAnimations, null);
+                var enterAnimation = AddAnimation(next, next.AnimationContainer.EnterAnimations);
+
+                var show = container.Show("next", playAnimation: true);
+                try
+                {
+                    await TransitionWaiter.WaitUntilAsync(() => enterAnimation.LastTime == enterAnimation.Duration,
+                        "the sheet to finish its enter animation");
+                    Object.Destroy(next.gameObject);
+                    await TransitionWaiter.WaitUntilAsync(() => next == null, "the entering sheet to be destroyed");
+                }
+                finally
+                {
+                    exitAnimation.CompleteOnNextUpdate();
+                }
+                await TransitionWaiter.WaitAsync(show);
+
+                Assert.That(notifiedSheetObject, Is.Null);
+                Assert.That(container.IsInTransition, Is.False);
+                Assert.That(container.ActiveSheetId, Is.Null);
+                Assert.That(container.Sheets.Keys, Is.EquivalentTo(new[] { "first" }));
+                Assert.That(_scene.AssetLoader.ReleaseCount("panel"), Is.EqualTo(1));
+                await TransitionWaiter.WaitAsync(container.ShowByResourceKey("panel", playAnimation: false));
+                Assert.That(container.ActiveSheetId, Is.EqualTo("first"));
             }
 
             [Test]

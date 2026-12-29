@@ -901,6 +901,107 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Page
             }
 
             [Test]
+            public async Task DidPushEnterで最初のページが破棄される_履歴とアセットを残さない()
+            {
+                var container = CreateContainer();
+                RegisterPage("home");
+
+                await TransitionWaiter.WaitAsync(container.Push("home", playAnimation: false, pageId: "home",
+                    onLoad: loaded => loaded.page.AddLifecycleEvent(
+                        onDidPushEnter: () => Object.DestroyImmediate(loaded.page.gameObject))));
+
+                Assert.That(container.IsInTransition, Is.False);
+                Assert.That(container.OrderedPageIds, Is.Empty);
+                Assert.That(container.Pages, Is.Empty);
+                Assert.That(_scene.AssetLoader.ReleaseCount("home"), Is.EqualTo(1));
+            }
+
+            [Test]
+            public async Task 履歴がありDidPushEnterで入場ページが破棄される_履歴の最上位ページを再表示する()
+            {
+                var container = CreateContainer();
+                await PushPagesAsync(container, "home");
+                var home = container.Pages["home"];
+                RegisterPage("details");
+
+                await TransitionWaiter.WaitAsync(container.Push("details", playAnimation: false, pageId: "details",
+                    onLoad: loaded => loaded.page.AddLifecycleEvent(
+                        onDidPushEnter: () => Object.DestroyImmediate(loaded.page.gameObject))));
+
+                Assert.That(container.OrderedPageIds, Is.EqualTo(new[] { "home" }));
+                Assert.That(container.Pages.Keys, Is.EquivalentTo(new[] { "home" }));
+                Assert.That(home.gameObject.activeInHierarchy, Is.True);
+                Assert.That(home.GetComponent<CanvasGroup>().alpha, Is.EqualTo(1f));
+            }
+
+            [Test]
+            public async Task Push中に複数の履歴ページが破棄される_Popで生存しているページに戻る()
+            {
+                var container = CreateContainer();
+                await PushPagesAsync(container, "root", "first", "second");
+                RegisterPage("top");
+
+                await TransitionWaiter.WaitAsync(container.Push("top", playAnimation: false, pageId: "top",
+                    onLoad: loaded => loaded.page.AddLifecycleEvent(onWillPushEnter: () =>
+                    {
+                        Object.DestroyImmediate(container.Pages["first"].gameObject);
+                        Object.DestroyImmediate(container.Pages["second"].gameObject);
+                        return AwaitableUtility.Completed();
+                    })));
+
+                Assert.That(container.OrderedPageIds, Is.EqualTo(new[] { "root", "top" }));
+                Assert.That(container.Pages.Keys, Is.EquivalentTo(new[] { "root", "top" }));
+                Assert.That(_scene.AssetLoader.ReleasedKeys, Is.EquivalentTo(new[] { "first", "second" }));
+
+                await TransitionWaiter.WaitAsync(container.Pop(playAnimation: false));
+                Assert.That(container.Pages["root"].gameObject.activeInHierarchy, Is.True);
+            }
+
+            [Test]
+            public async Task 退場ページの破棄後にWillPushEnterが失敗する_残ったページを再表示する()
+            {
+                var container = CreateContainer();
+                await PushPagesAsync(container, "root", "home");
+                RegisterPage("details");
+                const string failureMessage = "details.WillPushEnter failed.";
+
+                LogAssert.Expect(LogType.Exception, $"InvalidOperationException: {failureMessage}");
+                var (exception, _) = await WaitForExceptionAsync(container, container.Push("details",
+                    playAnimation: false, onLoad: loaded => loaded.page.AddLifecycleEvent(onWillPushEnter: () =>
+                    {
+                        Object.DestroyImmediate(container.Pages["home"].gameObject);
+                        throw new InvalidOperationException(failureMessage);
+                    })));
+
+                Assert.That(exception.Message, Is.EqualTo(failureMessage));
+                Assert.That(container.OrderedPageIds, Is.EqualTo(new[] { "root" }));
+                Assert.That(container.Pages.Keys, Is.EquivalentTo(new[] { "root" }));
+                Assert.That(container.Pages["root"].gameObject.activeInHierarchy, Is.True);
+                Assert.That(_scene.AssetLoader.ReleasedKeys, Is.EquivalentTo(new[] { "home", "details" }));
+            }
+
+            [Test]
+            public async Task DidPushExitで入場ページが破棄される_DidPushEnterを呼ばずに遷移を終える()
+            {
+                var container = CreateContainer();
+                await PushPagesAsync(container, "home");
+                RegisterPage("details");
+                RuntimePage details = null;
+                GameObject notifiedPageObject = null;
+                container.Pages["home"].AddLifecycleEvent(
+                    onDidPushExit: () => Object.DestroyImmediate(details.gameObject));
+
+                await TransitionWaiter.WaitAsync(container.Push("details", playAnimation: false, onLoad: loaded =>
+                {
+                    details = loaded.page;
+                    details.AddLifecycleEvent(onDidPushEnter: () => notifiedPageObject = details.gameObject);
+                }));
+
+                Assert.That(notifiedPageObject, Is.Null);
+                Assert.That(container.OrderedPageIds, Is.EqualTo(new[] { "home" }));
+            }
+
+            [Test]
             public async Task WillPushEnterの待機中に退場ページを破棄する_相手の指定がないアニメーションで入場する()
             {
                 var container = CreateContainer();
@@ -1112,6 +1213,29 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Page
 
         public sealed class Pop : PageContainerTest
         {
+            [Test]
+            public async Task Push中に退場ページを破棄する_直前の生存ページに戻る()
+            {
+                var container = CreateContainer();
+                await PushPagesAsync(container, "root", "middle");
+                RegisterPage("top");
+                var middle = container.Pages["middle"];
+                var willPushEnter = new AwaitableCompletionSource();
+                var push = container.Push("top", playAnimation: false, pageId: "top",
+                    onLoad: loaded => loaded.page.AddLifecycleEvent(onWillPushEnter: () => willPushEnter.Awaitable));
+                Object.Destroy(middle.gameObject);
+                await TransitionWaiter.WaitUntilAsync(() => middle == null, "the middle page to be destroyed");
+                willPushEnter.SetResult();
+                await TransitionWaiter.WaitAsync(push);
+
+                await TransitionWaiter.WaitAsync(container.Pop(playAnimation: false));
+
+                Assert.That(container.Pages["root"].gameObject.activeInHierarchy, Is.True);
+                Assert.That(container.OrderedPageIds, Is.EqualTo(new[] { "root" }));
+                Assert.That(container.Pages.Keys, Is.EquivalentTo(new[] { "root" }));
+                Assert.That(_scene.AssetLoader.ReleaseCount("middle"), Is.EqualTo(1));
+            }
+
             private static readonly int[] InvalidPopCounts = { 0, 2 };
 
             private static readonly string[] PopEvents =

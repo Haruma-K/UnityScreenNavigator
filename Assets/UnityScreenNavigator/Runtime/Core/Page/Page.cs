@@ -271,6 +271,13 @@ namespace UnityScreenNavigator
             }
         }
 
+        internal void RestoreVisibility()
+        {
+            _rectTransform.FillParent(_parentTransform);
+            _canvasGroup.alpha = 1.0f;
+            gameObject.SetActive(true);
+        }
+
         /// <summary>
         ///     Captures the state that <see cref="BeforeExit" /> changes, and returns the action to restore it.
         /// </summary>

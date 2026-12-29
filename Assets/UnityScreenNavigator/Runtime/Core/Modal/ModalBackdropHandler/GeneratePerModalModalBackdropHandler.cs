@@ -41,6 +41,17 @@ namespace UnityScreenNavigator
 
         public void AfterModalExit(Modal modal, int modalIndex, Modal partnerModal)
         {
+            DestroyBackdrop(modal);
+        }
+
+        public void RemoveDestroyedModals(IReadOnlyList<Modal> destroyedModals, Modal activeModal)
+        {
+            foreach (var modal in destroyedModals)
+                DestroyBackdrop(modal);
+        }
+
+        private void DestroyBackdrop(Modal modal)
+        {
             var backdrop = _backdropsByModal[modal];
             _backdropsByModal.Remove(modal);
             Object.Destroy(backdrop.gameObject);

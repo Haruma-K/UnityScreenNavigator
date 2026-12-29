@@ -350,6 +350,7 @@ namespace UnityScreenNavigator
 
             var transitionExceptions = new List<Exception>();
             var removedPages = new List<Page>();
+            var restoreTopPage = false;
             try
             {
                 pageId ??= Guid.NewGuid().ToString();
@@ -369,9 +370,17 @@ namespace UnityScreenNavigator
                         removedPages.Add(context.ExitPage);
                     }
 
-                    _pages.Add(context.EnterPageId, context.EnterPage);
-                    _orderedPageIds.Add(context.EnterPageId);
-                    _isActivePageStacked = stack;
+                    if (context.EnterPage != null)
+                    {
+                        _pages.Add(context.EnterPageId, context.EnterPage);
+                        _orderedPageIds.Add(context.EnterPageId);
+                        _isActivePageStacked = stack;
+                    }
+                    else
+                    {
+                        removedPages.Add(context.EnterPage);
+                        restoreTopPage = true;
+                    }
                 }
             }
             catch (Exception exception)
@@ -380,6 +389,16 @@ namespace UnityScreenNavigator
             }
             finally
             {
+                try
+                {
+                    if (!IsDestroyed)
+                        RestoreHistoryAfterPush(removedPages, restoreTopPage);
+                }
+                catch (Exception exception)
+                {
+                    transitionExceptions.Add(exception);
+                }
+
                 _transitionHandler.End(transitionExceptions);
             }
 
@@ -497,6 +516,31 @@ namespace UnityScreenNavigator
         {
             _pages.Remove(pageId);
             _orderedPageIds.Remove(pageId);
+        }
+
+        private void RestoreHistoryAfterPush(List<Page> removedPages, bool restoreTopPage)
+        {
+            for (var i = _orderedPageIds.Count - 1; i >= 0; i--)
+            {
+                var pageId = _orderedPageIds[i];
+                var page = _pages[pageId];
+                if (page != null)
+                    continue;
+
+                if (i == _orderedPageIds.Count - 1)
+                    restoreTopPage = true;
+
+                _pages.Remove(pageId);
+                _orderedPageIds.RemoveAt(i);
+                removedPages.Add(page);
+            }
+
+            if (!restoreTopPage)
+                return;
+
+            _isActivePageStacked = true;
+            if (_orderedPageIds.Count > 0)
+                _pages[_orderedPageIds[_orderedPageIds.Count - 1]].RestoreVisibility();
         }
 
         /// <summary>

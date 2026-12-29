@@ -359,6 +359,9 @@ namespace UnityScreenNavigator
 
                 _loadedSheetOwner.MarkInitializationStarted(context.Sheet);
                 await context.Sheet.AfterLoad((RectTransform)transform);
+                if (context.Sheet == null)
+                    throw CreateRegistrationCanceledException();
+
                 ThrowIfRegistrationCanceled(registration);
             }
             catch
@@ -367,8 +370,9 @@ namespace UnityScreenNavigator
                 if (context.Sheet != null)
                     context.Sheet.gameObject.SetActive(false);
 
-                RemoveFromRegisteredSheets(context);
-                _loadedSheetOwner.CleanupAndReleaseAsync(context.Sheet, () => IsDestroyed).Forget();
+                if (RemoveFromRegisteredSheets(context.SheetId, context.Sheet))
+                    _loadedSheetOwner.CleanupAndReleaseAsync(context.Sheet, () => IsDestroyed).Forget();
+
                 throw;
             }
         }
@@ -386,22 +390,23 @@ namespace UnityScreenNavigator
             sheetIds.Add(context.SheetId);
         }
 
-        private void RemoveFromRegisteredSheets(SheetRegisterContext context)
+        private bool RemoveFromRegisteredSheets(string sheetId, Sheet sheet)
         {
             // After UnregisterAll, another sheet may have been registered with the same ID.
-            if (!IsRegistered(context.SheetId, context.Sheet))
-                return;
+            if (!IsRegistered(sheetId, sheet))
+                return false;
 
-            _sheets.Remove(context.SheetId);
-
-            var sheetIds = _sheetNameToIds[context.ResourceKey];
-            sheetIds.Remove(context.SheetId);
-            if (sheetIds.Count == 0)
-                _sheetNameToIds.Remove(context.ResourceKey);
+            var registration = _sheetNameToIds.First(entry => entry.Value.Contains(sheetId));
+            _sheets.Remove(sheetId);
+            registration.Value.Remove(sheetId);
+            if (registration.Value.Count == 0)
+                _sheetNameToIds.Remove(registration.Key);
 
             // The sheet can be shown before its initialization finishes.
-            if (ActiveSheetId == context.SheetId)
+            if (ActiveSheetId == sheetId)
                 ActiveSheetId = null;
+
+            return true;
         }
 
         private bool IsRegistered(string sheetId, Sheet sheet)
@@ -420,7 +425,7 @@ namespace UnityScreenNavigator
             return new OperationCanceledException(
                 IsDestroyed
                     ? "The registration was canceled because the container has been destroyed."
-                    : "The registration was canceled because all the sheets have been unregistered.",
+                    : "The registration was canceled because the sheet is no longer registered.",
                 innerException);
         }
 
@@ -443,6 +448,7 @@ namespace UnityScreenNavigator
             _transitionHandler.Begin();
 
             var transitionExceptions = new List<Exception>();
+            var removedDestroyedSheet = false;
             try
             {
                 await _lifecycleHandler.BeforeShow(context);
@@ -453,7 +459,20 @@ namespace UnityScreenNavigator
 
                 // During the transition, the sheet may have been unregistered, or another sheet may have been registered with the same ID.
                 if (!IsDestroyed)
-                    ActiveSheetId = IsRegistered(sheetId, context.EnterSheet) ? sheetId : null;
+                {
+                    removedDestroyedSheet = context.EnterSheet == null
+                                            && RemoveFromRegisteredSheets(sheetId, context.EnterSheet);
+                    if (removedDestroyedSheet && _registrationsInProgress.Remove(sheetId, out var registration))
+                    {
+                        registration.IsCanceled = true;
+                        // A shown sheet has already finished loading.
+                        registration.LoadCancellation.Dispose();
+                    }
+
+                    ActiveSheetId = context.EnterSheet != null && IsRegistered(sheetId, context.EnterSheet)
+                        ? sheetId
+                        : null;
+                }
             }
             catch (Exception exception)
             {
@@ -467,6 +486,9 @@ namespace UnityScreenNavigator
             if (IsDestroyed)
                 throw ScreenTransitionExceptionHandler.CreateContainerDestroyedExceptionFromTransitionExceptions(
                     transitionExceptions);
+
+            if (removedDestroyedSheet)
+                _loadedSheetOwner.CleanupAndReleaseAsync(context.EnterSheet, () => IsDestroyed).Forget();
 
             ScreenTransitionExceptionHandler.ThrowFlattenedExceptions(transitionExceptions);
         }
@@ -597,7 +619,7 @@ namespace UnityScreenNavigator
         private sealed class SheetRegistration
         {
             /// <summary>
-            ///     True if all the sheets are unregistered or the container is destroyed before the registration finishes.
+            ///     True if the sheet is unregistered or the container is destroyed before the registration finishes.
             /// </summary>
             public bool IsCanceled { get; set; }
 

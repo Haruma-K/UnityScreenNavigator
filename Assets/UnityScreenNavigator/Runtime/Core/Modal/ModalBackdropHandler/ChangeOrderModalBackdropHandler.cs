@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using UnityEngine;
 using Object = UnityEngine.Object;
 
@@ -89,6 +90,14 @@ namespace UnityScreenNavigator
             // For the second and subsequent modals, change the drawing order of the backdrop
             if (_changeTiming == ChangeTiming.AfterAnimation)
                 _instance.PlaceDirectlyBehind(partnerModal);
+        }
+
+        public void RemoveDestroyedModals(IReadOnlyList<Modal> destroyedModals, Modal activeModal)
+        {
+            if (activeModal == null)
+                DestroyAllBackdrops();
+            else if (_instance != null)
+                _instance.PlaceDirectlyBehind(activeModal);
         }
 
         public void DestroyAllBackdrops()
