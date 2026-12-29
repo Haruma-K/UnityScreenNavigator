@@ -426,6 +426,8 @@ namespace UnityScreenNavigator
             {
                 var activeModal = _orderedModalIds.Count > 0 ? _modals[_orderedModalIds.Last()] : null;
                 _backdropHandler.RemoveDestroyedModals(destroyedModals, activeModal);
+                if (activeModal != null)
+                    activeModal.RestoreInteraction();
             }
         }
 

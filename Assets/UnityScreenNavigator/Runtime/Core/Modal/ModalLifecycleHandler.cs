@@ -58,6 +58,12 @@ namespace UnityScreenNavigator
                     restoreExitModalState();
                 throw;
             }
+            finally
+            {
+                // OnSetup can destroy the container before the handler stores the new backdrop.
+                if (_isContainerDestroyed())
+                    _backdropHandler.DestroyAllBackdrops();
+            }
         }
 
         internal async Awaitable<IReadOnlyList<Exception>> ExecutePush(ModalPushContext context, bool playAnimation)

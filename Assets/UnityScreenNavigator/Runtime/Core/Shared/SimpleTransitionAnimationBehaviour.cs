@@ -24,12 +24,7 @@ namespace UnityScreenNavigator
         {
             _beforePosition = _beforeAlignment.ToPosition(RectTransform);
             _afterPosition = _afterAlignment.ToPosition(RectTransform);
-            if (!gameObject.TryGetComponent<CanvasGroup>(out var canvasGroup))
-            {
-                canvasGroup = gameObject.AddComponent<CanvasGroup>();
-            }
-
-            _canvasGroup = canvasGroup;
+            _canvasGroup = RectTransform.gameObject.GetOrAddComponent<CanvasGroup>();
         }
 
         public override void SetTime(float time)

@@ -5,6 +5,7 @@ using System.Text.RegularExpressions;
 using System.Threading.Tasks;
 using NUnit.Framework;
 using UnityEngine;
+using UnityEngine.EventSystems;
 using UnityEngine.TestTools;
 using UnityEngine.UI;
 using UnityScreenNavigator.Tests.PlayMode.Core.Shared;
@@ -31,6 +32,57 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Modal
                 ModalBackdropStrategy.ChangeOrderBeforeAnimation,
                 ModalBackdropStrategy.ChangeOrderAfterAnimation
             };
+
+            [Test]
+            public async Task 非アクティブな背景プレハブを指定する_最初のモーダルと背景を表示する()
+            {
+                var prefab = CreateBackdropPrefab();
+                prefab.gameObject.SetActive(false);
+                var container = CreateContainerWithBackdrop(prefab);
+
+                await PushModalsAsync(container, "home");
+
+                Assert.That(container.Modals["home"].gameObject.activeInHierarchy, Is.True);
+                Assert.That(container.GetComponentsInChildren<ModalBackdrop>(), Has.Length.EqualTo(1));
+            }
+
+            [Test]
+            public async Task モーダルを重ねて戻る_背面にある間は選択中のボタンへの決定入力を遮断する(
+                [ValueSource(nameof(AllStrategies))] ModalBackdropStrategy strategy)
+            {
+                var container = CreateContainerWithStrategy(strategy);
+                await PushModalsAsync(container, "home");
+                var button = container.Modals["home"].gameObject.AddComponent<Button>();
+                button.transition = Selectable.Transition.None;
+                var clicks = 0;
+                button.onClick.AddListener(() => clicks++);
+                var eventSystem = EventSystem.current != null
+                    ? EventSystem.current
+                    : _scene.Canvas.gameObject.AddComponent<EventSystem>();
+                var previousSelection = eventSystem.currentSelectedGameObject;
+                var eventData = new BaseEventData(eventSystem);
+                try
+                {
+                    eventSystem.SetSelectedGameObject(button.gameObject);
+                    ExecuteEvents.Execute(eventSystem.currentSelectedGameObject, eventData, ExecuteEvents.submitHandler);
+                    Assert.That(clicks, Is.EqualTo(1));
+
+                    await PushModalsAsync(container, "details");
+
+                    ExecuteEvents.Execute(eventSystem.currentSelectedGameObject, eventData, ExecuteEvents.submitHandler);
+                    Assert.That(clicks, Is.EqualTo(1));
+
+                    await TransitionWaiter.WaitAsync(container.Pop(playAnimation: false));
+
+                    eventSystem.SetSelectedGameObject(button.gameObject);
+                    ExecuteEvents.Execute(eventSystem.currentSelectedGameObject, eventData, ExecuteEvents.submitHandler);
+                    Assert.That(clicks, Is.EqualTo(2));
+                }
+                finally
+                {
+                    eventSystem.SetSelectedGameObject(previousSelection);
+                }
+            }
 
             [Test]
             public async Task 既定の設定で重ねる_各モーダルの直下に画面全体を覆う背景を置き退場した分だけ破棄する()
@@ -615,6 +667,26 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Modal
                     "all the modals and backdrops to be destroyed");
             }
 
+            [Test]
+            public async Task 背景の準備中にコンテナだけを即時破棄する_Pushをキャンセルしモーダルと背景を残さない(
+                [ValueSource(nameof(AllStrategies))] ModalBackdropStrategy strategy)
+            {
+                var prefabObject = new GameObject("Backdrop Destroying Container", typeof(RectTransform));
+                prefabObject.transform.SetParent(_scene.Canvas.transform, false);
+                var prefab = prefabObject.AddComponent<BackdropDestroyingContainer>();
+                var container = CreateContainerWithStrategy(strategy, prefab);
+                var containerTransform = container.transform;
+                RegisterModal("home");
+
+                var push = container.Push("home", playAnimation: false).AsTask();
+
+                await TransitionWaiter.WaitUntilAsync(() => push.IsCompleted, "the push to be canceled");
+                Assert.That(push.IsCanceled, Is.True);
+                await TransitionWaiter.WaitUntilAsync(() => containerTransform.childCount == 0,
+                    "the modal and backdrop to be destroyed");
+                Assert.That(_scene.AssetLoader.ReleaseCount("home"), Is.EqualTo(1));
+            }
+
             private async Task<(RuntimeModal exitedModal, TaskCompletionSource<bool> cleanup)>
                 PopModalWithPendingCleanupAsync(ModalContainer container)
             {
@@ -709,6 +781,14 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Modal
                 {
                     if (FailsInSetup)
                         throw new InvalidOperationException("OnSetup failed.");
+                }
+            }
+
+            private sealed class BackdropDestroyingContainer : ModalBackdrop
+            {
+                protected override void OnSetup(RectTransform parentTransform, int modalIndex)
+                {
+                    Object.DestroyImmediate(parentTransform.GetComponent<ModalContainer>());
                 }
             }
         }
