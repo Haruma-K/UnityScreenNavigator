@@ -8,6 +8,7 @@ namespace UnityScreenNavigator
 {
     internal sealed class ScreenContainerTransitionHandler
     {
+        private static readonly Dictionary<CanvasGroup, bool> InteractableDuringDestroy = new();
         private static int _globalInteractionLockGeneration;
         private readonly IScreenContainer _container;
         private readonly Func<IEnumerable<IScreenContainer>> _getContainers;
@@ -20,12 +21,12 @@ namespace UnityScreenNavigator
             _getContainers = getContainers ?? GetRegisteredContainers;
         }
 
-        public void ApplyExistingGlobalInteractionLock()
+        internal void InitializeInteractionLock()
         {
             var settings = UnityScreenNavigatorSettings.Instance;
-            if (!settings.EnableInteractionInTransition && settings.ControlInteractionsOfAllContainers &&
-                !AllContainersFinishedTransition())
-                _container.SetInteractionLocked(true);
+            var shouldLock = !settings.EnableInteractionInTransition && settings.ControlInteractionsOfAllContainers &&
+                             !AllContainersFinishedTransition();
+            _container.SetInteractionLocked(shouldLock);
         }
 
         public void Begin()
@@ -113,6 +114,58 @@ namespace UnityScreenNavigator
         private bool AllContainersFinishedTransition()
         {
             return _getContainers().All(container => !container.IsInTransition);
+        }
+
+        internal static bool GetInitialInteractable(CanvasGroup canvasGroup)
+        {
+            var lockedInteractable = GetLockedContainerInteractable(canvasGroup);
+            if (lockedInteractable.HasValue)
+                return lockedInteractable.Value;
+
+            if (InteractableDuringDestroy.TryGetValue(canvasGroup, out var interactable) &&
+                !HasRegisteredContainerUsingCanvasGroup(canvasGroup))
+                return interactable;
+
+            return canvasGroup.interactable;
+        }
+
+        internal static void PreserveInteractableOnDestroy(CanvasGroup canvasGroup, bool? lockedInteractable, Action cleanup)
+        {
+            if (canvasGroup == null || !lockedInteractable.HasValue)
+            {
+                cleanup();
+                return;
+            }
+
+            // Load cancellation and lock release can add a container after the lock holder is removed from Instances.
+            var hadPreviousInteractable =
+                InteractableDuringDestroy.TryGetValue(canvasGroup, out var previousInteractable);
+            InteractableDuringDestroy[canvasGroup] = lockedInteractable.Value;
+            try
+            {
+                cleanup();
+            }
+            finally
+            {
+                if (hadPreviousInteractable)
+                    InteractableDuringDestroy[canvasGroup] = previousInteractable;
+                else
+                    InteractableDuringDestroy.Remove(canvasGroup);
+            }
+        }
+
+        internal static bool IsCanvasGroupInteractionLocked(CanvasGroup canvasGroup) =>
+            GetLockedContainerInteractable(canvasGroup).HasValue;
+
+        private static bool? GetLockedContainerInteractable(CanvasGroup canvasGroup)
+        {
+            // A container can still hold the lock while its screens run Cleanup in OnDestroy.
+            return PageContainer.Instances.FirstOrDefault(container => container.LocksCanvasGroup(canvasGroup))
+                       ?.Interactable
+                   ?? ModalContainer.Instances.FirstOrDefault(container => container.LocksCanvasGroup(canvasGroup))
+                       ?.Interactable
+                   ?? SheetContainer.Instances.FirstOrDefault(container => container.LocksCanvasGroup(canvasGroup))
+                       ?.Interactable;
         }
 
         internal static bool HasRegisteredContainerUsingCanvasGroup(CanvasGroup canvasGroup)

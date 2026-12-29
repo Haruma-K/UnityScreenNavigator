@@ -80,7 +80,7 @@ namespace UnityScreenNavigator
                 : UnityScreenNavigatorSettings.Instance.ModalBackdropPrefab;
 
             _canvasGroup = gameObject.GetOrAddComponent<CanvasGroup>();
-            _interactable = _canvasGroup.interactable;
+            _interactable = ScreenContainerTransitionHandler.GetInitialInteractable(_canvasGroup);
             _backdropHandler = ModalBackdropHandlerFactory.Create(_backdropStrategy, backdropPrefab);
             _lifecycleHandler = new ModalLifecycleHandler(
                 _callbackReceivers,
@@ -94,7 +94,7 @@ namespace UnityScreenNavigator
 
                 // The lock callback can finish a transition and start another one.
                 Registry.AddInstance(this);
-                _transitionHandler.ApplyExistingGlobalInteractionLock();
+                _transitionHandler.InitializeInteractionLock();
             }
             catch
             {
@@ -127,22 +127,25 @@ namespace UnityScreenNavigator
             {
                 Registry.RemoveInstance(this);
 
-                // Release them after the modals because Cleanup of a modal may call ReleasePreloaded.
-                ResourcePreloader.ReleaseAllPreloadedResources();
+                ScreenContainerTransitionHandler.PreserveInteractableOnDestroy(_canvasGroup,
+                    _isInteractionLocked ? _interactable : null, () =>
+                    {
+                        // Release them after the modals because Cleanup of a modal may call ReleasePreloaded.
+                        ResourcePreloader.ReleaseAllPreloadedResources();
+                        _destroyCancellation.CancelAndLogException();
 
-                _destroyCancellation.CancelAndLogException();
-
-                try
-                {
-                    // Null if Awake failed before creating it.
-                    _transitionHandler?.End();
-                }
-                finally
-                {
-                    if (_isInteractionLocked &&
-                        !ScreenContainerTransitionHandler.HasRegisteredContainerUsingCanvasGroup(_canvasGroup))
-                        ((IScreenContainer)this).SetInteractionLocked(false);
-                }
+                        try
+                        {
+                            // Null if Awake failed before creating it.
+                            _transitionHandler?.End();
+                        }
+                        finally
+                        {
+                            if (_isInteractionLocked &&
+                                !ScreenContainerTransitionHandler.HasRegisteredContainerUsingCanvasGroup(_canvasGroup))
+                                ((IScreenContainer)this).SetInteractionLocked(false);
+                        }
+                    });
             }
         }
 
@@ -164,6 +167,9 @@ namespace UnityScreenNavigator
             }
         }
 
+        internal bool LocksCanvasGroup(CanvasGroup canvasGroup) =>
+            _isInteractionLocked && _canvasGroup == canvasGroup;
+
         internal bool UsesCanvasGroup(CanvasGroup canvasGroup) =>
             !IsDestroyed && _canvasGroup == canvasGroup;
 
@@ -176,7 +182,8 @@ namespace UnityScreenNavigator
         private void UpdateCanvasGroupInteractable()
         {
             if (_canvasGroup != null)
-                _canvasGroup.interactable = _interactable && !_isInteractionLocked;
+                _canvasGroup.interactable = _interactable && !_isInteractionLocked &&
+                                            !ScreenContainerTransitionHandler.IsCanvasGroupInteractionLocked(_canvasGroup);
         }
 
         /// <summary>
