@@ -119,7 +119,9 @@ namespace UnityScreenNavigator
 
             // The receivers may be modified by the callbacks, so enumerate a copy.
             foreach (var receiver in _callbackReceivers.ToArray())
-                ExecuteAndCollectException(() => receiver.AfterShow(context.EnterSheet, context.ExitSheet), exceptions);
+                ExecuteAndCollectException(() => receiver.AfterShow(
+                    context.EnterSheet == null ? null : context.EnterSheet,
+                    context.ExitSheet == null ? null : context.ExitSheet), exceptions);
 
             return exceptions;
         }
@@ -161,7 +163,8 @@ namespace UnityScreenNavigator
 
             // The receivers may be modified by the callbacks, so enumerate a copy.
             foreach (var receiver in _callbackReceivers.ToArray())
-                ExecuteAndCollectException(() => receiver.AfterHide(context.ExitSheet), exceptions);
+                ExecuteAndCollectException(() => receiver.AfterHide(
+                    context.ExitSheet == null ? null : context.ExitSheet), exceptions);
 
             return exceptions;
         }

@@ -1634,6 +1634,31 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Sheet
             }
 
             [Test]
+            public async Task WillEnterの待機中に全シートが破棄される_AfterShowにnullを渡す()
+            {
+                var container = CreateContainer();
+                await RegisterSheetsAsync(container, "home", "details");
+                await TransitionWaiter.WaitAsync(container.Show("home", playAnimation: false));
+                var home = container.Sheets["home"];
+                var details = container.Sheets["details"];
+                var willEnter = HoldWillEnter(details);
+                var receiver = _scene.Canvas.gameObject.AddComponent<RecordingSheetCallbackReceiver>();
+                container.AddCallbackReceiver(receiver);
+                var transition = container.Show("details", playAnimation: false);
+
+                container.UnregisterAll();
+                await TransitionWaiter.WaitUntilAsync(() => home == null && details == null,
+                    "both sheets to be destroyed");
+                willEnter.SetResult(true);
+                await TransitionWaiter.WaitAsync(transition);
+
+                var afterShowCalls = receiver.Calls.Where(call => call.eventName == "AfterShow").ToArray();
+                Assert.That(afterShowCalls, Has.Length.EqualTo(1));
+                Assert.That(ReferenceEquals(afterShowCalls[0].enterSheet, null), Is.True);
+                Assert.That(ReferenceEquals(afterShowCalls[0].exitSheet, null), Is.True);
+            }
+
+            [Test]
             public async Task WillEnterの待機中に同じIDで別のシートを登録し直す_新しいシートを表示中とみなさない(
                 [ValueSource(nameof(ResumeTimings))] bool resumesAfterDestroy)
             {
@@ -2320,6 +2345,29 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Sheet
                 Assert.That(home.TransitionAnimationProgress, Is.EqualTo(1f));
                 Assert.That(home.IsTransitioning, Is.False);
                 Assert.That(home.TransitionAnimationType, Is.Null);
+            }
+
+            [Test]
+            public async Task WillExitの待機中にシートが破棄される_AfterHideにnullを渡す()
+            {
+                var container = CreateContainer();
+                await RegisterSheetsAsync(container, "home");
+                await TransitionWaiter.WaitAsync(container.Show("home", playAnimation: false));
+                var home = container.Sheets["home"];
+                var willExit = new TaskCompletionSource<bool>();
+                home.AddLifecycleEvent(onWillExit: async () => await willExit.Task);
+                var receiver = _scene.Canvas.gameObject.AddComponent<RecordingSheetCallbackReceiver>();
+                container.AddCallbackReceiver(receiver);
+                var transition = container.Hide(playAnimation: false);
+
+                container.UnregisterAll();
+                await TransitionWaiter.WaitUntilAsync(() => home == null, "the sheet to be destroyed");
+                willExit.SetResult(true);
+                await TransitionWaiter.WaitAsync(transition);
+
+                var afterHideCalls = receiver.Calls.Where(call => call.eventName == "AfterHide").ToArray();
+                Assert.That(afterHideCalls, Has.Length.EqualTo(1));
+                Assert.That(ReferenceEquals(afterHideCalls[0].exitSheet, null), Is.True);
             }
 
             [Test]
