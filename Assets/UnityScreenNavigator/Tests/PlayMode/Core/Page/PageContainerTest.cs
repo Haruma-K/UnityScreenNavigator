@@ -466,6 +466,30 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Page
             }
 
             [Test]
+            public async Task WillPushEnterの待機中にPageコンポーネントだけが破棄される_生成したGameObjectも破棄する()
+            {
+                var container = CreateContainer();
+                RegisterPage("home");
+                var willPushEnter = new AwaitableCompletionSource();
+                RuntimePage page = null;
+                var transition = container.Push("home", playAnimation: false, onLoad: loaded =>
+                {
+                    page = loaded.page;
+                    page.AddLifecycleEvent(onWillPushEnter: () => willPushEnter.Awaitable);
+                });
+                var pageObject = page.gameObject;
+
+                Object.DestroyImmediate(page);
+                LogAssert.Expect(LogType.Exception, new Regex(nameof(InvalidOperationException)));
+                willPushEnter.SetResult();
+                var (exception, _) = await WaitForExceptionAsync(container, transition);
+
+                Assert.That(exception, Is.TypeOf<InvalidOperationException>());
+                await TransitionWaiter.WaitUntilAsync(() => pageObject == null, "the page GameObject to be destroyed");
+                Assert.That(_scene.AssetLoader.ReleaseCount("home"), Is.EqualTo(1));
+            }
+
+            [Test]
             public async Task 初期化前のonLoadが失敗する_Cleanupを呼ばずに破棄する()
             {
                 var container = CreateContainer();

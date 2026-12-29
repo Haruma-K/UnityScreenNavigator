@@ -16,7 +16,7 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Shared
 
         public FakeAssetLoader AssetLoader { get; } = new();
 
-        public TContainer CreateContainer<TContainer>(Action<TContainer> configureBeforeAwake)
+        public TContainer CreateContainer<TContainer>(Action<TContainer> configureBeforeAwake, bool activate = true)
             where TContainer : MonoBehaviour
         {
             var containerObject = new GameObject(typeof(TContainer).Name, typeof(RectTransform));
@@ -24,7 +24,8 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Shared
             containerObject.transform.SetParent(Canvas.transform, false);
             var container = containerObject.AddComponent<TContainer>();
             configureBeforeAwake(container);
-            containerObject.SetActive(true);
+            if (activate)
+                containerObject.SetActive(true);
             return container;
         }
 
