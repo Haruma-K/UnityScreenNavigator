@@ -1592,7 +1592,17 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Sheet
                 home.AddLifecycleEvent(onDidEnter: container.UnregisterAll);
                 home.AddLifecycleEvent(onDidEnter: () => laterListenerCalled = true);
 
-                await TransitionWaiter.WaitAsync(container.Show("home", playAnimation: false));
+                var settings = UnityScreenNavigatorSettings.Instance;
+                var previousCallCleanup = settings.CallCleanupWhenDestroy;
+                try
+                {
+                    settings.CallCleanupWhenDestroy = true;
+                    await TransitionWaiter.WaitAsync(container.Show("home", playAnimation: false));
+                }
+                finally
+                {
+                    settings.CallCleanupWhenDestroy = previousCallCleanup;
+                }
 
                 Assert.That(laterListenerCalled, Is.False);
                 Assert.That(container.ActiveSheetId, Is.Null);
@@ -1845,7 +1855,17 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Sheet
                 home.AddLifecycleEvent(onDidExit: container.UnregisterAll);
                 home.AddLifecycleEvent(onDidExit: () => laterListenerCalled = true, priority: 1);
 
-                await TransitionWaiter.WaitAsync(container.Hide(playAnimation: false));
+                var settings = UnityScreenNavigatorSettings.Instance;
+                var previousCallCleanup = settings.CallCleanupWhenDestroy;
+                try
+                {
+                    settings.CallCleanupWhenDestroy = true;
+                    await TransitionWaiter.WaitAsync(container.Hide(playAnimation: false));
+                }
+                finally
+                {
+                    settings.CallCleanupWhenDestroy = previousCallCleanup;
+                }
 
                 Assert.That(laterListenerCalled, Is.False);
                 Assert.That(container.Sheets, Is.Empty);

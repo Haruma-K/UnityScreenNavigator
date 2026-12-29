@@ -1767,6 +1767,43 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Page
             }
 
             [Test]
+            public async Task 初期化の待機中に非アクティブなページが破棄され初期化が失敗する_ページ指定のレシーバーを解除する()
+            {
+                var container = CreateContainer();
+                RegisterPage("home").gameObject.SetActive(false);
+                var initialize = new AwaitableCompletionSource();
+                var initializeStarted = false;
+                GameObject pageObject = null;
+                var transition = container.Push("home", playAnimation: false, onLoad: loaded =>
+                {
+                    pageObject = loaded.page.gameObject;
+                    container.AddCallbackReceiver(loaded.page);
+                    loaded.page.AddLifecycleEvent(initialize: () =>
+                    {
+                        initializeStarted = true;
+                        return initialize.Awaitable;
+                    });
+                }).AsTask();
+
+                await TransitionWaiter.WaitUntilAsync(() => initializeStarted, "initialization to start");
+                var receiversField = typeof(PageContainer)
+                    .GetField("_callbackReceivers", BindingFlags.Instance | BindingFlags.NonPublic)
+                    ?? throw new MissingFieldException(typeof(PageContainer).FullName, "_callbackReceivers");
+                var receivers = (List<IPageContainerCallbackReceiver>)receiversField.GetValue(container);
+                Assert.That(receivers, Has.Count.EqualTo(1));
+                Object.Destroy(pageObject);
+                await TransitionWaiter.WaitUntilAsync(() => pageObject == null, "the inactive page to be destroyed");
+
+                LogAssert.Expect(LogType.Exception, "InvalidOperationException: Initialize failed.");
+                var initializeException = new InvalidOperationException("Initialize failed.");
+                initialize.SetException(initializeException);
+                await TransitionWaiter.WaitUntilAsync(() => transition.IsCompleted, "the push to fail");
+
+                Assert.That(transition.Exception?.GetBaseException(), Is.SameAs(initializeException));
+                Assert.That(receivers, Is.Empty);
+            }
+
+            [Test]
             public async Task ページ指定で登録したレシーバーの対象ページを破棄する_レシーバーが外れる()
             {
                 var container = CreateContainer();
