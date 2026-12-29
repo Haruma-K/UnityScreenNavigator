@@ -43,10 +43,10 @@ namespace UnityScreenNavigator
 
                 await Awaitable.MainThreadAsync();
 
-                // The failure after the cancellation is ignored because it is the failure of a load that is no longer needed.
+                // The loader's cancellation callback can finish the load before our callback runs.
                 if (loadException != null)
                     loadCompletion.TrySetException(loadException);
-                else if (!loadCompletion.TrySetResult(assetHandle))
+                else if (cancellationToken.IsCancellationRequested || !loadCompletion.TrySetResult(assetHandle))
                     assetHandle.DisposeAndLogException();
             }
         }
