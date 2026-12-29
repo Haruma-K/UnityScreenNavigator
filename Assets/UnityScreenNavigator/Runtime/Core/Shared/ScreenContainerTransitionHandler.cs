@@ -1,16 +1,23 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
+using System.Runtime.ExceptionServices;
+using UnityEngine;
 
 namespace UnityScreenNavigator
 {
     internal sealed class ScreenContainerTransitionHandler
     {
+        private static int _globalInteractionLockGeneration;
         private readonly IScreenContainer _container;
+        private readonly Func<IEnumerable<IScreenContainer>> _getContainers;
         public bool IsInTransition { get; private set; }
 
-        public ScreenContainerTransitionHandler(IScreenContainer container)
+        public ScreenContainerTransitionHandler(IScreenContainer container,
+            Func<IEnumerable<IScreenContainer>> getContainers = null)
         {
             _container = container;
+            _getContainers = getContainers ?? GetRegisteredContainers;
         }
 
         public void ApplyExistingGlobalInteractionLock()
@@ -30,34 +37,58 @@ namespace UnityScreenNavigator
             if (IsInTransition)
                 throw new InvalidOperationException("Transition already in progress.");
 
-            if (UnityScreenNavigatorSettings.Instance.EnableInteractionInTransition)
-            {
-                IsInTransition = true;
-                return;
-            }
-
-            if (UnityScreenNavigatorSettings.Instance.ControlInteractionsOfAllContainers)
-            {
-                if (!AllContainersFinishedTransition())
-                {
-                    IsInTransition = true;
-                    return;
-                }
-
-                SetAllContainersInteractionLocked(true);
-            }
-            else
-            {
-                _container.SetInteractionLocked(true);
-            }
+            var settings = UnityScreenNavigatorSettings.Instance;
+            var controlAllContainers = settings.ControlInteractionsOfAllContainers;
+            var shouldLock = !settings.EnableInteractionInTransition &&
+                             (!controlAllContainers || AllContainersFinishedTransition());
 
             IsInTransition = true;
+            if (!shouldLock)
+                return;
+
+            try
+            {
+                if (controlAllContainers)
+                    SetAllContainersInteractionLocked(true, continueOnFailure: false);
+                else
+                    _container.SetInteractionLocked(true);
+            }
+            catch (Exception beginException)
+            {
+                try
+                {
+                    End(restoreGlobalLock: true);
+                }
+                catch (Exception rollbackException)
+                {
+                    throw new AggregateException(beginException, rollbackException).Flatten();
+                }
+
+                throw;
+            }
         }
 
         /// <summary>
         ///     Release the transition lock. Does nothing if not in transition, so it is safe to call as cleanup.
         /// </summary>
         public void End()
+        {
+            End(restoreGlobalLock: false);
+        }
+
+        internal void End(List<Exception> exceptions)
+        {
+            try
+            {
+                End();
+            }
+            catch (Exception exception)
+            {
+                exceptions.Add(exception);
+            }
+        }
+
+        private void End(bool restoreGlobalLock)
         {
             if (!IsInTransition)
                 return;
@@ -69,10 +100,9 @@ namespace UnityScreenNavigator
 
             if (UnityScreenNavigatorSettings.Instance.ControlInteractionsOfAllContainers)
             {
-                if (!AllContainersFinishedTransition())
-                    return;
-
-                SetAllContainersInteractionLocked(false);
+                var allContainersFinished = AllContainersFinishedTransition();
+                if (allContainersFinished || restoreGlobalLock)
+                    SetAllContainersInteractionLocked(!allContainersFinished, continueOnFailure: true);
             }
             else
             {
@@ -80,21 +110,58 @@ namespace UnityScreenNavigator
             }
         }
 
-        private static bool AllContainersFinishedTransition()
+        private bool AllContainersFinishedTransition()
         {
-            return PageContainer.Instances.All(x => !x.IsInTransition)
-                   && ModalContainer.Instances.All(x => !x.IsInTransition)
-                   && SheetContainer.Instances.All(x => !x.IsInTransition);
+            return _getContainers().All(container => !container.IsInTransition);
         }
 
-        private static void SetAllContainersInteractionLocked(bool locked)
+        internal static bool HasRegisteredContainerUsingCanvasGroup(CanvasGroup canvasGroup)
         {
-            foreach (IScreenContainer container in PageContainer.Instances)
-                container.SetInteractionLocked(locked);
-            foreach (IScreenContainer container in ModalContainer.Instances)
-                container.SetInteractionLocked(locked);
-            foreach (IScreenContainer container in SheetContainer.Instances)
-                container.SetInteractionLocked(locked);
+            return canvasGroup != null &&
+                   (PageContainer.Instances.Any(container => container.UsesCanvasGroup(canvasGroup)) ||
+                    ModalContainer.Instances.Any(container => container.UsesCanvasGroup(canvasGroup)) ||
+                    SheetContainer.Instances.Any(container => container.UsesCanvasGroup(canvasGroup)));
+        }
+
+        private static IEnumerable<IScreenContainer> GetRegisteredContainers()
+        {
+            return PageContainer.Instances.Concat<IScreenContainer>(ModalContainer.Instances)
+                .Concat(SheetContainer.Instances);
+        }
+
+        private void SetAllContainersInteractionLocked(bool locked, bool continueOnFailure)
+        {
+            // CanvasGroup callbacks can change the registry synchronously.
+            var containers = _getContainers().ToArray();
+            var generation = ++_globalInteractionLockGeneration;
+            List<Exception> exceptions = null;
+            foreach (var container in containers)
+            {
+                // A callback may have already applied a newer global lock state.
+                if (generation != _globalInteractionLockGeneration)
+                    break;
+
+                if (container is UnityEngine.Object containerObject && containerObject == null)
+                    continue;
+
+                try
+                {
+                    container.SetInteractionLocked(locked);
+                }
+                catch (Exception exception) when (continueOnFailure)
+                {
+                    exceptions ??= new List<Exception>();
+                    exceptions.Add(exception);
+                }
+            }
+
+            if (exceptions == null)
+                return;
+
+            if (exceptions.Count == 1)
+                ExceptionDispatchInfo.Capture(exceptions[0]).Throw();
+
+            throw new AggregateException(exceptions).Flatten();
         }
     }
 }

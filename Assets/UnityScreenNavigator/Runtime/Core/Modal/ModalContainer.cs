@@ -74,7 +74,6 @@ namespace UnityScreenNavigator
         private void Awake()
         {
             _callbackReceivers.AddRange(GetComponents<IModalContainerCallbackReceiver>());
-            if (!string.IsNullOrWhiteSpace(_name)) Registry.AddName(_name, this);
 
             var backdropPrefab = _overrideBackdropPrefab
                 ? _overrideBackdropPrefab
@@ -83,16 +82,27 @@ namespace UnityScreenNavigator
             _canvasGroup = gameObject.GetOrAddComponent<CanvasGroup>();
             _interactable = _canvasGroup.interactable;
             _backdropHandler = ModalBackdropHandlerFactory.Create(_backdropStrategy, backdropPrefab);
-            _transitionHandler = new ScreenContainerTransitionHandler(this);
             _lifecycleHandler = new ModalLifecycleHandler(
                 _callbackReceivers,
                 _backdropHandler,
                 () => IsDestroyed);
 
-            _transitionHandler.ApplyExistingGlobalInteractionLock();
+            if (!string.IsNullOrWhiteSpace(_name)) Registry.AddName(_name, this);
+            try
+            {
+                _transitionHandler = new ScreenContainerTransitionHandler(this);
 
-            // Add last so that a container whose Awake failed is not in Instances.
-            Registry.AddInstance(this);
+                // The lock callback can finish a transition and start another one.
+                Registry.AddInstance(this);
+                _transitionHandler.ApplyExistingGlobalInteractionLock();
+            }
+            catch
+            {
+                Registry.RemoveInstance(this);
+                Registry.RemoveName(_name, this);
+                Registry.RemoveFromTransformCache(this);
+                throw;
+            }
         }
 
         private void OnDestroy()
@@ -122,8 +132,17 @@ namespace UnityScreenNavigator
 
                 _destroyCancellation.CancelAndLogException();
 
-                // Null if Awake failed before creating it.
-                _transitionHandler?.End();
+                try
+                {
+                    // Null if Awake failed before creating it.
+                    _transitionHandler?.End();
+                }
+                finally
+                {
+                    if (_isInteractionLocked &&
+                        !ScreenContainerTransitionHandler.HasRegisteredContainerUsingCanvasGroup(_canvasGroup))
+                        ((IScreenContainer)this).SetInteractionLocked(false);
+                }
             }
         }
 
@@ -145,6 +164,9 @@ namespace UnityScreenNavigator
             }
         }
 
+        internal bool UsesCanvasGroup(CanvasGroup canvasGroup) =>
+            !IsDestroyed && _canvasGroup == canvasGroup;
+
         void IScreenContainer.SetInteractionLocked(bool locked)
         {
             _isInteractionLocked = locked;
@@ -153,7 +175,8 @@ namespace UnityScreenNavigator
 
         private void UpdateCanvasGroupInteractable()
         {
-            _canvasGroup.interactable = _interactable && !_isInteractionLocked;
+            if (_canvasGroup != null)
+                _canvasGroup.interactable = _interactable && !_isInteractionLocked;
         }
 
         /// <summary>
@@ -348,7 +371,7 @@ namespace UnityScreenNavigator
             }
             finally
             {
-                _transitionHandler.End();
+                _transitionHandler.End(transitionExceptions);
             }
 
             if (IsDestroyed)
@@ -433,9 +456,13 @@ namespace UnityScreenNavigator
                     removedModals.AddRange(context.ExitModals);
                 }
             }
+            catch (Exception exception)
+            {
+                transitionExceptions.Add(exception);
+            }
             finally
             {
-                _transitionHandler.End();
+                _transitionHandler.End(transitionExceptions);
             }
 
             if (IsDestroyed)
