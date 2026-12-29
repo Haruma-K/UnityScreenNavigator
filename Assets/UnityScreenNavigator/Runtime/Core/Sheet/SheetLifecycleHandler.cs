@@ -114,7 +114,7 @@ namespace UnityScreenNavigator
             if (context.ExitSheet != null && _isRegistered(context.ExitSheetId, context.ExitSheet))
                 ExecuteAndCollectException(() => context.ExitSheet.AfterExit(), exceptions);
 
-            if (_isRegistered(context.SheetId, context.EnterSheet))
+            if (context.EnterSheet != null && _isRegistered(context.SheetId, context.EnterSheet))
                 ExecuteAndCollectException(() => context.EnterSheet.AfterEnter(), exceptions);
 
             // The receivers may be modified by the callbacks, so enumerate a copy.

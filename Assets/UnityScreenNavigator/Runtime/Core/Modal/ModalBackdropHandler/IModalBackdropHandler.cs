@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using UnityEngine;
 
 namespace UnityScreenNavigator
@@ -31,6 +32,8 @@ namespace UnityScreenNavigator
         /// <param name="modalIndex"></param>
         /// <param name="partnerModal">The modal stacked just below <paramref name="modal" />. Null if it is the first modal.</param>
         void AfterModalExit(Modal modal, int modalIndex, Modal partnerModal);
+
+        void RemoveDestroyedModals(IReadOnlyList<Modal> destroyedModals, Modal activeModal);
 
         /// <summary>
         ///     Destroys all the remaining backdrops when the container is destroyed.

@@ -101,14 +101,16 @@ namespace UnityScreenNavigator
         {
             var exceptions = new List<Exception>();
 
-            ExecuteAndCollectException(
-                () => _backdropHandler.AfterModalEnter(context.EnterModal, context.EnterModalIndex),
-                exceptions);
+            if (context.EnterModal != null)
+                ExecuteAndCollectException(
+                    () => _backdropHandler.AfterModalEnter(context.EnterModal, context.EnterModalIndex),
+                    exceptions);
 
             if (context.ExitModal != null)
                 ExecuteAndCollectException(() => context.ExitModal.AfterExit(true), exceptions);
 
-            ExecuteAndCollectException(() => context.EnterModal.AfterEnter(true), exceptions);
+            if (context.EnterModal != null)
+                ExecuteAndCollectException(() => context.EnterModal.AfterEnter(true), exceptions);
 
             // The receivers may be modified by the callbacks, so enumerate a copy.
             foreach (var receiver in _callbackReceivers.ToArray())

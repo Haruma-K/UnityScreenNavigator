@@ -354,6 +354,7 @@ namespace UnityScreenNavigator
             _transitionHandler.Begin();
 
             var transitionExceptions = new List<Exception>();
+            var destroyedModals = new List<Modal>();
             try
             {
                 // If the user explicitly specifies modalId, use it, otherwise generate it
@@ -368,8 +369,15 @@ namespace UnityScreenNavigator
 
                 if (!IsDestroyed)
                 {
-                    _modals.Add(context.ModalId, context.EnterModal);
-                    _orderedModalIds.Add(context.ModalId);
+                    if (context.EnterModal != null)
+                    {
+                        _modals.Add(context.ModalId, context.EnterModal);
+                        _orderedModalIds.Add(context.ModalId);
+                    }
+                    else
+                    {
+                        destroyedModals.Add(context.EnterModal);
+                    }
                 }
             }
             catch (Exception exception)
@@ -378,6 +386,16 @@ namespace UnityScreenNavigator
             }
             finally
             {
+                try
+                {
+                    if (!IsDestroyed)
+                        RemoveDestroyedModals(destroyedModals);
+                }
+                catch (Exception exception)
+                {
+                    transitionExceptions.Add(exception);
+                }
+
                 _transitionHandler.End(transitionExceptions);
             }
 
@@ -385,7 +403,30 @@ namespace UnityScreenNavigator
                 throw ScreenTransitionExceptionHandler.CreateContainerDestroyedExceptionFromTransitionExceptions(
                     transitionExceptions);
 
+            _loadedModalOwner.CleanupAndReleaseAsync(destroyedModals, () => IsDestroyed).Forget();
+
             ScreenTransitionExceptionHandler.ThrowFlattenedExceptions(transitionExceptions);
+        }
+
+        private void RemoveDestroyedModals(List<Modal> destroyedModals)
+        {
+            for (var i = _orderedModalIds.Count - 1; i >= 0; i--)
+            {
+                var modalId = _orderedModalIds[i];
+                var modal = _modals[modalId];
+                if (modal != null)
+                    continue;
+
+                _modals.Remove(modalId);
+                _orderedModalIds.RemoveAt(i);
+                destroyedModals.Add(modal);
+            }
+
+            if (destroyedModals.Count > 0)
+            {
+                var activeModal = _orderedModalIds.Count > 0 ? _modals[_orderedModalIds.Last()] : null;
+                _backdropHandler.RemoveDestroyedModals(destroyedModals, activeModal);
+            }
         }
 
         /// <summary>

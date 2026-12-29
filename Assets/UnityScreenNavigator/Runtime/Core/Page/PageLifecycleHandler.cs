@@ -96,7 +96,8 @@ namespace UnityScreenNavigator
             if (context.ExitPage != null)
                 ExecuteAndCollectException(() => context.ExitPage.AfterExit(true), exceptions);
 
-            ExecuteAndCollectException(() => context.EnterPage.AfterEnter(true), exceptions);
+            if (context.EnterPage != null)
+                ExecuteAndCollectException(() => context.EnterPage.AfterEnter(true), exceptions);
 
             // The receivers may be modified by the callbacks, so enumerate a copy.
             foreach (var receiver in _callbackReceivers.ToArray())
