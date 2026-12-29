@@ -16,7 +16,6 @@ namespace UnityScreenNavigator
 
         protected virtual void Awake()
         {
-            _rectTransform = (RectTransform)transform;
             _canvasGroup = gameObject.GetOrAddComponent<CanvasGroup>();
             
             if (_closeModalWhenClicked)
@@ -65,6 +64,10 @@ namespace UnityScreenNavigator
 
         internal void Setup(RectTransform parentTransform, int modalIndex)
         {
+            _rectTransform = (RectTransform)transform;
+            if (_canvasGroup == null)
+                _canvasGroup = gameObject.GetOrAddComponent<CanvasGroup>();
+
             _parentTransform = parentTransform;
             _rectTransform.FillParent(_parentTransform);
             _canvasGroup.interactable = _closeModalWhenClicked;
