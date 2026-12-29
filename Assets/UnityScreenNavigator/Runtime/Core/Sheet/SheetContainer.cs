@@ -472,7 +472,8 @@ namespace UnityScreenNavigator
             _transitionHandler.Begin();
 
             var transitionExceptions = new List<Exception>();
-            var removedDestroyedSheet = false;
+            var removedDestroyedEnterSheet = false;
+            var removedDestroyedExitSheet = false;
             try
             {
                 await _lifecycleHandler.BeforeShow(context);
@@ -484,7 +485,7 @@ namespace UnityScreenNavigator
                 // During the transition, the sheet may have been unregistered, or another sheet may have been registered with the same ID.
                 if (!IsDestroyed)
                 {
-                    removedDestroyedSheet = RemoveDestroyedSheet(sheetId, context.EnterSheet);
+                    removedDestroyedEnterSheet = RemoveDestroyedSheet(sheetId, context.EnterSheet);
                     ActiveSheetId = context.EnterSheet != null && IsRegistered(sheetId, context.EnterSheet)
                         ? sheetId
                         : null;
@@ -494,10 +495,13 @@ namespace UnityScreenNavigator
             {
                 transitionExceptions.Add(exception);
                 if (!IsDestroyed)
-                    removedDestroyedSheet = RemoveDestroyedSheet(sheetId, context.EnterSheet);
+                    removedDestroyedEnterSheet = RemoveDestroyedSheet(sheetId, context.EnterSheet);
             }
             finally
             {
+                if (!IsDestroyed && context.ExitSheetId != null)
+                    removedDestroyedExitSheet = RemoveDestroyedSheet(context.ExitSheetId, context.ExitSheet);
+
                 _transitionHandler.End(transitionExceptions);
             }
 
@@ -505,8 +509,11 @@ namespace UnityScreenNavigator
                 throw ScreenTransitionExceptionHandler.CreateContainerDestroyedExceptionFromTransitionExceptions(
                     transitionExceptions);
 
-            if (removedDestroyedSheet)
+            if (removedDestroyedEnterSheet)
                 DiscardSheet(context.EnterSheet);
+
+            if (removedDestroyedExitSheet)
+                DiscardSheet(context.ExitSheet);
 
             ScreenTransitionExceptionHandler.ThrowFlattenedExceptions(transitionExceptions);
         }

@@ -1167,6 +1167,29 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Sheet
             }
 
             [Test]
+            public async Task WillEnterの待機中に退場するシートコンポーネントが破棄される_退場側の登録と所有リソースを解放する()
+            {
+                var container = CreateContainer();
+                await RegisterSheetsAsync(container, "home", "details");
+                await TransitionWaiter.WaitAsync(container.Show("home", playAnimation: false));
+                var home = container.Sheets["home"];
+                var homeObject = home.gameObject;
+                var details = container.Sheets["details"];
+                var willEnter = HoldWillEnter(details);
+                var transition = container.Show("details", playAnimation: false);
+
+                Object.DestroyImmediate(home);
+                willEnter.SetResult(true);
+                await TransitionWaiter.WaitAsync(transition);
+
+                Assert.That(container.Sheets.Keys, Is.EquivalentTo(new[] { "details" }));
+                Assert.That(container.ActiveSheet, Is.SameAs(details));
+                await TransitionWaiter.WaitUntilAsync(() => homeObject == null,
+                    "the exiting sheet GameObject to be destroyed");
+                Assert.That(_scene.AssetLoader.ReleaseCount("home"), Is.EqualTo(1));
+            }
+
+            [Test]
             public async Task InitializeとWillEnterの待機中にシートコンポーネントが破棄される_Cleanupの完了後に一度だけ解放する()
             {
                 var container = CreateContainer();
