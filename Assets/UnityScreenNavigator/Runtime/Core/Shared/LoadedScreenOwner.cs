@@ -151,7 +151,14 @@ namespace UnityScreenNavigator
                 return;
 
             if (screen != null)
-                Object.Destroy(screen.gameObject);
+            {
+                var gameObject = screen.gameObject;
+                // Unity only calls OnDestroy on GameObjects that have previously been active.
+                if (gameObject.TryGetComponent<MonoBehaviourDestroyedEventDispatcher>(out var destroyedEventDispatcher))
+                    destroyedEventDispatcher.Dispatch();
+
+                Object.Destroy(gameObject);
+            }
             loadedScreen.AssetHandle.DisposeAndLogException();
         }
 

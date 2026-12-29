@@ -8,6 +8,7 @@ namespace UnityScreenNavigator
     internal sealed class CompositeLifecycleEvent<TLifecycleEvent>
     {
         private readonly Dictionary<int, List<TLifecycleEvent>> _priorityToLifecycleEvent = new();
+        private bool _hasStartedCleanup;
 
         /// <summary>
         ///     Returns the lowest priority that is higher than the given priority, or null if there is none.
@@ -57,16 +58,25 @@ namespace UnityScreenNavigator
         /// <summary>
         ///     Executes the lifecycle events in ascending order of priority and waits for them to finish.
         ///     If a lifecycle event fails, the exception is passed to the caller and the later priorities are not executed.
+        ///     Starting Cleanup cancels the remaining events once the started events have finished.
         /// </summary>
         /// <param name="execute"></param>
         public async Awaitable ExecuteLifecycleEventsSequentially(Func<TLifecycleEvent, Awaitable> execute)
         {
             var priority = FindNextPriority(null);
-            while (priority.HasValue)
+            while (priority.HasValue && !_hasStartedCleanup)
             {
                 // LifecycleEvents with the same Priority are executed in parallel.
-                await LifecycleEventExecutor.ExecuteInParallel(GetItems(priority.Value), execute);
+                await LifecycleEventExecutor.ExecuteInParallel(GetItems(priority.Value), ExecuteUnlessCleaningUp);
                 priority = FindNextPriority(priority);
+            }
+
+            ThrowIfCleanupStarted();
+
+            Awaitable ExecuteUnlessCleaningUp(TLifecycleEvent item)
+            {
+                ThrowIfCleanupStarted();
+                return execute(item);
             }
         }
 
@@ -78,6 +88,8 @@ namespace UnityScreenNavigator
         /// <param name="execute"></param>
         public async Awaitable ExecuteCleanupLifecycleEvents(Func<TLifecycleEvent, Awaitable> execute)
         {
+            _hasStartedCleanup = true;
+
             var cleanupExceptions = new List<Exception>();
             var priority = FindNextPriority(null);
             while (priority.HasValue)
@@ -95,6 +107,7 @@ namespace UnityScreenNavigator
         /// <summary>
         ///     Executes the lifecycle events in ascending order of priority, and in the order of registration within the same priority.
         ///     If a lifecycle event fails, the exception is passed to the caller and the remaining lifecycle events are not executed.
+        ///     Starting Cleanup skips the remaining events and completes the notification normally.
         /// </summary>
         /// <param name="execute"></param>
         public void ExecuteLifecycleEventsSequentially(Action<TLifecycleEvent> execute)
@@ -104,9 +117,20 @@ namespace UnityScreenNavigator
             {
                 // The items may be modified by the lifecycle events, so enumerate a copy.
                 foreach (var item in GetItems(priority.Value).ToArray())
+                {
+                    if (_hasStartedCleanup)
+                        return;
+
                     execute(item);
+                }
                 priority = FindNextPriority(priority);
             }
+        }
+
+        private void ThrowIfCleanupStarted()
+        {
+            if (_hasStartedCleanup)
+                throw new OperationCanceledException("The lifecycle event was canceled because screen cleanup has started.");
         }
     }
 }

@@ -292,6 +292,14 @@ namespace UnityScreenNavigator
             };
         }
 
+        internal void CancelEnter()
+        {
+            IsTransitioning = false;
+            TransitionAnimationType = null;
+            if (this != null)
+                gameObject.SetActive(false);
+        }
+
         internal Awaitable BeforeRelease()
         {
             return _lifecycleEvents.ExecuteCleanupLifecycleEvents(x => x.Cleanup());

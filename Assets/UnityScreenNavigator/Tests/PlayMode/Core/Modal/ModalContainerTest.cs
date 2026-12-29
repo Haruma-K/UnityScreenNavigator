@@ -295,25 +295,37 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Modal
                 RegisterModal("home");
                 var eventLog = new List<string>();
                 var cleanup = new TaskCompletionSource<bool>();
-                GameObject homeObject = null;
-
-                LogAssert.Expect(LogType.Exception, "InvalidOperationException: home.WillPushEnter failed.");
-                await WaitForExceptionAsync(container, container.Push("home", playAnimation: false,
-                    onLoad: loaded =>
-                    {
-                        homeObject = loaded.modal.gameObject;
-                        loaded.modal.AddLifecycleEvent(new RecordingModalLifecycleEvent(eventLog, "home")
+                RuntimeModal home = null;
+                GameObject homeObject;
+                try
+                {
+                    LogAssert.Expect(LogType.Exception, "InvalidOperationException: home.WillPushEnter failed.");
+                    var (exception, isInTransition) = await WaitForExceptionAsync(container,
+                        container.Push("home", playAnimation: false, onLoad: loaded =>
                         {
-                            FailingEvent = "home.WillPushEnter",
-                            CleanupCompletion = cleanup.Task
-                        });
-                    }));
+                            home = loaded.modal;
+                            home.AddLifecycleEvent(new RecordingModalLifecycleEvent(eventLog, "home")
+                            {
+                                FailingEvent = "home.WillPushEnter",
+                                CleanupCompletion = cleanup.Task
+                            });
+                        }));
 
-                Assert.That(eventLog, Is.EqualTo(new[] { "home.Initialize", "home.WillPushEnter", "home.Cleanup" }));
-                Assert.That(homeObject.activeSelf, Is.False);
-                Assert.That(_scene.AssetLoader.ReleaseCount("home"), Is.Zero);
+                    homeObject = home.gameObject;
+                    Assert.That(exception, Is.TypeOf<InvalidOperationException>());
+                    Assert.That(eventLog, Is.EqualTo(new[] { "home.Initialize", "home.WillPushEnter", "home.Cleanup" }));
+                    Assert.That(homeObject.activeSelf, Is.False);
+                    Assert.That(_scene.AssetLoader.ReleaseCount("home"), Is.Zero);
+                    Assert.That(container.Modals, Is.Empty);
+                    Assert.That(isInTransition, Is.False);
+                    Assert.That(home.IsTransitioning, Is.False);
+                    Assert.That(home.TransitionAnimationType, Is.Null);
+                }
+                finally
+                {
+                    cleanup.SetResult(true);
+                }
 
-                cleanup.SetResult(true);
                 await TransitionWaiter.WaitUntilAsync(() => homeObject == null, "the new modal to be destroyed");
                 Assert.That(_scene.AssetLoader.ReleaseCount("home"), Is.EqualTo(1));
             }
@@ -1243,6 +1255,36 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Modal
 
                 Assert.That(eventLog, Does.Contain("middle.Cleanup"));
                 Assert.That(_scene.AssetLoader.ReleasedKeys, Is.EquivalentTo(new[] { "middle", "top" }));
+            }
+
+            [Test]
+            public async Task コンテナ破棄時のCleanupからPopする_退場処理を始めずキャンセルする()
+            {
+                var container = CreateContainer();
+                await PushModalsAsync(container, "home");
+                var beforePopCalled = false;
+                container.AddCallbackReceiver(onBeforePop: _ => beforePopCalled = true);
+                Task pop = null;
+                container.Modals["home"].AddLifecycleEvent(onCleanup: () =>
+                {
+                    pop = container.Pop(playAnimation: false).AsTask();
+                    return AwaitableUtility.Completed();
+                });
+                var settings = UnityScreenNavigatorSettings.Instance;
+                var previousCallCleanup = settings.CallCleanupWhenDestroy;
+                try
+                {
+                    settings.CallCleanupWhenDestroy = true;
+                    await DestroyContainerAsync(container);
+                    await TransitionWaiter.WaitUntilAsync(() => pop?.IsCompleted == true, "the pop to finish");
+                }
+                finally
+                {
+                    settings.CallCleanupWhenDestroy = previousCallCleanup;
+                }
+
+                Assert.That(pop.IsCanceled, Is.True);
+                Assert.That(beforePopCalled, Is.False);
             }
 
             [Test]

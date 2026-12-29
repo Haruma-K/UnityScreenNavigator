@@ -387,6 +387,40 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Sheet
             }
 
             [Test]
+            public async Task Initializeの待機中に全登録を解除する_Cleanup後に次の優先度の初期化を始めない()
+            {
+                var container = CreateContainer();
+                _scene.CreatePrefab("home");
+                var initialize = new AwaitableCompletionSource();
+                var eventLog = new List<string>();
+                var settings = UnityScreenNavigatorSettings.Instance;
+                var previousCallCleanup = settings.CallCleanupWhenDestroy;
+                settings.CallCleanupWhenDestroy = true;
+                try
+                {
+                    var registration = container.Register("home", sheetId: "home", onLoad: loaded =>
+                    {
+                        loaded.sheet.AddLifecycleEvent(initialize: () => initialize.Awaitable);
+                        loaded.sheet.AddLifecycleEvent(new RecordingSheetLifecycleEvent(eventLog, "home"), priority: 1);
+                    }).AsTask();
+                    var sheet = container.Sheets["home"];
+
+                    container.UnregisterAll();
+                    await TransitionWaiter.WaitUntilAsync(() => sheet == null, "the unregistered sheet to be destroyed");
+                    LogAssert.Expect(LogType.Exception, new Regex(nameof(OperationCanceledException)));
+                    initialize.SetResult();
+                    await TransitionWaiter.WaitUntilAsync(() => registration.IsCompleted, "registration to be canceled");
+
+                    Assert.That(registration.IsCanceled, Is.True);
+                    Assert.That(eventLog, Is.EqualTo(new[] { "home.Cleanup" }));
+                }
+                finally
+                {
+                    settings.CallCleanupWhenDestroy = previousCallCleanup;
+                }
+            }
+
+            [Test]
             public async Task 同じキーの2つの登録が開始順に失敗する_登録済みのシートをキーで表示できる()
             {
                 var container = CreateContainer();
@@ -1553,10 +1587,14 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Sheet
             {
                 var container = CreateContainer();
                 await RegisterSheetsAsync(container, "home");
-                container.Sheets["home"].AddLifecycleEvent(onDidEnter: container.UnregisterAll);
+                var home = container.Sheets["home"];
+                var laterListenerCalled = false;
+                home.AddLifecycleEvent(onDidEnter: container.UnregisterAll);
+                home.AddLifecycleEvent(onDidEnter: () => laterListenerCalled = true);
 
                 await TransitionWaiter.WaitAsync(container.Show("home", playAnimation: false));
 
+                Assert.That(laterListenerCalled, Is.False);
                 Assert.That(container.ActiveSheetId, Is.Null);
                 Assert.That(container.ActiveSheet, Is.Null);
                 Assert.That(container.IsInTransition, Is.False);
@@ -1795,6 +1833,24 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Sheet
             private static readonly string[] HideEvents = { "BeforeHide", "home.WillExit", "home.DidExit", "AfterHide" };
             private static readonly bool[] ContainerDestructionScopes = { false, true };
             private static readonly bool[] ResumeTimings = { false, true };
+
+            [Test]
+            public async Task DidExitで全シートの登録を解除する_後続リスナーを呼ばずに遷移を終える()
+            {
+                var container = CreateContainer();
+                await RegisterSheetsAsync(container, "home");
+                await TransitionWaiter.WaitAsync(container.Show("home", playAnimation: false));
+                var home = container.Sheets["home"];
+                var laterListenerCalled = false;
+                home.AddLifecycleEvent(onDidExit: container.UnregisterAll);
+                home.AddLifecycleEvent(onDidExit: () => laterListenerCalled = true, priority: 1);
+
+                await TransitionWaiter.WaitAsync(container.Hide(playAnimation: false));
+
+                Assert.That(laterListenerCalled, Is.False);
+                Assert.That(container.Sheets, Is.Empty);
+                Assert.That(container.IsInTransition, Is.False);
+            }
 
             [Test]
             public async Task アニメーション付きのShow直後にHideする_Hideの進捗だけを順に通知する()

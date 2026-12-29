@@ -412,8 +412,7 @@ namespace UnityScreenNavigator
             catch
             {
                 // Hide it now because it is not destroyed until Cleanup finishes.
-                if (context.EnterModal != null)
-                    context.EnterModal.gameObject.SetActive(false);
+                context.EnterModal.CancelEnter();
 
                 _loadedModalOwner.CleanupAndReleaseAsync(context.EnterModal, () => IsDestroyed).Forget();
                 throw;
@@ -422,12 +421,16 @@ namespace UnityScreenNavigator
 
         private async Awaitable PopToDestinationAsync(bool playAnimation, string destinationModalId)
         {
+            ThrowIfContainerDestroyed();
+
             var popCount = ModalPopContext.CalculatePopCount(_orderedModalIds, destinationModalId);
             await PopAsync(playAnimation, popCount);
         }
 
         private async Awaitable PopAsync(bool playAnimation, int popCount = 1)
         {
+            ThrowIfContainerDestroyed();
+
             if (popCount < 1)
                 throw new ArgumentOutOfRangeException(nameof(popCount), popCount,
                     "Cannot transition because the pop count is less than 1.");
