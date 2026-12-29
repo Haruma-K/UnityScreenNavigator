@@ -46,7 +46,7 @@ namespace UnityScreenNavigator
                 throwIfCanceledBeforeTracking?.Invoke();
 
                 var destroyedEventDispatcher = instance.GetOrAddComponent<MonoBehaviourDestroyedEventDispatcher>();
-                _loadedScreens.Add(screen, new LoadedScreen(screen, assetHandle, destroyedEventDispatcher));
+                _loadedScreens.Add(screen, new LoadedScreen(screen, instance, assetHandle, destroyedEventDispatcher));
                 return screen;
             }
             catch
@@ -63,6 +63,12 @@ namespace UnityScreenNavigator
             _loadedScreens[screen].NeedsCleanup = true;
         }
 
+        internal void Hide(TScreen screen)
+        {
+            if (_loadedScreens.TryGetValue(screen, out var loadedScreen) && loadedScreen.GameObject != null)
+                loadedScreen.GameObject.SetActive(false);
+        }
+
         /// <summary>
         ///     Executes Cleanup of the screens in order, and destroys each screen after its Cleanup finishes.
         ///     The exceptions are logged so that the remaining screens are always released.
@@ -75,10 +81,11 @@ namespace UnityScreenNavigator
 
         internal async Awaitable CleanupAndReleaseAsync(TScreen screen, Func<bool> isContainerDestroyed)
         {
-            // Container destruction or cancellation of the registration may already have released the screen.
-            if (!_loadedScreens.TryGetValue(screen, out var loadedScreen))
+            // Another failure path may already be waiting for this screen's Cleanup.
+            if (!_loadedScreens.TryGetValue(screen, out var loadedScreen) || loadedScreen.IsReleasing)
                 return;
 
+            loadedScreen.IsReleasing = true;
             if (loadedScreen.NeedsCleanup)
             {
                 loadedScreen.NeedsCleanup = false;
@@ -96,7 +103,9 @@ namespace UnityScreenNavigator
                 }
             }
 
-            DestroyAndReleaseAsset(screen);
+            // The container may have released the screen while waiting for Cleanup.
+            if (_loadedScreens.Remove(screen))
+                DestroyAndReleaseAsset(loadedScreen);
         }
 
         /// <summary>
@@ -113,8 +122,11 @@ namespace UnityScreenNavigator
             // Enumerate a copy because Cleanup may complete the release of another screen.
             foreach (var loadedScreen in loadedScreensInHistory.Concat(remainingLoadedScreens).ToArray())
             {
+                if (!_loadedScreens.Remove(loadedScreen.Screen))
+                    continue;
+
                 StartCleanupIfNeeded(loadedScreen);
-                DestroyAndReleaseAsset(loadedScreen.Screen);
+                DestroyAndReleaseAsset(loadedScreen);
             }
         }
 
@@ -123,14 +135,15 @@ namespace UnityScreenNavigator
         /// </summary>
         internal void ReleaseAllAfterStartingCleanup()
         {
-            // Enumerate a copy because Cleanup may register a screen or complete the release of another screen.
+            // Take ownership of the whole batch before Cleanup can resume a registration that would release a screen.
             var loadedScreens = _loadedScreens.Values.ToArray();
+            _loadedScreens.Clear();
 
             foreach (var loadedScreen in loadedScreens)
                 StartCleanupIfNeeded(loadedScreen);
 
             foreach (var loadedScreen in loadedScreens)
-                DestroyAndReleaseAsset(loadedScreen.Screen);
+                DestroyAndReleaseAsset(loadedScreen);
         }
 
         private void StartCleanupIfNeeded(LoadedScreen loadedScreen)
@@ -142,41 +155,37 @@ namespace UnityScreenNavigator
             }
         }
 
-        /// <summary>
-        ///     Does nothing if the screen has already been released, so that the asset is released only once
-        ///     even if the container is destroyed or all the screens are unregistered while waiting for Cleanup.
-        /// </summary>
-        private void DestroyAndReleaseAsset(TScreen screen)
+        private static void DestroyAndReleaseAsset(LoadedScreen loadedScreen)
         {
-            if (!_loadedScreens.Remove(screen, out var loadedScreen))
-                return;
-
             // Unity only calls OnDestroy on GameObjects that have previously been active.
             loadedScreen.DestroyedEventDispatcher.Dispatch();
 
-            if (screen != null)
-                Object.Destroy(screen.gameObject);
+            if (loadedScreen.GameObject != null)
+                Object.Destroy(loadedScreen.GameObject);
             loadedScreen.AssetHandle.DisposeAndLogException();
         }
 
         private sealed class LoadedScreen
         {
-            internal LoadedScreen(TScreen screen, AssetHandle<GameObject> assetHandle,
+            internal LoadedScreen(TScreen screen, GameObject gameObject, AssetHandle<GameObject> assetHandle,
                 MonoBehaviourDestroyedEventDispatcher destroyedEventDispatcher)
             {
                 Screen = screen;
+                GameObject = gameObject;
                 AssetHandle = assetHandle;
                 DestroyedEventDispatcher = destroyedEventDispatcher;
             }
 
-            public TScreen Screen { get; }
-            public AssetHandle<GameObject> AssetHandle { get; }
+            internal TScreen Screen { get; }
+            internal GameObject GameObject { get; }
+            internal AssetHandle<GameObject> AssetHandle { get; }
             internal MonoBehaviourDestroyedEventDispatcher DestroyedEventDispatcher { get; }
+            internal bool IsReleasing { get; set; }
 
             /// <summary>
             ///     True from the start of the initialization until the start of Cleanup.
             /// </summary>
-            public bool NeedsCleanup { get; set; }
+            internal bool NeedsCleanup { get; set; }
         }
     }
 }

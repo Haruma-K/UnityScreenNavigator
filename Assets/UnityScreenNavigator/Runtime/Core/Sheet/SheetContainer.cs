@@ -33,6 +33,7 @@ namespace UnityScreenNavigator
         private bool _interactable;
         private bool _isInteractionLocked;
         private bool _isDestroyed;
+        private bool _isWatchingForDestructionBeforeAwake;
         private SheetLifecycleHandler _lifecycleHandler;
         private ScreenContainerTransitionHandler _transitionHandler;
         public static IReadOnlyList<SheetContainer> Instances => Registry.Instances;
@@ -316,6 +317,12 @@ namespace UnityScreenNavigator
             if (_sheets.ContainsKey(sheetId) || _registrationsInProgress.ContainsKey(sheetId))
                 throw new ArgumentException($"The sheet with id '{sheetId}' already exists.", nameof(sheetId));
 
+            if (!IsDestroyed && !didAwake && !_isWatchingForDestructionBeforeAwake)
+            {
+                _isWatchingForDestructionBeforeAwake = true;
+                MonoBehaviourDestroyedEventDispatcher.WatchBeforeAwake(this, _loadedSheetOwner.ReleaseAllAfterStartingCleanup);
+            }
+
             var registration = new SheetRegistration();
             _registrationsInProgress.Add(sheetId, registration);
             try
@@ -366,13 +373,8 @@ namespace UnityScreenNavigator
             }
             catch
             {
-                // Hide it now because it is not destroyed until Cleanup finishes.
-                if (context.Sheet != null)
-                    context.Sheet.gameObject.SetActive(false);
-
-                if (RemoveFromRegisteredSheets(context.SheetId, context.Sheet))
-                    _loadedSheetOwner.CleanupAndReleaseAsync(context.Sheet, () => IsDestroyed).Forget();
-
+                RemoveFromRegisteredSheets(context.SheetId, context.Sheet);
+                DiscardSheet(context.Sheet);
                 throw;
             }
         }
@@ -388,6 +390,13 @@ namespace UnityScreenNavigator
             }
 
             sheetIds.Add(context.SheetId);
+        }
+
+        private void DiscardSheet(Sheet sheet)
+        {
+            // Hide it now because it is not destroyed until Cleanup finishes.
+            _loadedSheetOwner.Hide(sheet);
+            _loadedSheetOwner.CleanupAndReleaseAsync(sheet, () => IsDestroyed).Forget();
         }
 
         private bool RemoveFromRegisteredSheets(string sheetId, Sheet sheet)
@@ -409,9 +418,24 @@ namespace UnityScreenNavigator
             return true;
         }
 
+        private bool RemoveDestroyedSheet(string sheetId, Sheet sheet)
+        {
+            if (sheet != null || !RemoveFromRegisteredSheets(sheetId, sheet))
+                return false;
+
+            if (_registrationsInProgress.Remove(sheetId, out var registration))
+            {
+                registration.IsCanceled = true;
+                // A shown sheet has already finished loading.
+                registration.LoadCancellation.Dispose();
+            }
+
+            return true;
+        }
+
         private bool IsRegistered(string sheetId, Sheet sheet)
         {
-            return _sheets.TryGetValue(sheetId, out var registeredSheet) && registeredSheet == sheet;
+            return _sheets.TryGetValue(sheetId, out var registeredSheet) && ReferenceEquals(registeredSheet, sheet);
         }
 
         private void ThrowIfRegistrationCanceled(SheetRegistration registration)
@@ -460,15 +484,7 @@ namespace UnityScreenNavigator
                 // During the transition, the sheet may have been unregistered, or another sheet may have been registered with the same ID.
                 if (!IsDestroyed)
                 {
-                    removedDestroyedSheet = context.EnterSheet == null
-                                            && RemoveFromRegisteredSheets(sheetId, context.EnterSheet);
-                    if (removedDestroyedSheet && _registrationsInProgress.Remove(sheetId, out var registration))
-                    {
-                        registration.IsCanceled = true;
-                        // A shown sheet has already finished loading.
-                        registration.LoadCancellation.Dispose();
-                    }
-
+                    removedDestroyedSheet = RemoveDestroyedSheet(sheetId, context.EnterSheet);
                     ActiveSheetId = context.EnterSheet != null && IsRegistered(sheetId, context.EnterSheet)
                         ? sheetId
                         : null;
@@ -477,6 +493,8 @@ namespace UnityScreenNavigator
             catch (Exception exception)
             {
                 transitionExceptions.Add(exception);
+                if (!IsDestroyed)
+                    removedDestroyedSheet = RemoveDestroyedSheet(sheetId, context.EnterSheet);
             }
             finally
             {
@@ -488,7 +506,7 @@ namespace UnityScreenNavigator
                     transitionExceptions);
 
             if (removedDestroyedSheet)
-                _loadedSheetOwner.CleanupAndReleaseAsync(context.EnterSheet, () => IsDestroyed).Forget();
+                DiscardSheet(context.EnterSheet);
 
             ScreenTransitionExceptionHandler.ThrowFlattenedExceptions(transitionExceptions);
         }

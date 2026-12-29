@@ -49,7 +49,7 @@ namespace UnityScreenNavigator
         private bool IsDestroyed => _isDestroyed || this == null;
 
         private ResourcePreloader ResourcePreloader =>
-            _resourcePreloader ??= new ResourcePreloader(() => IsDestroyed);
+            _resourcePreloader ??= ResourcePreloader.CreateForContainer(this, () => IsDestroyed);
 
         /// <summary>
         ///     By default, <see cref="IAssetLoader" /> in <see cref="UnityScreenNavigatorSettings" /> is used.
@@ -454,6 +454,8 @@ namespace UnityScreenNavigator
             {
                 // Hide it now because it is not destroyed until Cleanup finishes.
                 context.EnterModal.CancelEnter();
+                if (context.EnterModal == null)
+                    _loadedModalOwner.Hide(context.EnterModal);
 
                 _loadedModalOwner.CleanupAndReleaseAsync(context.EnterModal, () => IsDestroyed).Forget();
                 throw;

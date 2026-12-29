@@ -2156,6 +2156,23 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Modal
             private static readonly bool[] CleanupSettings = { false, true };
 
             [Test]
+            public async Task 先読み完了後に一度も有効にせず破棄する_先読みしたアセットを解放する()
+            {
+                var container = _scene.CreateContainer<ModalContainer>(c => c.AssetLoader = _scene.AssetLoader,
+                    activate: false);
+                _scene.CreatePrefab("dialog");
+                await TransitionWaiter.WaitAsync(container.Preload("dialog"));
+                Assert.That(container.IsPreloaded("dialog"), Is.True);
+                Assert.That(_scene.AssetLoader.ReleaseCount("dialog"), Is.Zero);
+
+                Object.Destroy(container.gameObject);
+                await TransitionWaiter.WaitUntilAsync(() => container == null, "the inactive container to be destroyed");
+                await Awaitable.NextFrameAsync();
+
+                Assert.That(_scene.AssetLoader.ReleaseCount("dialog"), Is.EqualTo(1));
+            }
+
+            [Test]
             public async Task モーダルを保持している_設定に従って後始末しアセットと背景を解放する(
                 [ValueSource(nameof(CleanupSettings))] bool callCleanup)
             {
