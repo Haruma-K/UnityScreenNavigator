@@ -45,7 +45,8 @@ namespace UnityScreenNavigator
 
                 throwIfCanceledBeforeTracking?.Invoke();
 
-                _loadedScreens.Add(screen, new LoadedScreen(screen, assetHandle));
+                var destroyedEventDispatcher = instance.GetOrAddComponent<MonoBehaviourDestroyedEventDispatcher>();
+                _loadedScreens.Add(screen, new LoadedScreen(screen, assetHandle, destroyedEventDispatcher));
                 return screen;
             }
             catch
@@ -150,6 +151,9 @@ namespace UnityScreenNavigator
             if (!_loadedScreens.Remove(screen, out var loadedScreen))
                 return;
 
+            // Unity only calls OnDestroy on GameObjects that have previously been active.
+            loadedScreen.DestroyedEventDispatcher.Dispatch();
+
             if (screen != null)
                 Object.Destroy(screen.gameObject);
             loadedScreen.AssetHandle.DisposeAndLogException();
@@ -157,14 +161,17 @@ namespace UnityScreenNavigator
 
         private sealed class LoadedScreen
         {
-            public LoadedScreen(TScreen screen, AssetHandle<GameObject> assetHandle)
+            internal LoadedScreen(TScreen screen, AssetHandle<GameObject> assetHandle,
+                MonoBehaviourDestroyedEventDispatcher destroyedEventDispatcher)
             {
                 Screen = screen;
                 AssetHandle = assetHandle;
+                DestroyedEventDispatcher = destroyedEventDispatcher;
             }
 
             public TScreen Screen { get; }
             public AssetHandle<GameObject> AssetHandle { get; }
+            internal MonoBehaviourDestroyedEventDispatcher DestroyedEventDispatcher { get; }
 
             /// <summary>
             ///     True from the start of the initialization until the start of Cleanup.

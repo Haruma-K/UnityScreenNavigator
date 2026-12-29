@@ -370,6 +370,45 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Page
             }
 
             [Test]
+            public async Task WillPushEnterがキャンセルされる_Cleanupの完了を待たず入場ページの遷移を終える()
+            {
+                var container = CreateContainer();
+                RegisterPage("home");
+                var willPushEnter = new AwaitableCompletionSource();
+                var cleanup = new AwaitableCompletionSource();
+                var cleanupStarted = false;
+                RuntimePage page = null;
+                var push = container.Push("home", playAnimation: false, onLoad: loaded =>
+                {
+                    page = loaded.page;
+                    page.AddLifecycleEvent(onWillPushEnter: () => willPushEnter.Awaitable,
+                        onCleanup: () =>
+                        {
+                            cleanupStarted = true;
+                            return cleanup.Awaitable;
+                        });
+                }).AsTask();
+
+                try
+                {
+                    LogAssert.Expect(LogType.Exception, new Regex(nameof(OperationCanceledException)));
+                    willPushEnter.SetCanceled();
+                    await TransitionWaiter.WaitUntilAsync(() => push.IsCompleted, "the push to be canceled");
+
+                    Assert.That(push.IsCanceled, Is.True);
+                    Assert.That(cleanupStarted, Is.True);
+                    Assert.That(container.Pages, Is.Empty);
+                    Assert.That(container.IsInTransition, Is.False);
+                    Assert.That(page.IsTransitioning, Is.False);
+                    Assert.That(page.TransitionAnimationType, Is.Null);
+                }
+                finally
+                {
+                    cleanup.SetResult();
+                }
+            }
+
+            [Test]
             public async Task 失敗したページのCleanupも失敗する_Cleanupの例外はログに出し元の例外を返して破棄する()
             {
                 var container = CreateContainer();
@@ -1011,6 +1050,37 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Page
             }
 
             [Test]
+            public async Task WillPushEnterの待機中にコンテナを破棄する_Cleanup後に次の優先度の入場準備を始めない()
+            {
+                var container = CreateContainer();
+                RegisterPage("home");
+                var willPushEnter = new AwaitableCompletionSource();
+                var eventLog = new List<string>();
+                var settings = UnityScreenNavigatorSettings.Instance;
+                var previousCallCleanup = settings.CallCleanupWhenDestroy;
+                settings.CallCleanupWhenDestroy = true;
+                try
+                {
+                    var push = container.Push("home", playAnimation: false, onLoad: loaded =>
+                    {
+                        loaded.page.AddLifecycleEvent(onWillPushEnter: () => willPushEnter.Awaitable);
+                        loaded.page.AddLifecycleEvent(new RecordingPageLifecycleEvent(eventLog, "home"), priority: 1);
+                    }).AsTask();
+
+                    await DestroyContainerAsync(container);
+                    willPushEnter.SetResult();
+                    await TransitionWaiter.WaitUntilAsync(() => push.IsCompleted, "the push to be canceled");
+
+                    Assert.That(push.IsCanceled, Is.True);
+                    Assert.That(eventLog, Is.EqualTo(new[] { "home.Initialize", "home.Cleanup" }));
+                }
+                finally
+                {
+                    settings.CallCleanupWhenDestroy = previousCallCleanup;
+                }
+            }
+
+            [Test]
             public async Task WillPushEnterの待機中にコンテナのコンポーネントだけを破棄する_入場ページを残さずキャンセルを返す()
             {
                 var container = CreateContainer();
@@ -1416,6 +1486,41 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Page
             }
 
             [Test]
+            public async Task コンテナ破棄時のCleanupからPopする_退場処理を始めずキャンセルする()
+            {
+                var container = CreateContainer();
+                await PushPagesAsync(container, "home");
+                var receiver = _scene.Canvas.gameObject.AddComponent<RecordingPageCallbackReceiver>();
+                container.AddCallbackReceiver(receiver);
+                Task pop = null;
+                var eventLog = new List<string>();
+                var page = container.Pages["home"];
+                page.AddLifecycleEvent(new RecordingPageLifecycleEvent(eventLog, "home"));
+                page.AddLifecycleEvent(onCleanup: () =>
+                {
+                    pop = container.Pop(playAnimation: false).AsTask();
+                    return AwaitableUtility.Completed();
+                });
+                var settings = UnityScreenNavigatorSettings.Instance;
+                var previousCallCleanup = settings.CallCleanupWhenDestroy;
+                settings.CallCleanupWhenDestroy = true;
+                try
+                {
+                    Object.Destroy(container);
+                    await TransitionWaiter.WaitUntilAsync(() => container == null && pop?.IsCompleted == true,
+                        "the container to be destroyed and the pop to finish");
+
+                    Assert.That(pop.IsCanceled, Is.True);
+                    Assert.That(receiver.Calls, Is.Empty);
+                    Assert.That(eventLog, Is.EqualTo(new[] { "home.Cleanup" }));
+                }
+                finally
+                {
+                    settings.CallCleanupWhenDestroy = previousCallCleanup;
+                }
+            }
+
+            [Test]
             public async Task WillPopExitの待機中にコンテナを破棄する_全アセットを一度だけ解放する()
             {
                 var container = CreateContainer();
@@ -1638,6 +1743,66 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Page
 
         public sealed class CallbackReceiver : PageContainerTest
         {
+            [Test]
+            public async Task 非アクティブなページの初期化が失敗する_ページ指定のレシーバーを解除する()
+            {
+                var container = CreateContainer();
+                RegisterPage("home").gameObject.SetActive(false);
+                GameObject pageObject = null;
+
+                await TransitionWaiter.WaitForFailureAsync<InvalidOperationException>(() =>
+                    container.Push("home", playAnimation: false, onLoad: loaded =>
+                    {
+                        pageObject = loaded.page.gameObject;
+                        container.AddCallbackReceiver(loaded.page);
+                        loaded.page.AddLifecycleEvent(initialize: () => throw new InvalidOperationException());
+                    }));
+                await TransitionWaiter.WaitUntilAsync(() => pageObject == null, "the failed page to be destroyed");
+
+                var receiversField = typeof(PageContainer)
+                    .GetField("_callbackReceivers", BindingFlags.Instance | BindingFlags.NonPublic)
+                    ?? throw new MissingFieldException(typeof(PageContainer).FullName, "_callbackReceivers");
+                var receivers = (List<IPageContainerCallbackReceiver>)receiversField.GetValue(container);
+                Assert.That(receivers, Is.Empty);
+            }
+
+            [Test]
+            public async Task 初期化の待機中に非アクティブなページが破棄され初期化が失敗する_ページ指定のレシーバーを解除する()
+            {
+                var container = CreateContainer();
+                RegisterPage("home").gameObject.SetActive(false);
+                var initialize = new AwaitableCompletionSource();
+                var initializeStarted = false;
+                GameObject pageObject = null;
+                var transition = container.Push("home", playAnimation: false, onLoad: loaded =>
+                {
+                    pageObject = loaded.page.gameObject;
+                    container.AddCallbackReceiver(loaded.page);
+                    loaded.page.AddLifecycleEvent(initialize: () =>
+                    {
+                        initializeStarted = true;
+                        return initialize.Awaitable;
+                    });
+                }).AsTask();
+
+                await TransitionWaiter.WaitUntilAsync(() => initializeStarted, "initialization to start");
+                var receiversField = typeof(PageContainer)
+                    .GetField("_callbackReceivers", BindingFlags.Instance | BindingFlags.NonPublic)
+                    ?? throw new MissingFieldException(typeof(PageContainer).FullName, "_callbackReceivers");
+                var receivers = (List<IPageContainerCallbackReceiver>)receiversField.GetValue(container);
+                Assert.That(receivers, Has.Count.EqualTo(1));
+                Object.Destroy(pageObject);
+                await TransitionWaiter.WaitUntilAsync(() => pageObject == null, "the inactive page to be destroyed");
+
+                LogAssert.Expect(LogType.Exception, "InvalidOperationException: Initialize failed.");
+                var initializeException = new InvalidOperationException("Initialize failed.");
+                initialize.SetException(initializeException);
+                await TransitionWaiter.WaitUntilAsync(() => transition.IsCompleted, "the push to fail");
+
+                Assert.That(transition.Exception?.GetBaseException(), Is.SameAs(initializeException));
+                Assert.That(receivers, Is.Empty);
+            }
+
             [Test]
             public async Task ページ指定で登録したレシーバーの対象ページを破棄する_レシーバーが外れる()
             {

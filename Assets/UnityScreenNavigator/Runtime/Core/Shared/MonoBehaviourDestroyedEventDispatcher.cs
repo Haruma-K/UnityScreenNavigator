@@ -7,7 +7,14 @@ namespace UnityScreenNavigator
     {
         private void OnDestroy()
         {
-            OnDispatch?.Invoke();
+            Dispatch();
+        }
+
+        internal void Dispatch()
+        {
+            var onDispatch = OnDispatch;
+            OnDispatch = null;
+            onDispatch?.Invoke();
         }
 
         public event Action OnDispatch;

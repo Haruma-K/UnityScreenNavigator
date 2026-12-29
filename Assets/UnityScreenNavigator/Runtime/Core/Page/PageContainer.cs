@@ -417,8 +417,7 @@ namespace UnityScreenNavigator
             catch
             {
                 // Hide it now because it is not destroyed until Cleanup finishes.
-                if (context.EnterPage != null)
-                    context.EnterPage.gameObject.SetActive(false);
+                context.EnterPage.CancelEnter();
 
                 _loadedPageOwner.CleanupAndReleaseAsync(context.EnterPage, () => IsDestroyed).Forget();
                 throw;
@@ -427,12 +426,16 @@ namespace UnityScreenNavigator
 
         private async Awaitable PopToDestinationAsync(bool playAnimation, string destinationPageId)
         {
+            ThrowIfContainerDestroyed();
+
             var popCount = PagePopContext.CalculatePopCount(_orderedPageIds, destinationPageId);
             await PopAsync(playAnimation, popCount);
         }
 
         private async Awaitable PopAsync(bool playAnimation, int popCount = 1)
         {
+            ThrowIfContainerDestroyed();
+
             if (popCount < 1)
                 throw new ArgumentOutOfRangeException(nameof(popCount), popCount,
                     "Cannot transition because the pop count is less than 1.");
