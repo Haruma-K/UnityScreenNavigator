@@ -24,6 +24,8 @@ namespace UnityScreenNavigator.Tests.Shared
         /// </summary>
         public bool IgnoresCancellation { get; set; }
 
+        internal bool CompletesDuringCancellation { get; set; }
+
         public void Register(string key, GameObject prefab)
         {
             if (prefab == null)
@@ -75,7 +77,10 @@ namespace UnityScreenNavigator.Tests.Shared
             using (cancellationToken.Register(() =>
                    {
                        _pendingLoads.Remove(pendingLoad);
-                       pendingLoad.Completion.SetCanceled();
+                       if (CompletesDuringCancellation)
+                           pendingLoad.Completion.SetResult();
+                       else
+                           pendingLoad.Completion.SetCanceled();
                    }))
                 await pendingLoad.Completion.Awaitable;
         }

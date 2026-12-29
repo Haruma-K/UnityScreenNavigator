@@ -915,6 +915,22 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Page
             }
 
             [Test]
+            public async Task コンテナ破棄のキャンセル通知中にロードが失敗する_ロード例外を含むキャンセルを返す()
+            {
+                var container = CreateContainer();
+                _scene.AssetLoader.CompletesImmediately = false;
+                _scene.AssetLoader.CompletesDuringCancellation = true;
+                var transition = container.Push("missing", playAnimation: false);
+
+                await DestroyContainerAsync(container);
+                var (exception, _) = await WaitForExceptionAsync(container, transition);
+
+                Assert.That(exception, Is.InstanceOf<OperationCanceledException>());
+                Assert.That(exception.InnerException, Is.TypeOf<InvalidOperationException>()
+                    .With.Message.EqualTo("No GameObject prefab registered for 'missing'."));
+            }
+
+            [Test]
             public async Task キャンセルに応じないロード中にコンテナを破棄する_完了を待たず終了し遅れて届いたアセットを解放する()
             {
                 var container = CreateContainer();
@@ -1967,6 +1983,24 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Page
                 Assert.That(exception, Is.InstanceOf<OperationCanceledException>());
                 Assert.That(container.IsPreloadRequested("home"), Is.False);
                 Assert.That(_scene.AssetLoader.PendingLoadCount("home"), Is.Zero);
+            }
+
+            [Test]
+            public async Task キャンセル通知中にロードが成功する_先読みをキャンセルしてアセットを一度だけ解放する()
+            {
+                var container = CreateContainer();
+                RegisterPage("home");
+                _scene.AssetLoader.CompletesImmediately = false;
+                _scene.AssetLoader.CompletesDuringCancellation = true;
+                var preload = container.Preload("home");
+                LogAssert.Expect(LogType.Exception, new Regex(nameof(OperationCanceledException)));
+
+                container.ReleasePreloaded("home");
+
+                var (exception, _) = await WaitForExceptionAsync(container, preload);
+                Assert.That(exception, Is.InstanceOf<OperationCanceledException>());
+                Assert.That(container.IsPreloadRequested("home"), Is.False);
+                Assert.That(_scene.AssetLoader.ReleaseCount("home"), Is.EqualTo(1));
             }
 
             [Test]

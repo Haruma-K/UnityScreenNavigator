@@ -213,6 +213,21 @@ namespace UnityScreenNavigator.Tests.EditMode.Core.Shared
             }
 
             [Test]
+            public async Task キャンセル通知中にロードが成功する_先読みをキャンセルしてハンドルを一度だけ解放する()
+            {
+                _assetLoader.CompletesImmediately = false;
+                _assetLoader.CompletesDuringCancellation = true;
+                var preload = _resourcePreloader.Preload(ResourceKey, () => _assetLoader);
+                LogAssert.Expect(LogType.Exception, $"OperationCanceledException: {ReleasedCancellationMessage}");
+
+                _resourcePreloader.ReleaseAllPreloadedResources();
+
+                Assert.That(await CapturePreloadExceptionAsync(preload), Is.TypeOf<OperationCanceledException>());
+                Assert.That(_resourcePreloader.IsPreloadRequested(ResourceKey), Is.False);
+                Assert.That(_assetLoader.ReleaseCount(ResourceKey), Is.EqualTo(1));
+            }
+
+            [Test]
             public async Task コンテナが破棄済み_例外をログに出さずすべての先読みを解除する()
             {
                 const string pendingKey = "pending";
