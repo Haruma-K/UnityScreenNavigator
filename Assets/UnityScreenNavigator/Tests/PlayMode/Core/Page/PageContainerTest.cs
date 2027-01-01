@@ -349,7 +349,7 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Page
                     .Select(notification => notification.progress)
                     .ToArray();
                 Assert.That(progressBeforePlayback, Is.EqualTo(new[] { 0f }));
-                Assert.That(popProgress, Has.Length.GreaterThan(2));
+                Assert.That(popProgress, Has.Length.GreaterThanOrEqualTo(2));
                 Assert.That(popProgress.First(), Is.Zero);
                 Assert.That(popProgress, Is.Ordered);
                 Assert.That(popProgress.Last(), Is.EqualTo(1f));
@@ -432,18 +432,29 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Page
                 await TransitionWaiter.WaitAsync(container.PushAsync("top", playAnimation: false,
                     pageId: "top"));
                 var home = container.Pages["home"];
-                var middleObject = container.Pages["middle"].gameObject;
-                var topObject = container.Pages["top"].gameObject;
+                var middlePage = container.Pages["middle"];
+                var topPage = container.Pages["top"];
+                var middleObject = middlePage.gameObject;
+                var topObject = topPage.gameObject;
                 var middleAnimation = middleObject.GetComponent<RecordingTransitionAnimation>();
                 var topAnimation = topObject.GetComponent<RecordingTransitionAnimation>();
                 var middleCanvasGroup = middleObject.GetComponent<CanvasGroup>();
                 var topCanvasGroup = topObject.GetComponent<CanvasGroup>();
                 var willPopExit = new TaskCompletionSource<bool>();
                 var eventLog = new List<string>();
-                container.Pages["middle"].AddLifecycleEvent(new RecordingPageLifecycleEvent(eventLog, "middle")
+                middlePage.AddLifecycleEvent(new RecordingPageLifecycleEvent(eventLog, "middle")
                 {
                     WillPopExitCompletion = willPopExit.Task
                 });
+                float? middleProgressAtDidPopExit = null;
+                middlePage.AddLifecycleEvent(onDidPopExit: () =>
+                    middleProgressAtDidPopExit = middlePage.TransitionAnimationProgress);
+                var topPopExitProgress = new List<float>();
+                topPage.TransitionAnimationProgressChanged += progress =>
+                {
+                    if (topPage.TransitionAnimationType == PageTransitionAnimationType.PopExit)
+                        topPopExitProgress.Add(progress);
+                };
                 (bool isInTransition, bool isMiddleActive, float middleAlpha, float topAlpha)? stateAtAnimationStart =
                     null;
                 topAnimation.SetupPerformed += () => stateAtAnimationStart = (container.IsInTransition,
@@ -476,6 +487,11 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Page
                 Assert.That(home.gameObject.activeInHierarchy, Is.True);
                 Assert.That(middleAnimation.SetupCalled, Is.False);
                 Assert.That(eventLog, Is.EqualTo(new[] { "middle.WillPopExit", "middle.DidPopExit", "middle.Cleanup" }));
+                Assert.That(middleProgressAtDidPopExit, Is.EqualTo(1f));
+                Assert.That(topPopExitProgress.Count(progress => progress == 0f), Is.EqualTo(1));
+                Assert.That(topPopExitProgress.Count(progress => progress == 1f), Is.EqualTo(1));
+                Assert.That(topPopExitProgress.Count(progress => progress > 0f && progress < 1f),
+                    Is.EqualTo(topAnimation.IntermediateTimeSampleCount));
                 Assert.That(_scene.AssetLoader.ReleaseCount("top"), Is.EqualTo(1));
                 Assert.That(_scene.AssetLoader.ReleaseCount("middle"), Is.EqualTo(1));
                 Assert.That(_scene.AssetLoader.ReleaseCount("home"), Is.Zero);

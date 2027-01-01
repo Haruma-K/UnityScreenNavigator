@@ -6,6 +6,7 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Shared
     {
         public override float Duration => 0.1f;
         public float LastTime { get; private set; }
+        public int IntermediateTimeSampleCount { get; private set; }
         public bool SetupCalled { get; private set; }
         internal event Action SetupPerformed;
 
@@ -18,6 +19,8 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Shared
         public override void SetTime(float time)
         {
             LastTime = time;
+            if (time > 0f && time < Duration)
+                IntermediateTimeSampleCount++;
         }
     }
 }
