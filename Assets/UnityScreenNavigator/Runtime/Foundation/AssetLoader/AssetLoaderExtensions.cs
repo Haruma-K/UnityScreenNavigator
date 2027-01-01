@@ -8,46 +8,18 @@ namespace UnityScreenNavigator
     internal static class AssetLoaderExtensions
     {
         /// <summary>
-        ///     Stops waiting as soon as cancellation is requested, even if the loader ignores the request.
-        ///     Any handle returned after cancellation is disposed of because the caller never receives it.
-        ///     The result is always returned on the main thread, even if the loader finishes on another thread.
+        ///     Resumes the caller on the main thread even if the loader finishes on another thread.
         /// </summary>
         internal static async Awaitable<AssetHandle<T>> LoadUntilCanceledAsync<T>(this IAssetLoader assetLoader,
             string resourceKey, CancellationToken cancellationToken) where T : Object
         {
-            cancellationToken.ThrowIfCancellationRequested();
-
-            // Completed by either the load or the cancellation, whichever comes first.
-            var loadCompletion = new AwaitableCompletionSource<AssetHandle<T>>();
-            using (cancellationToken.Register(() => loadCompletion.TrySetCanceled()))
+            try
             {
-                Load();
-                return await loadCompletion.Awaitable;
+                return await assetLoader.LoadAsync<T>(resourceKey, cancellationToken);
             }
-
-            async void Load()
+            finally
             {
-                AssetHandle<T> assetHandle = null;
-                Exception loadException = null;
-                try
-                {
-                    assetHandle = await assetLoader.LoadAsync<T>(resourceKey, cancellationToken);
-                    if (assetHandle == null)
-                        loadException = new InvalidOperationException(
-                            $"The asset loader returned null instead of the handle (Key: {resourceKey}).");
-                }
-                catch (Exception exception)
-                {
-                    loadException = exception;
-                }
-
                 await Awaitable.MainThreadAsync();
-
-                // The loader's cancellation callback can finish the load before our callback runs.
-                if (loadException != null)
-                    loadCompletion.TrySetException(loadException);
-                else if (cancellationToken.IsCancellationRequested || !loadCompletion.TrySetResult(assetHandle))
-                    assetHandle.DisposeAndLogException();
             }
         }
 

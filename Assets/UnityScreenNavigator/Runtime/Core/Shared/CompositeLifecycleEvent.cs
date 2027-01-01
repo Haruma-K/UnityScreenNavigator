@@ -56,7 +56,7 @@ namespace UnityScreenNavigator
         /// <summary>
         ///     Runs lifecycle events in ascending order of priority and waits for them to finish.
         ///     If an event fails, the caller receives the exception and events at later priorities are skipped.
-        ///     If Cleanup starts, events already in progress finish before the remaining events are canceled.
+        ///     If Cleanup starts, events at later priorities are skipped.
         /// </summary>
         public async Awaitable ExecuteLifecycleEventsSequentially(Func<TLifecycleEvent, Awaitable> execute)
         {
@@ -64,16 +64,8 @@ namespace UnityScreenNavigator
             while (priority.HasValue && !_hasStartedCleanup)
             {
                 // Lifecycle events with the same priority run in parallel.
-                await LifecycleEventExecutor.ExecuteInParallel(GetItems(priority.Value), ExecuteUnlessCleaningUp);
+                await LifecycleEventExecutor.ExecuteInParallel(GetItems(priority.Value), execute);
                 priority = FindNextPriority(priority);
-            }
-
-            ThrowIfCleanupStarted();
-
-            Awaitable ExecuteUnlessCleaningUp(TLifecycleEvent item)
-            {
-                ThrowIfCleanupStarted();
-                return execute(item);
             }
         }
 
@@ -103,7 +95,6 @@ namespace UnityScreenNavigator
         /// <summary>
         ///     Executes the lifecycle events in ascending order of priority, and in the order of registration within the same priority.
         ///     If a lifecycle event fails, the exception is passed to the caller and the remaining lifecycle events are not executed.
-        ///     Starting Cleanup skips the remaining events and completes the notification normally.
         /// </summary>
         public void ExecuteLifecycleEventsSequentially(Action<TLifecycleEvent> execute)
         {
@@ -112,20 +103,9 @@ namespace UnityScreenNavigator
             {
                 // The items may be modified by the lifecycle events, so enumerate a copy.
                 foreach (var item in GetItems(priority.Value).ToArray())
-                {
-                    if (_hasStartedCleanup)
-                        return;
-
                     execute(item);
-                }
                 priority = FindNextPriority(priority);
             }
-        }
-
-        private void ThrowIfCleanupStarted()
-        {
-            if (_hasStartedCleanup)
-                throw new OperationCanceledException("The lifecycle event was canceled because screen cleanup has started.");
         }
     }
 }

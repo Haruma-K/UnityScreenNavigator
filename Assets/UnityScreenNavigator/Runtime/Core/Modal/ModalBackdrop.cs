@@ -114,16 +114,11 @@ namespace UnityScreenNavigator
             {
                 TransitionAnimationObject.DestroyRuntimeInstance(anim);
 
-                // If the backdrop has already been destroyed when the animation fails, there is no state left to apply.
-                // Accessing the backdrop would mask the animation exception.
-                if (animationSucceeded || this != null)
-                {
-                    // Preserve the final alpha if the animation succeeds.
-                    if (!animationSucceeded)
-                        _canvasGroup.alpha = 1;
+                // Preserve the final alpha if the animation succeeds.
+                if (!animationSucceeded)
+                    _canvasGroup.alpha = 1;
 
-                    _rectTransform.FillParent(_parentTransform);
-                }
+                _rectTransform.FillParent(_parentTransform);
             }
         }
 
@@ -134,7 +129,6 @@ namespace UnityScreenNavigator
             _canvasGroup.alpha = 1;
 
             ITransitionAnimation anim = null;
-            var animationSucceeded = false;
             try
             {
                 if (playAnimation)
@@ -146,20 +140,13 @@ namespace UnityScreenNavigator
                         await anim.PlayAsync();
                     }
                 }
-
-                animationSucceeded = true;
             }
             finally
             {
                 TransitionAnimationObject.DestroyRuntimeInstance(anim);
 
-                // If the backdrop has already been destroyed when the animation fails, there is no state left to apply.
-                // Accessing the backdrop would mask the animation exception.
-                if (animationSucceeded || this != null)
-                {
-                    _canvasGroup.alpha = 0;
-                    gameObject.SetActive(false);
-                }
+                _canvasGroup.alpha = 0;
+                gameObject.SetActive(false);
             }
         }
 

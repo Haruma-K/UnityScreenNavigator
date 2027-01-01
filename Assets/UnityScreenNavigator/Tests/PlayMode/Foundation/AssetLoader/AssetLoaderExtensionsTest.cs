@@ -33,16 +33,6 @@ namespace UnityScreenNavigator.Tests.PlayMode.Foundation.AssetLoader
         public sealed class LoadUntilCanceledAsync
         {
             [Test]
-            public void ローダーがハンドルの代わりにnullを返す_InvalidOperationExceptionを返す()
-            {
-                var assetLoader = new AssetLoaderReturningNull();
-
-                var load = assetLoader.LoadUntilCanceledAsync<GameObject>("home", CancellationToken.None).AsTask();
-
-                Assert.That(load.Exception?.InnerException, Is.TypeOf<InvalidOperationException>());
-            }
-
-            [Test]
             public async Task ローダーが別スレッドで完了する_メインスレッドで結果を返す()
             {
                 var asset = new GameObject("home");
@@ -65,17 +55,6 @@ namespace UnityScreenNavigator.Tests.PlayMode.Foundation.AssetLoader
                 finally
                 {
                     Object.Destroy(asset);
-                }
-            }
-
-            private sealed class AssetLoaderReturningNull : IAssetLoader
-            {
-                public Awaitable<AssetHandle<T>> LoadAsync<T>(string key,
-                    CancellationToken cancellationToken = default) where T : Object
-                {
-                    var completionSource = new AwaitableCompletionSource<AssetHandle<T>>();
-                    completionSource.SetResult(null);
-                    return completionSource.Awaitable;
                 }
             }
 

@@ -441,7 +441,7 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Sheet
             }
 
             [Test]
-            public async Task キャンセルに応じないロード中にコンテナを破棄する_完了を待たず終了し遅れて届いたアセットを解放する()
+            public async Task キャンセルに応じないロード中にコンテナを破棄する_遅れて届いたアセットを解放してキャンセルを返す()
             {
                 var container = CreateContainer();
                 _scene.CreatePrefab("home");
@@ -451,10 +451,10 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Sheet
                 var registration = container.Register("home", onLoad: loadedSheets.Add);
 
                 await DestroyContainerAsync(container);
+                _scene.AssetLoader.CompleteLoad("home");
                 var exception = await WaitForExceptionAsync(registration);
                 Assert.That(exception, Is.InstanceOf<OperationCanceledException>());
 
-                _scene.AssetLoader.CompleteLoad("home");
                 Assert.That(loadedSheets, Is.Empty);
                 Assert.That(_scene.AssetLoader.ReleaseCount("home"), Is.EqualTo(1));
                 LogAssert.NoUnexpectedReceived();
@@ -537,7 +537,7 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Sheet
             }
 
             [Test]
-            public async Task Initializeがコンテナの破棄後に失敗する_Initializeの例外を含むキャンセルを返す()
+            public async Task Initializeがコンテナの破棄後に失敗する_キャンセルを返す()
             {
                 var container = CreateContainer();
                 _scene.CreatePrefab("home");
@@ -550,7 +550,7 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Sheet
                 var exception = await WaitForExceptionAsync(registration);
 
                 Assert.That(exception, Is.InstanceOf<OperationCanceledException>());
-                Assert.That(exception.InnerException, Is.SameAs(initializeException));
+                Assert.That(exception.InnerException, Is.Null);
                 Assert.That(_scene.AssetLoader.ReleaseCount("home"), Is.EqualTo(1));
                 LogAssert.NoUnexpectedReceived();
             }
@@ -894,10 +894,7 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Sheet
                 var home = container.Sheets["home"];
                 var details = container.Sheets["details"];
                 var homeCanvasGroup = home.GetComponent<CanvasGroup>();
-                var homeRect = (RectTransform)home.transform;
                 homeCanvasGroup.alpha = 0.5f;
-                homeRect.anchoredPosition = Vector2.left * 100f;
-                homeRect.localScale = Vector3.one * 2f;
                 var receiver = AddRecordingReceiver(container, failingEvent);
                 var homeListener = new RecordingSheetLifecycleEvent(receiver.EventLog, "home")
                 {
@@ -921,8 +918,6 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Sheet
                 Assert.That(container.Sheets.Keys, Is.EquivalentTo(new[] { "home", "details" }));
                 Assert.That(home.gameObject.activeInHierarchy, Is.True);
                 Assert.That(homeCanvasGroup.alpha, Is.EqualTo(0.5f));
-                Assert.That(homeRect.anchoredPosition, Is.EqualTo(Vector2.left * 100f));
-                Assert.That(homeRect.localScale, Is.EqualTo(Vector3.one * 2f));
                 Assert.That(home.IsTransitioning, Is.False);
                 Assert.That(home.TransitionAnimationType, Is.Null);
                 Assert.That(home.TransitionAnimationProgress, Is.EqualTo(1f));
@@ -1437,7 +1432,7 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Sheet
             }
 
             [Test]
-            public async Task 入場アニメーションがコンテナの破棄後に失敗する_アニメーションの例外を含むキャンセルを返す()
+            public async Task 入場アニメーションがコンテナの破棄後に失敗する_キャンセルを返す()
             {
                 var container = CreateContainer();
                 await RegisterSheetsAsync(container, "home");
@@ -1455,7 +1450,7 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Sheet
                     container.Show("home", playAnimation: true));
 
                 Assert.That(exception, Is.InstanceOf<OperationCanceledException>());
-                Assert.That(exception.InnerException, Is.SameAs(animationException));
+                Assert.That(exception.InnerException, Is.Null);
                 Assert.That(isInTransition, Is.False);
                 Assert.That(eventLog, Does.Not.Contain("home.DidEnter"));
                 Assert.That(_scene.AssetLoader.ReleaseCount("home"), Is.EqualTo(1));
@@ -1777,20 +1772,19 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Sheet
             }
 
             [Test]
-            public async Task Hide中に退場シートが外部から破棄される_遷移ロックを解除して画面ID付きの例外を返す()
+            public async Task Hide中に退場シートが外部から破棄される_遷移ロックを解除してMissingReferenceExceptionを返す()
             {
                 var container = CreateContainer();
                 await RegisterSheetsAsync(container, "home");
                 await TransitionWaiter.WaitAsync(container.Show("home", playAnimation: false));
                 var home = container.Sheets["home"];
                 home.AddLifecycleEvent(onDidExit: () => Object.DestroyImmediate(home.gameObject));
-                const string message = "The sheet with id 'home' was destroyed outside the container.";
 
-                LogAssert.Expect(LogType.Exception, $"InvalidOperationException: {message}");
+                LogAssert.Expect(LogType.Exception, new Regex("^MissingReferenceException:"));
                 var (exception, isInTransition) = await WaitForExceptionAsync(container,
                     container.Hide(playAnimation: false));
 
-                Assert.That(exception, Is.TypeOf<InvalidOperationException>().With.Message.EqualTo(message));
+                Assert.That(exception, Is.TypeOf<MissingReferenceException>());
                 Assert.That(isInTransition, Is.False);
             }
 

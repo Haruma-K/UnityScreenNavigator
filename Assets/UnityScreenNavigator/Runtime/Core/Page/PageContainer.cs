@@ -107,10 +107,6 @@ namespace UnityScreenNavigator
 
                 // The transition handler is null if Awake failed before creating it.
                 _transitionHandler?.End();
-
-                // Restore the CanvasGroup when only the container component is destroyed.
-                if (_isInteractionLocked)
-                    ((IScreenContainer)this).SetInteractionLocked(false);
             }
         }
 
@@ -291,9 +287,7 @@ namespace UnityScreenNavigator
                 _transitionHandler.End();
             }
 
-            if (IsDestroyed)
-                throw ScreenTransitionExceptionHandler.CreateContainerDestroyedExceptionFromTransitionExceptions(
-                    transitionExceptions);
+            ThrowIfContainerDestroyed();
 
             // Resource cleanup isn't tied to the transition itself, so it should be handled asynchronously in the background.
             _loadedPageOwner.CleanupAndReleaseAsync(removedPages, () => IsDestroyed).Forget();
@@ -382,9 +376,7 @@ namespace UnityScreenNavigator
                 _transitionHandler.End();
             }
 
-            if (IsDestroyed)
-                throw ScreenTransitionExceptionHandler.CreateContainerDestroyedExceptionFromTransitionExceptions(
-                    transitionExceptions);
+            ThrowIfContainerDestroyed();
 
             // Resource cleanup isn't tied to the transition itself, so it should be handled asynchronously in the background.
             _loadedPageOwner.CleanupAndReleaseAsync(removedPages, () => IsDestroyed).Forget();

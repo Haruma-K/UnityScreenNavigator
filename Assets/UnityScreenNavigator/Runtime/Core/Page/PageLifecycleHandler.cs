@@ -35,11 +35,6 @@ namespace UnityScreenNavigator
                 operations.Add(context.EnterPage.BeforeEnter(true));
 
                 await AwaitableExtensions.WhenAll(operations.ToArray());
-
-                // The container cancels the transition when destroyed.
-                // The transform survives if only the container component is destroyed.
-                if (_isContainerDestroyed())
-                    return;
             }
             catch
             {
