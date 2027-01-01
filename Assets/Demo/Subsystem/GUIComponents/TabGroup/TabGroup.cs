@@ -62,7 +62,7 @@ namespace Demo.Subsystem.GUIComponents.TabGroup
                     .AsObservable()
                     .Subscribe(_ =>
                     {
-                        if (sheetContainer.IsInTransition)
+                        if (!IsInitialized || sheetContainer.IsInTransition)
                             return;
 
                         if (sheetContainer.ActiveSheetId == _indexToSheetIdMap[index])

@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
@@ -16,13 +16,15 @@ namespace UnityScreenNavigator
 
         private readonly List<ISheetContainerCallbackReceiver> _callbackReceivers = new();
 
+        // Avoid destroyCancellationToken because OnDestroy must release the sheets before canceling the load.
+        private readonly CancellationTokenSource _destroyCancellation = new();
+
         // All the sheets that the container has to destroy. In addition to the registered sheets,
         // this includes the sheets waiting for Cleanup after their registration fails.
         private readonly LoadedScreenOwner<Sheet> _loadedSheetOwner =
             new("sheet", sheet => sheet.BeforeRelease());
 
-        // The key is the sheet ID, which is reserved when registration starts, before the sheet loads.
-        private readonly Dictionary<string, SheetRegistration> _registrationsInProgress = new();
+        private readonly HashSet<string> _registeringSheetIds = new();
 
         // Sheet IDs for each resource key in registration order. ShowByResourceKey uses the last ID.
         private readonly Dictionary<string, List<string>> _sheetNameToIds = new();
@@ -101,10 +103,7 @@ namespace UnityScreenNavigator
 
             _canvasGroup = gameObject.GetOrAddComponent<CanvasGroup>();
             _interactable = _canvasGroup.interactable;
-            _lifecycleHandler = new SheetLifecycleHandler(
-                _callbackReceivers,
-                () => IsDestroyed,
-                IsRegistered);
+            _lifecycleHandler = new SheetLifecycleHandler(_callbackReceivers, () => IsDestroyed);
 
             if (!string.IsNullOrWhiteSpace(_name)) Registry.AddName(_name, this);
             _transitionHandler = new ScreenContainerTransitionHandler(this);
@@ -116,13 +115,18 @@ namespace UnityScreenNavigator
 
         private void OnDestroy()
         {
+            // The watcher can also report destruction if Awake and OnDestroy occur in the same frame.
+            if (_isDestroyed)
+                return;
+
             _isDestroyed = true;
-            var canceledRegistrations = RemoveRegistrationsInProgress();
+            _sheets.Clear();
+            _sheetNameToIds.Clear();
+            _registeringSheetIds.Clear();
+            ActiveSheetId = null;
 
             try
             {
-                // UnregisterAll clears the IDs. Keep them here so Show reports that the container was destroyed
-                // instead of treating a registered ID as unknown.
                 _loadedSheetOwner.ReleaseAllAfterStartingCleanup();
 
                 Registry.RemoveName(_name, this);
@@ -132,7 +136,7 @@ namespace UnityScreenNavigator
             {
                 Registry.RemoveInstance(this);
 
-                CancelLoads(canceledRegistrations);
+                _destroyCancellation.CancelAndLogException();
 
                 // The transition handler is null if Awake failed before creating it.
                 _transitionHandler?.End();
@@ -231,37 +235,31 @@ namespace UnityScreenNavigator
 
             sheetId ??= Guid.NewGuid().ToString();
 
-            if (_sheets.ContainsKey(sheetId) || _registrationsInProgress.ContainsKey(sheetId))
+            if (_sheets.ContainsKey(sheetId) || _registeringSheetIds.Contains(sheetId))
                 throw new ArgumentException($"The sheet with id '{sheetId}' already exists.", nameof(sheetId));
 
             if (!IsDestroyed && !didAwake && !_isWatchingForDestructionBeforeAwake)
             {
                 _isWatchingForDestructionBeforeAwake = true;
-                MonoBehaviourDestroyedEventDispatcher.WatchBeforeAwake(this, _loadedSheetOwner.ReleaseAllAfterStartingCleanup);
+                MonoBehaviourDestroyedEventDispatcher.WatchBeforeAwake(this, OnDestroy);
             }
 
-            var registration = new SheetRegistration();
-            _registrationsInProgress.Add(sheetId, registration);
+            _registeringSheetIds.Add(sheetId);
             try
             {
-                var sheet = await LoadSheetAsync(sheetType, resourceKey, registration);
+                var sheet = await LoadSheetAsync(sheetType, resourceKey);
                 var context = new SheetRegisterContext(resourceKey, sheetId, sheet);
-                await AddAndInitializeSheetAsync(context, registration, onLoad);
+                await AddAndInitializeSheetAsync(context, onLoad);
                 return sheetId;
             }
-            catch (Exception exception) when (IsDestroyed || registration.IsCanceled)
+            catch (Exception exception) when (IsDestroyed)
             {
                 // If the exception represents cancellation, there is no failure to report.
                 throw CreateRegistrationCanceledException(exception is OperationCanceledException ? null : exception);
             }
             finally
             {
-                // Canceled registrations have already been removed, and another registration may be using the same ID.
-                if (!registration.IsCanceled)
-                {
-                    _registrationsInProgress.Remove(sheetId);
-                    registration.LoadCancellation.Dispose();
-                }
+                _registeringSheetIds.Remove(sheetId);
             }
         }
 
@@ -271,7 +269,6 @@ namespace UnityScreenNavigator
         /// </summary>
         private async Awaitable AddAndInitializeSheetAsync(
             SheetRegisterContext context,
-            SheetRegistration registration,
             Action<(string sheetId, Sheet sheet)> onLoad
         )
         {
@@ -279,19 +276,18 @@ namespace UnityScreenNavigator
             {
                 AddToRegisteredSheets(context);
                 onLoad?.Invoke((context.SheetId, context.Sheet));
-                ThrowIfRegistrationCanceled(registration);
+                ThrowIfRegistrationCanceled();
 
                 _loadedSheetOwner.MarkInitializationStarted(context.Sheet);
                 await context.Sheet.AfterLoad((RectTransform)transform);
-                if (context.Sheet == null)
-                    throw CreateRegistrationCanceledException();
-
-                ThrowIfRegistrationCanceled(registration);
+                ThrowIfRegistrationCanceled();
             }
             catch
             {
-                RemoveFromRegisteredSheets(context.SheetId, context.Sheet);
-                DiscardSheet(context.Sheet);
+                RemoveFromRegisteredSheets(context);
+                // Hide the sheet now because it is not destroyed until Cleanup finishes.
+                _loadedSheetOwner.Hide(context.Sheet);
+                _loadedSheetOwner.CleanupAndReleaseAsync(context.Sheet, () => IsDestroyed).Forget();
                 throw;
             }
         }
@@ -309,69 +305,35 @@ namespace UnityScreenNavigator
             sheetIds.Add(context.SheetId);
         }
 
-        private void DiscardSheet(Sheet sheet)
+        private void RemoveFromRegisteredSheets(SheetRegisterContext context)
         {
-            // Hide the sheet now because it is not destroyed until Cleanup finishes.
-            _loadedSheetOwner.Hide(sheet);
-            _loadedSheetOwner.CleanupAndReleaseAsync(sheet, () => IsDestroyed).Forget();
-        }
-
-        private bool RemoveFromRegisteredSheets(string sheetId, Sheet sheet)
-        {
-            // After UnregisterAll, another sheet may have been registered with the same ID.
-            if (!IsRegistered(sheetId, sheet))
-                return false;
-
-            var registration = _sheetNameToIds.First(entry => entry.Value.Contains(sheetId));
-            _sheets.Remove(sheetId);
-            registration.Value.Remove(sheetId);
-            if (registration.Value.Count == 0)
-                _sheetNameToIds.Remove(registration.Key);
-
-            // The sheet can be shown before its initialization finishes.
-            if (ActiveSheetId == sheetId)
-                ActiveSheetId = null;
-
-            return true;
-        }
-
-        private bool RemoveDestroyedSheet(string sheetId, Sheet sheet)
-        {
-            if (sheet != null || !RemoveFromRegisteredSheets(sheetId, sheet))
-                return false;
-
-            if (_registrationsInProgress.Remove(sheetId, out var registration))
+            _sheets.Remove(context.SheetId);
+            if (_sheetNameToIds.TryGetValue(context.ResourceKey, out var sheetIds))
             {
-                registration.IsCanceled = true;
-                // A sheet has already finished loading by the time it is shown.
-                registration.LoadCancellation.Dispose();
+                sheetIds.Remove(context.SheetId);
+                if (sheetIds.Count == 0)
+                    _sheetNameToIds.Remove(context.ResourceKey);
             }
-
-            return true;
         }
 
-        private bool IsRegistered(string sheetId, Sheet sheet)
+        private void ThrowIfRegistrationCanceled()
         {
-            return _sheets.TryGetValue(sheetId, out var registeredSheet) && ReferenceEquals(registeredSheet, sheet);
-        }
-
-        private void ThrowIfRegistrationCanceled(SheetRegistration registration)
-        {
-            if (IsDestroyed || registration.IsCanceled)
+            if (IsDestroyed)
                 throw CreateRegistrationCanceledException();
         }
 
-        private OperationCanceledException CreateRegistrationCanceledException(Exception innerException = null)
+        private static OperationCanceledException CreateRegistrationCanceledException(Exception innerException = null)
         {
             return new OperationCanceledException(
-                IsDestroyed
-                    ? "The registration was canceled because the container has been destroyed."
-                    : "The registration was canceled because the sheet is no longer registered.",
+                "The registration was canceled because the container has been destroyed.",
                 innerException);
         }
 
         private async Awaitable ShowByResourceKeyAsync(string resourceKey, bool playAnimation)
         {
+            if (IsDestroyed)
+                throw new InvalidOperationException("Cannot transition because the container has been destroyed.");
+
             if (!_sheetNameToIds.TryGetValue(resourceKey, out var sheetIds))
                 throw new ArgumentException($"The sheet with resource key '{resourceKey}' is not registered.",
                     nameof(resourceKey));
@@ -382,6 +344,13 @@ namespace UnityScreenNavigator
 
         private async Awaitable ShowAsync(string sheetId, bool playAnimation)
         {
+            if (IsDestroyed)
+                throw new InvalidOperationException("Cannot transition because the container has been destroyed.");
+
+            if (_registeringSheetIds.Contains(sheetId))
+                throw new InvalidOperationException(
+                    $"Cannot show the sheet with id '{sheetId}' because it is still being registered.");
+
             if (ActiveSheetId != null && ActiveSheetId == sheetId)
                 throw new InvalidOperationException(
                     "Cannot transition because the sheet is already active.");
@@ -391,8 +360,6 @@ namespace UnityScreenNavigator
             _transitionHandler.Begin();
 
             var transitionExceptions = new List<Exception>();
-            var removedDestroyedEnterSheet = false;
-            var removedDestroyedExitSheet = false;
             try
             {
                 await _lifecycleHandler.BeforeShow(context);
@@ -401,26 +368,15 @@ namespace UnityScreenNavigator
                 // The transition is committed here. Even if the subsequent steps fail, it proceeds to the final state.
                 transitionExceptions.AddRange(await _lifecycleHandler.ExecuteShow(context, playAnimation));
 
-                // During the transition, the sheet may have been unregistered, or another sheet may have been registered with the same ID.
                 if (!IsDestroyed)
-                {
-                    removedDestroyedEnterSheet = RemoveDestroyedSheet(sheetId, context.EnterSheet);
-                    ActiveSheetId = context.EnterSheet != null && IsRegistered(sheetId, context.EnterSheet)
-                        ? sheetId
-                        : null;
-                }
+                    ActiveSheetId = context.SheetId;
             }
             catch (Exception exception)
             {
                 transitionExceptions.Add(exception);
-                if (!IsDestroyed)
-                    removedDestroyedEnterSheet = RemoveDestroyedSheet(sheetId, context.EnterSheet);
             }
             finally
             {
-                if (!IsDestroyed && context.ExitSheetId != null)
-                    removedDestroyedExitSheet = RemoveDestroyedSheet(context.ExitSheetId, context.ExitSheet);
-
                 _transitionHandler.End();
             }
 
@@ -428,17 +384,15 @@ namespace UnityScreenNavigator
                 throw ScreenTransitionExceptionHandler.CreateContainerDestroyedExceptionFromTransitionExceptions(
                     transitionExceptions);
 
-            if (removedDestroyedEnterSheet)
-                DiscardSheet(context.EnterSheet);
-
-            if (removedDestroyedExitSheet)
-                DiscardSheet(context.ExitSheet);
-
             ScreenTransitionExceptionHandler.ThrowFlattenedExceptions(transitionExceptions);
+            ThrowIfSheetDestroyedExternally();
         }
 
         private async Awaitable HideAsync(bool playAnimation)
         {
+            if (IsDestroyed)
+                throw new InvalidOperationException("Cannot transition because the container has been destroyed.");
+
             if (ActiveSheetId == null)
                 throw new InvalidOperationException(
                     "Cannot transition because there is no active sheets.");
@@ -470,6 +424,7 @@ namespace UnityScreenNavigator
                     transitionExceptions);
 
             ScreenTransitionExceptionHandler.ThrowFlattenedExceptions(transitionExceptions);
+            ThrowIfSheetDestroyedExternally();
         }
 
         private void ThrowIfContainerDestroyed()
@@ -478,83 +433,55 @@ namespace UnityScreenNavigator
                 throw ScreenTransitionExceptionHandler.CreateContainerDestroyedException();
         }
 
+        private void ThrowIfSheetDestroyedExternally()
+        {
+            foreach (var (sheetId, sheet) in _sheets)
+                if (sheet == null)
+                    throw new InvalidOperationException(
+                        $"The sheet with id '{sheetId}' was destroyed outside the container.");
+        }
+
         /// <summary>
-        ///     Destroys and releases all sheets and cancels pending registrations.
+        ///     Destroys and releases all sheets.
         /// </summary>
+        /// <exception cref="InvalidOperationException">A transition or registration is in progress.</exception>
         public void UnregisterAll()
         {
+            if (_transitionHandler?.IsInTransition == true)
+                throw new InvalidOperationException("Cannot unregister sheets while a transition is in progress.");
+
+            if (_registeringSheetIds.Count > 0)
+                throw new InvalidOperationException("Cannot unregister sheets while a registration is in progress.");
+
             // Clear the registrations first because Cleanup may register a sheet with the same ID.
             _sheets.Clear();
             _sheetNameToIds.Clear();
             ActiveSheetId = null;
-            var canceledRegistrations = RemoveRegistrationsInProgress();
-
             _loadedSheetOwner.ReleaseAllAfterStartingCleanup();
-            CancelLoads(canceledRegistrations);
-        }
-
-        /// <summary>
-        ///     Marks the registrations in progress as canceled. Call <see cref="CancelLoads" /> after updating the state of the container.
-        /// </summary>
-        private IReadOnlyList<SheetRegistration> RemoveRegistrationsInProgress()
-        {
-            var registrations = _registrationsInProgress.Values.ToArray();
-            _registrationsInProgress.Clear();
-
-            foreach (var registration in registrations)
-                registration.IsCanceled = true;
-
-            return registrations;
-        }
-
-        /// <summary>
-        ///     Resumes the registrations synchronously, and their callers may access the container or register a sheet again.
-        /// </summary>
-        private static void CancelLoads(IReadOnlyList<SheetRegistration> canceledRegistrations)
-        {
-            foreach (var registration in canceledRegistrations)
-                registration.LoadCancellation.CancelAndLogException();
         }
 
         /// <summary>
         ///     Loads the sheet and adds it to <see cref="_loadedSheetOwner" />.
         ///     On failure, nothing instantiated by this method remains in the scene and the asset is released.
         /// </summary>
-        private async Awaitable<Sheet> LoadSheetAsync(
-            Type sheetType,
-            string resourceKey,
-            SheetRegistration registration
-        )
+        private async Awaitable<Sheet> LoadSheetAsync(Type sheetType, string resourceKey)
         {
-            ThrowIfRegistrationCanceled(registration);
+            ThrowIfRegistrationCanceled();
 
             var assetHandle = await AssetLoader.LoadUntilCanceledAsync<GameObject>(resourceKey,
-                registration.LoadCancellation.Token);
+                _destroyCancellation.Token);
 
-            // Registration is canceled first, so the load may finish before it too is canceled.
-            if (IsDestroyed || registration.IsCanceled)
+            // The load may finish in OnDestroy before it is canceled.
+            if (IsDestroyed)
             {
                 var cancellationException = CreateRegistrationCanceledException();
                 assetHandle.DisposeAndLogException();
                 throw cancellationException;
             }
 
-            // The sheet's Awake method may cancel the registration.
+            // The sheet's Awake method may destroy the container.
             return _loadedSheetOwner.InstantiateAndTrack(assetHandle, sheetType, resourceKey,
-                throwIfCanceledBeforeTracking: () => ThrowIfRegistrationCanceled(registration));
-        }
-
-        private sealed class SheetRegistration
-        {
-            /// <summary>
-            ///     True if the sheet is unregistered or the container is destroyed before the registration finishes.
-            /// </summary>
-            public bool IsCanceled { get; set; }
-
-            /// <summary>
-            ///     Canceled after <see cref="IsCanceled" /> becomes true and the loaded sheets are released.
-            /// </summary>
-            public CancellationTokenSource LoadCancellation { get; } = new();
+                throwIfCanceledBeforeTracking: ThrowIfRegistrationCanceled);
         }
     }
 }
