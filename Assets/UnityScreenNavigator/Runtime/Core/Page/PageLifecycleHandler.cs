@@ -120,10 +120,12 @@ namespace UnityScreenNavigator
         private Awaitable<IReadOnlyList<Exception>> PopAndCollectExceptions(PagePopContext context, bool playAnimation)
         {
             // When popping multiple pages, animate only the currently visible page and the incoming page.
-            var operations = new List<Func<Awaitable>>
+            var operations = new List<Func<Awaitable>>();
+            foreach (var exitPage in context.ExitPages)
             {
-                () => context.ExitPage.Exit(false, playAnimation, context.EnterPage)
-            };
+                var playExitAnimation = playAnimation && ReferenceEquals(exitPage, context.ExitPage);
+                operations.Add(() => exitPage.Exit(false, playExitAnimation, context.EnterPage));
+            }
 
             if (context.EnterPage != null)
                 operations.Add(() => context.EnterPage.Enter(false, playAnimation, context.ExitPage));

@@ -9,14 +9,19 @@ namespace UnityScreenNavigator
         {
             var time = 0.0f;
             animation.SetTime(time);
-            onProgress?.Invoke(0.0f);
 
             while (time < animation.Duration)
             {
                 await Awaitable.NextFrameAsync();
                 time = Math.Max(0.0f, Math.Min(animation.Duration, time + Time.unscaledDeltaTime));
                 animation.SetTime(time);
-                onProgress?.Invoke(time / animation.Duration);
+
+                if (onProgress == null)
+                    continue;
+
+                var progress = time / animation.Duration;
+                if (progress > 0.0f && progress < 1.0f)
+                    onProgress(progress);
             }
         }
     }
