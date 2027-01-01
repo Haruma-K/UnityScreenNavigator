@@ -33,16 +33,16 @@ namespace UnityScreenNavigator
 
         /// <summary>
         ///     Unity discards exceptions if no one awaits the <see cref="Awaitable" />, so log them before rethrowing.
-        ///     Cancellation due to container destruction is expected during normal scene unloads and is not logged.
+        ///     Expected cancellation, such as when a container is destroyed during a scene unload, is not logged.
         /// </summary>
         internal static async Awaitable LogContainerOperationExceptionsAndRethrow(
-            this Awaitable operation, Func<bool> isContainerDestroyed)
+            this Awaitable operation, Func<bool> isCancellationExpected)
         {
             try
             {
                 await operation;
             }
-            catch (OperationCanceledException) when (isContainerDestroyed())
+            catch (OperationCanceledException) when (isCancellationExpected())
             {
                 throw;
             }

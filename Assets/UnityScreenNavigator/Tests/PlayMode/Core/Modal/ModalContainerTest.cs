@@ -1722,7 +1722,6 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Modal
                 RegisterModal("home");
                 _scene.AssetLoader.CompletesImmediately = false;
                 _scene.AssetLoader.IgnoresCancellation = true;
-                LogAssert.Expect(LogType.Exception, new Regex(nameof(OperationCanceledException)));
                 var releasedPreload = container.Preload("home");
                 container.ReleasePreloaded("home");
                 var latestPreload = container.Preload("home").AsTask();
@@ -1745,6 +1744,7 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Modal
                 await TransitionWaiter.WaitAsync(latestPreload);
                 Assert.That(container.IsPreloaded("home"), Is.True);
                 Assert.That(_scene.AssetLoader.ReleaseCount("home"), Is.EqualTo(expectedReleaseCount));
+                LogAssert.NoUnexpectedReceived();
             }
 
             [Test]
@@ -1865,7 +1865,6 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Modal
                 var container = CreateContainer();
                 RegisterModal("home");
                 _scene.AssetLoader.CompletesImmediately = false;
-                LogAssert.Expect(LogType.Exception, new Regex(nameof(OperationCanceledException)));
                 var preload = container.Preload("home");
 
                 container.ReleasePreloaded("home");
@@ -1874,6 +1873,7 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Modal
                 Assert.That(exception, Is.InstanceOf<OperationCanceledException>());
                 Assert.That(container.IsPreloadRequested("home"), Is.False);
                 Assert.That(_scene.AssetLoader.PendingLoadCount("home"), Is.Zero);
+                LogAssert.NoUnexpectedReceived();
             }
 
             [Test]
@@ -1883,7 +1883,6 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Modal
                 RegisterModal("home");
                 _scene.AssetLoader.CompletesImmediately = false;
                 _scene.AssetLoader.IgnoresCancellation = true;
-                LogAssert.Expect(LogType.Exception, new Regex(nameof(OperationCanceledException)));
                 var preload = container.Preload("home");
 
                 container.ReleasePreloaded("home");
@@ -1893,6 +1892,7 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Modal
 
                 Assert.That(container.IsPreloadRequested("home"), Is.False);
                 Assert.That(_scene.AssetLoader.ReleaseCount("home"), Is.EqualTo(1));
+                LogAssert.NoUnexpectedReceived();
             }
 
             [Test]
@@ -1901,7 +1901,6 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Modal
                 var container = CreateContainer();
                 RegisterModal("home");
                 _scene.AssetLoader.CompletesImmediately = false;
-                LogAssert.Expect(LogType.Exception, new Regex(nameof(OperationCanceledException)));
                 var preload = PreloadAgainAfterCancellationAsync();
 
                 _scene.AssetLoader.CompletesImmediately = true;
@@ -1910,6 +1909,7 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Modal
 
                 Assert.That(container.IsPreloaded("home"), Is.True);
                 Assert.That(_scene.AssetLoader.ReleaseCount("home"), Is.Zero);
+                LogAssert.NoUnexpectedReceived();
 
                 async Awaitable PreloadAgainAfterCancellationAsync()
                 {
