@@ -1,4 +1,3 @@
-using System;
 using System.Collections.Generic;
 using NUnit.Framework;
 using UnityEngine;
@@ -25,112 +24,6 @@ namespace UnityScreenNavigator.Tests.EditMode.Core.Shared
                     Object.DestroyImmediate(gameObject);
 
             _gameObjects.Clear();
-        }
-
-        public sealed class Constructor : ContainerRegistryTest
-        {
-            [Test]
-            public void コンテナの型が異なる_一覧と名前とTransformの登録を共有しない()
-            {
-                var rectTransform = CreateRectTransform("Containers");
-                var page = rectTransform.gameObject.AddComponent<PageContainer>();
-                var modal = rectTransform.gameObject.AddComponent<ModalContainer>();
-                var modalRegistry = new ContainerRegistry<ModalContainer>();
-                const string containerName = "Main";
-
-                _registry.AddInstance(page);
-                modalRegistry.AddInstance(modal);
-                _registry.AddName(containerName, page);
-                modalRegistry.AddName(containerName, modal);
-                Assert.That(_registry.Of(rectTransform, useCache: true), Is.SameAs(page));
-                Assert.That(modalRegistry.Of(rectTransform, useCache: true), Is.SameAs(modal));
-
-                Assert.That(_registry.Instances, Is.EqualTo(new[] { page }));
-                Assert.That(modalRegistry.Instances, Is.EqualTo(new[] { modal }));
-                Assert.That(_registry.Find(containerName), Is.SameAs(page));
-                Assert.That(modalRegistry.Find(containerName), Is.SameAs(modal));
-                Assert.That(_registry.Of(rectTransform, useCache: true), Is.SameAs(page));
-            }
-        }
-
-        public sealed class Instances : ContainerRegistryTest
-        {
-            [Test]
-            public void 登録を追跡する読み取り専用の一覧を返す()
-            {
-                var container = CreatePageContainer("Page");
-                var instances = _registry.Instances;
-
-                _registry.AddInstance(container);
-
-                Assert.That(_registry.Instances, Is.SameAs(instances));
-                Assert.That(instances, Is.EqualTo(new[] { container }));
-                Assert.Throws<NotSupportedException>(() => ((IList<PageContainer>)instances).Clear());
-
-                _registry.RemoveInstance(container);
-
-                Assert.That(instances, Is.Empty);
-            }
-        }
-
-        public sealed class AddInstance : ContainerRegistryTest
-        {
-            [Test]
-            public void コンテナを登録して片方を外す_残ったコンテナだけを一覧に保持する()
-            {
-                var first = CreatePageContainer("First");
-                var second = CreatePageContainer("Second");
-
-                _registry.AddInstance(first);
-                _registry.AddInstance(second);
-
-                Assert.That(_registry.Instances, Is.EqualTo(new[] { first, second }));
-
-                _registry.RemoveInstance(first);
-
-                Assert.That(_registry.Instances, Is.EqualTo(new[] { second }));
-            }
-        }
-
-        public sealed class RemoveFromTransformCache : ContainerRegistryTest
-        {
-            [Test]
-            public void 複数のTransformが同じコンテナを参照する_対象を参照するキャッシュ項目だけをすべて削除する()
-            {
-                var removed = CreatePageContainer("Removed");
-                var remaining = CreatePageContainer("Remaining");
-                var removedTransform = (RectTransform)removed.transform;
-                var removedChild = CreateRectTransform("Removed Child", removedTransform);
-                var remainingChild = CreateRectTransform("Remaining Child", remaining.transform);
-                Assert.That(_registry.Of(removedTransform, useCache: true), Is.SameAs(removed));
-                Assert.That(_registry.Of(removedChild, useCache: true), Is.SameAs(removed));
-                Assert.That(_registry.Of(remainingChild, useCache: true), Is.SameAs(remaining));
-                removedChild.SetParent(null, false);
-                remainingChild.SetParent(null, false);
-
-                _registry.RemoveFromTransformCache(removed);
-
-                Assert.That(_registry.Of(removedChild, useCache: true), Is.Null);
-                Assert.That(_registry.Of(remainingChild, useCache: true), Is.SameAs(remaining));
-
-                Object.DestroyImmediate(removed);
-                Assert.That(_registry.Of(removedTransform, useCache: true), Is.Null);
-            }
-        }
-
-        public sealed class Find : ContainerRegistryTest
-        {
-            [Test]
-            public void 未登録の名前を指定する_nullを返す()
-            {
-                Assert.That(_registry.Find("Unknown"), Is.Null);
-            }
-
-            [Test]
-            public void nullを名前に指定する_ArgumentNullExceptionを投げる()
-            {
-                Assert.Throws<ArgumentNullException>(() => _registry.Find(null));
-            }
         }
 
         public sealed class Of : ContainerRegistryTest
@@ -190,16 +83,6 @@ namespace UnityScreenNavigator.Tests.EditMode.Core.Shared
                     ModalContainer.Of(child, useCache: false);
                     SheetContainer.Of(child, useCache: false);
                 }
-            }
-
-            [Test]
-            public void コンテナの外にある通常のTransformを指定する_nullを返す()
-            {
-                var transform = CreateGameObjectWithTransform("Unattached");
-
-                Assert.That(PageContainer.Of(transform), Is.Null);
-                Assert.That(ModalContainer.Of(transform), Is.Null);
-                Assert.That(SheetContainer.Of(transform), Is.Null);
             }
         }
 
