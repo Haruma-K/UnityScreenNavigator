@@ -1,4 +1,5 @@
 using System;
+using System.Threading;
 using System.Threading.Tasks;
 using NUnit.Framework;
 using UnityEngine;
@@ -112,6 +113,23 @@ namespace UnityScreenNavigator.Tests.EditMode.Core.Shared
             }
 
             [Test]
+            public async Task ローダーが独自にキャンセルする_元の例外をログに出して返す()
+            {
+                _assetLoader.CompletesImmediately = false;
+                using var loaderCancellation = new CancellationTokenSource();
+                loaderCancellation.Cancel();
+                var loadException = new OperationCanceledException("Load canceled by the loader.",
+                    loaderCancellation.Token);
+                LogAssert.Expect(LogType.Exception, "OperationCanceledException: Load canceled by the loader.");
+                var preload = _resourcePreloader.Preload(ResourceKey, () => _assetLoader);
+
+                _assetLoader.FailLoad(ResourceKey, loadException);
+
+                Assert.That(await CapturePreloadExceptionAsync(preload), Is.SameAs(loadException));
+                LogAssert.NoUnexpectedReceived();
+            }
+
+            [Test]
             public async Task コンテナが破棄済み_ロードせず先読みをキャンセルする()
             {
                 _isDestroyed = true;
@@ -166,7 +184,6 @@ namespace UnityScreenNavigator.Tests.EditMode.Core.Shared
             {
                 _assetLoader.CompletesImmediately = false;
                 var preload = _resourcePreloader.Preload(ResourceKey, () => _assetLoader);
-                LogAssert.Expect(LogType.Exception, $"OperationCanceledException: {ReleasedCancellationMessage}");
 
                 _resourcePreloader.ReleasePreloaded(ResourceKey);
 
@@ -175,6 +192,7 @@ namespace UnityScreenNavigator.Tests.EditMode.Core.Shared
                 Assert.That(exception.Message, Is.EqualTo(ReleasedCancellationMessage));
                 Assert.That(_resourcePreloader.IsPreloadRequested(ResourceKey), Is.False);
                 Assert.That(_assetLoader.PendingLoadCount(ResourceKey), Is.Zero);
+                LogAssert.NoUnexpectedReceived();
             }
 
             [Test]
@@ -183,7 +201,6 @@ namespace UnityScreenNavigator.Tests.EditMode.Core.Shared
                 _assetLoader.CompletesImmediately = false;
                 _assetLoader.IgnoresCancellation = true;
                 var releasedPreload = _resourcePreloader.Preload(ResourceKey, () => _assetLoader);
-                LogAssert.Expect(LogType.Exception, $"OperationCanceledException: {ReleasedCancellationMessage}");
                 _resourcePreloader.ReleasePreloaded(ResourceKey);
                 var latestPreload = _resourcePreloader.Preload(ResourceKey, () => _assetLoader);
 
@@ -198,6 +215,7 @@ namespace UnityScreenNavigator.Tests.EditMode.Core.Shared
                 _assetLoader.CompleteLoad(ResourceKey);
                 await latestPreload;
                 Assert.That(_resourcePreloader.IsPreloaded(ResourceKey), Is.True);
+                LogAssert.NoUnexpectedReceived();
             }
         }
 
@@ -211,7 +229,6 @@ namespace UnityScreenNavigator.Tests.EditMode.Core.Shared
                 await _resourcePreloader.Preload(ResourceKey, () => _assetLoader);
                 _assetLoader.CompletesImmediately = false;
                 var pendingPreload = _resourcePreloader.Preload(pendingKey, () => _assetLoader);
-                LogAssert.Expect(LogType.Exception, $"OperationCanceledException: {ReleasedCancellationMessage}");
 
                 _resourcePreloader.ReleaseAllPreloadedResources();
 
@@ -220,6 +237,7 @@ namespace UnityScreenNavigator.Tests.EditMode.Core.Shared
                 Assert.That(_assetLoader.PendingLoadCount(pendingKey), Is.Zero);
                 Assert.That(_resourcePreloader.IsPreloadRequested(ResourceKey), Is.False);
                 Assert.That(_resourcePreloader.IsPreloadRequested(pendingKey), Is.False);
+                LogAssert.NoUnexpectedReceived();
             }
 
             [Test]
@@ -228,13 +246,13 @@ namespace UnityScreenNavigator.Tests.EditMode.Core.Shared
                 _assetLoader.CompletesImmediately = false;
                 _assetLoader.CompletesDuringCancellation = true;
                 var preload = _resourcePreloader.Preload(ResourceKey, () => _assetLoader);
-                LogAssert.Expect(LogType.Exception, $"OperationCanceledException: {ReleasedCancellationMessage}");
 
                 _resourcePreloader.ReleaseAllPreloadedResources();
 
                 Assert.That(await CapturePreloadExceptionAsync(preload), Is.TypeOf<OperationCanceledException>());
                 Assert.That(_resourcePreloader.IsPreloadRequested(ResourceKey), Is.False);
                 Assert.That(_assetLoader.ReleaseCount(ResourceKey), Is.EqualTo(1));
+                LogAssert.NoUnexpectedReceived();
             }
 
             [Test]
