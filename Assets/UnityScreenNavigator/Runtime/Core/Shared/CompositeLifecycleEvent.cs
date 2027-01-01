@@ -89,7 +89,7 @@ namespace UnityScreenNavigator
                 priority = FindNextPriority(priority);
             }
 
-            await LifecycleEventExecutor.ThrowCollectedExceptions(cleanupExceptions);
+            AwaitableExtensions.ThrowCollectedExceptions(cleanupExceptions);
         }
 
         /// <summary>

@@ -1,7 +1,6 @@
 #nullable enable
 
 using System;
-using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
 using NUnit.Framework;
@@ -237,42 +236,102 @@ namespace UnityScreenNavigator.Tests.EditMode.Foundation.Awaitable
             }
         }
 
-        public sealed class LogExceptionsAndRethrow
+        public sealed class CombineExceptions
         {
             [Test]
-            public async Task 処理が正常終了する_処理の結果を返す()
+            public void 入力がnull_nullを返す()
             {
-                var voidCompletionSource = new AwaitableCompletionSource();
-                var valueCompletionSource = new AwaitableCompletionSource<int>();
-                var voidOperation = voidCompletionSource.Awaitable.LogExceptionsAndRethrow();
-                var valueOperation = valueCompletionSource.Awaitable.LogExceptionsAndRethrow();
+                var exception = AwaitableExtensions.CombineExceptions(null!);
 
-                voidCompletionSource.SetResult();
-                valueCompletionSource.SetResult(42);
-
-                await voidOperation;
-                Assert.That(await valueOperation, Is.EqualTo(42));
+                Assert.That(exception, Is.Null);
             }
 
             [Test]
-            public async Task 処理が例外で失敗する_例外をログに出して同じ例外を再スローする()
+            public void 入力が空_nullを返す()
             {
-                var voidCompletionSource = new AwaitableCompletionSource();
-                var valueCompletionSource = new AwaitableCompletionSource<int>();
-                var expectedVoidException = new InvalidOperationException("rethrow-void-failure");
-                var expectedValueException = new InvalidOperationException("rethrow-value-failure");
-                var voidTask = voidCompletionSource.Awaitable.LogExceptionsAndRethrow().AsTask();
-                var valueTask = valueCompletionSource.Awaitable.LogExceptionsAndRethrow().AsTask();
+                var exception = AwaitableExtensions.CombineExceptions(Array.Empty<Exception>());
 
-                LogAssert.Expect(LogType.Exception, "InvalidOperationException: rethrow-void-failure");
-                LogAssert.Expect(LogType.Exception, "InvalidOperationException: rethrow-value-failure");
-                voidCompletionSource.SetException(expectedVoidException);
-                valueCompletionSource.SetException(expectedValueException);
-                await Task.WhenAny(voidTask);
-                await Task.WhenAny(valueTask);
+                Assert.That(exception, Is.Null);
+            }
 
-                Assert.That(voidTask.Exception?.InnerException, Is.SameAs(expectedVoidException));
-                Assert.That(valueTask.Exception?.InnerException, Is.SameAs(expectedValueException));
+            [Test]
+            public void 通常例外が1件_同じ例外を返す()
+            {
+                var expectedException = new InvalidOperationException();
+
+                var exception = AwaitableExtensions.CombineExceptions(new[] { expectedException });
+
+                Assert.That(exception, Is.SameAs(expectedException));
+            }
+
+            [Test]
+            public void AggregateExceptionが1件_平坦化せず同じ例外を返す()
+            {
+                var expectedException = new AggregateException(new AggregateException(new InvalidOperationException()));
+
+                var exception = AwaitableExtensions.CombineExceptions(new[] { expectedException });
+
+                Assert.That(exception, Is.SameAs(expectedException));
+            }
+
+            [Test]
+            public void キャンセルだけが1件_同じキャンセルを返す()
+            {
+                var expectedCancellation = new OperationCanceledException();
+
+                var exception = AwaitableExtensions.CombineExceptions(new[] { expectedCancellation });
+
+                Assert.That(exception, Is.SameAs(expectedCancellation));
+            }
+
+            [Test]
+            public void キャンセルだけが複数件_入力順で最初のキャンセルを返す()
+            {
+                var firstCancellation = new TaskCanceledException();
+                var secondCancellation = new OperationCanceledException();
+
+                var exception = AwaitableExtensions.CombineExceptions(new[] { firstCancellation, secondCancellation });
+
+                Assert.That(exception, Is.SameAs(firstCancellation));
+            }
+
+            [Test]
+            public void 通常例外が複数件_入れ子を保って入力順に集約する()
+            {
+                var firstException = new InvalidOperationException();
+                var nestedException = new AggregateException(new InvalidOperationException());
+                var lastException = new ArgumentException();
+
+                var aggregateException = AwaitableExtensions.CombineExceptions(
+                    new Exception[] { firstException, nestedException, lastException }) as AggregateException;
+
+                Assert.That(aggregateException?.InnerExceptions,
+                    Is.EqualTo(new Exception[] { firstException, nestedException, lastException }));
+            }
+
+            [Test]
+            public void 複数の通常例外とキャンセルが混在する_通常例外だけを入力順に集約する()
+            {
+                var firstException = new InvalidOperationException();
+                var secondException = new ArgumentException();
+                var cancellation = new TaskCanceledException();
+
+                var aggregateException = AwaitableExtensions.CombineExceptions(
+                    new Exception[] { firstException, cancellation, secondException }) as AggregateException;
+
+                Assert.That(aggregateException?.InnerExceptions,
+                    Is.EqualTo(new Exception[] { firstException, secondException }));
+            }
+
+            [Test]
+            public void 通常例外1件とキャンセルが混在する_同じ通常例外を返す()
+            {
+                var expectedException = new InvalidOperationException();
+                var cancellation = new OperationCanceledException();
+
+                var exception = AwaitableExtensions.CombineExceptions(new Exception[] { cancellation, expectedException });
+
+                Assert.That(exception, Is.SameAs(expectedException));
             }
         }
 
@@ -460,108 +519,38 @@ namespace UnityScreenNavigator.Tests.EditMode.Foundation.Awaitable
             }
 
             [Test]
-            public void AwaitableTがnull_ArgumentNullExceptionを投げる()
+            public async Task 正常完了する_ログ出力しない()
             {
-                UnityEngine.Awaitable<int> nullAwaitable = null!;
+                var completionSource = new AwaitableCompletionSource();
 
-                Assert.That(
-                    () => nullAwaitable.Forget(),
-                    Throws.ArgumentNullException);
-            }
-
-            [Test]
-            public async Task 正常完了する_例外通知なしで完了する()
-            {
-                var voidCompletionSource = new AwaitableCompletionSource();
-                var valueCompletionSource = new AwaitableCompletionSource<int>();
-                var observedExceptions = new List<Exception>();
-
-                WaitAsync(voidCompletionSource.Awaitable).Forget(observedExceptions.Add);
-                WaitAsync(valueCompletionSource.Awaitable).Forget(observedExceptions.Add);
-
-                voidCompletionSource.SetResult();
-                valueCompletionSource.SetResult(42);
+                completionSource.Awaitable.Forget();
+                completionSource.SetResult();
                 await Task.Yield();
 
-                Assert.That(observedExceptions, Is.Empty);
                 LogAssert.NoUnexpectedReceived();
             }
 
             [Test]
-            public async Task キャンセルされる_例外通知もログ出力もしない()
+            public async Task キャンセルされる_ログ出力しない()
             {
-                var voidCompletionSource = new AwaitableCompletionSource();
-                var valueCompletionSource = new AwaitableCompletionSource<int>();
-                var observedExceptions = new List<Exception>();
+                var completionSource = new AwaitableCompletionSource();
 
-                voidCompletionSource.Awaitable.Forget(observedExceptions.Add);
-                valueCompletionSource.Awaitable.Forget(observedExceptions.Add);
-
-                voidCompletionSource.SetCanceled();
-                valueCompletionSource.SetCanceled();
+                completionSource.Awaitable.Forget();
+                completionSource.SetCanceled();
                 await Task.Yield();
 
-                Assert.That(observedExceptions, Is.Empty);
                 LogAssert.NoUnexpectedReceived();
             }
 
             [Test]
-            public async Task 例外で失敗しコールバックあり_コールバックに例外を渡しログ出力しない()
+            public async Task 例外で失敗する_DebugLogExceptionで出力する()
             {
-                var voidCompletionSource = new AwaitableCompletionSource();
-                var valueCompletionSource = new AwaitableCompletionSource<int>();
-                var voidException = new InvalidOperationException("forget-void-callback");
-                var valueException = new InvalidOperationException("forget-value-callback");
-                var voidObserved = new TaskCompletionSource<Exception>(TaskCreationOptions.RunContinuationsAsynchronously);
-                var valueObserved = new TaskCompletionSource<Exception>(TaskCreationOptions.RunContinuationsAsynchronously);
-
-                voidCompletionSource.Awaitable.Forget(exception => voidObserved.SetResult(exception));
-                valueCompletionSource.Awaitable.Forget(exception => valueObserved.SetResult(exception));
-
-                voidCompletionSource.SetException(voidException);
-                valueCompletionSource.SetException(valueException);
-
-                var callbacksTask = Task.WhenAll(voidObserved.Task, valueObserved.Task);
-                var completedTask = await Task.WhenAny(callbacksTask, Task.Delay(TimeSpan.FromSeconds(5)));
-                Assert.That(completedTask, Is.SameAs(callbacksTask),
-                    "Forget と Forget<T> の両方のコールバックが 5 秒以内に呼ばれませんでした。");
-
-                Assert.That(await voidObserved.Task, Is.SameAs(voidException));
-                Assert.That(await valueObserved.Task, Is.SameAs(valueException));
-                LogAssert.NoUnexpectedReceived();
-            }
-
-            [Test]
-            public async Task 例外で失敗しコールバックなし_DebugLogExceptionで出力する()
-            {
-                var voidCompletionSource = new AwaitableCompletionSource();
-                var valueCompletionSource = new AwaitableCompletionSource<int>();
+                var completionSource = new AwaitableCompletionSource();
 
                 LogAssert.Expect(LogType.Exception, "InvalidOperationException: forget-void-log");
-                LogAssert.Expect(LogType.Exception, "InvalidOperationException: forget-value-log");
 
-                voidCompletionSource.Awaitable.Forget();
-                valueCompletionSource.Awaitable.Forget();
-
-                voidCompletionSource.SetException(new InvalidOperationException("forget-void-log"));
-                valueCompletionSource.SetException(new InvalidOperationException("forget-value-log"));
-                await Task.Yield();
-            }
-
-            [Test]
-            public async Task 例外コールバック自身が例外を投げる_その例外をDebugLogExceptionで出力する()
-            {
-                var voidCompletionSource = new AwaitableCompletionSource();
-                var valueCompletionSource = new AwaitableCompletionSource<int>();
-
-                LogAssert.Expect(LogType.Exception, "ApplicationException: forget-void-callback-failure");
-                LogAssert.Expect(LogType.Exception, "ApplicationException: forget-value-callback-failure");
-
-                voidCompletionSource.Awaitable.Forget(_ => throw new ApplicationException("forget-void-callback-failure"));
-                valueCompletionSource.Awaitable.Forget(_ => throw new ApplicationException("forget-value-callback-failure"));
-
-                voidCompletionSource.SetException(new InvalidOperationException("forget-void-original-failure"));
-                valueCompletionSource.SetException(new InvalidOperationException("forget-value-original-failure"));
+                completionSource.Awaitable.Forget();
+                completionSource.SetException(new InvalidOperationException("forget-void-log"));
                 await Task.Yield();
             }
         }
