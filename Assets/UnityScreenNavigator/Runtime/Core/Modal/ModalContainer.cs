@@ -447,7 +447,8 @@ namespace UnityScreenNavigator
                 throw cancellationException;
             }
 
-            return _loadedModalOwner.InstantiateAndTrack(assetHandle, modalType, resourceKey);
+            return _loadedModalOwner.InstantiateAndTrack(assetHandle, modalType, resourceKey,
+                throwIfCanceledBeforeTracking: ThrowIfContainerDestroyed);
         }
     }
 }

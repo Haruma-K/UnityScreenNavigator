@@ -28,7 +28,7 @@ namespace UnityScreenNavigator
             AssetHandle<GameObject> assetHandle,
             Type screenType,
             string resourceKey,
-            Action? throwIfCanceledBeforeTracking = null
+            Action throwIfCanceledBeforeTracking
         )
         {
             GameObject? instance = null;
@@ -43,7 +43,7 @@ namespace UnityScreenNavigator
                     throw new InvalidCastException(
                         $"The component of type '{screenType}' could not be obtained as a {_screenKind} from the resource '{resourceKey}'.");
 
-                throwIfCanceledBeforeTracking?.Invoke();
+                throwIfCanceledBeforeTracking.Invoke();
 
                 _loadedScreens.Add(screen, new LoadedScreen(screen, assetHandle));
                 return screen;

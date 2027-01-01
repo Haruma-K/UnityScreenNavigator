@@ -453,7 +453,8 @@ namespace UnityScreenNavigator
                 throw cancellationException;
             }
 
-            return _loadedPageOwner.InstantiateAndTrack(assetHandle, pageType, resourceKey);
+            return _loadedPageOwner.InstantiateAndTrack(assetHandle, pageType, resourceKey,
+                throwIfCanceledBeforeTracking: ThrowIfContainerDestroyed);
         }
     }
 }

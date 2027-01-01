@@ -97,6 +97,24 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Page
             }
 
             [Test]
+            public async Task ページのAwakeでコンテナを同期破棄する_onLoadを呼ばずにキャンセルする()
+            {
+                var container = CreateContainer();
+                var prefab = _scene.CreatePrefab("home").AddComponent<DestroyContainerOnAwakePage>();
+                prefab.gameObject.SetActive(true);
+                prefab.ContainerToDestroy = container;
+                var onLoadCallCount = 0;
+
+                var push = container.PushAsync<DestroyContainerOnAwakePage>("home", playAnimation: false,
+                    onLoad: _ => onLoadCallCount++).AsTask();
+                await TransitionWaiter.WaitUntilAsync(() => push.IsCompleted, "the push to be canceled");
+
+                Assert.That(push.IsCanceled, Is.True);
+                Assert.That(onLoadCallCount, Is.Zero);
+                Assert.That(_scene.AssetLoader.ReleaseCount("home"), Is.EqualTo(1));
+            }
+
+            [Test]
             public async Task アニメーションの開始前に失敗する_新しいページを破棄して遷移前の状態に戻す()
             {
                 const string failingEvent = "details.WillPushEnter";
@@ -740,6 +758,17 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Page
                 AssetType = AnimationAssetType.MonoBehaviour,
                 AnimationBehaviour = prefab.gameObject.AddComponent<RecordingTransitionAnimation>()
             });
+        }
+    }
+
+    internal sealed class DestroyContainerOnAwakePage : RuntimePage
+    {
+        public PageContainer ContainerToDestroy;
+
+        private void Awake()
+        {
+            if (ContainerToDestroy != null)
+                Object.DestroyImmediate(ContainerToDestroy.gameObject);
         }
     }
 }
