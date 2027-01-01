@@ -186,16 +186,12 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Sheet
                 var details = container.Sheets["details"];
                 var homeCanvasGroup = home.GetComponent<CanvasGroup>();
                 homeCanvasGroup.alpha = 0.5f;
-                var receiver = AddRecordingReceiver(container, failingEvent);
-                var homeListener = new RecordingSheetLifecycleEvent(receiver.EventLog, "home")
+                var eventLog = new List<string>();
+                home.AddLifecycleEvent(new RecordingSheetLifecycleEvent(eventLog, "home"));
+                var detailsListener = new RecordingSheetLifecycleEvent(eventLog, "details")
                 {
                     FailingEvent = failingEvent
                 };
-                var detailsListener = new RecordingSheetLifecycleEvent(receiver.EventLog, "details")
-                {
-                    FailingEvent = failingEvent
-                };
-                home.AddLifecycleEvent(homeListener);
                 details.AddLifecycleEvent(detailsListener);
 
                 LogAssert.Expect(LogType.Exception, $"InvalidOperationException: {failingEvent} failed.");
@@ -217,8 +213,6 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Sheet
                 Assert.That(details.TransitionAnimationType, Is.Null);
                 Assert.That(_scene.AssetLoader.ReleasedKeys, Is.Empty);
 
-                receiver.FailingEvent = null;
-                homeListener.FailingEvent = null;
                 detailsListener.FailingEvent = null;
                 await TransitionWaiter.WaitAsync(container.ShowAsync("details", playAnimation: false));
                 Assert.That(container.ActiveSheetId, Is.EqualTo("details"));
@@ -405,15 +399,13 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Sheet
                 ?? throw new MissingFieldException(typeof(T).FullName, name);
         }
 
-        private SheetContainer CreateContainer(string containerName = null,
-            Action<SheetContainer> configureBeforeAwake = null)
+        private SheetContainer CreateContainer(string containerName = null)
         {
             var nameField = SerializedField<SheetContainer>("_name");
             return _scene.CreateContainer<SheetContainer>(container =>
             {
                 nameField.SetValue(container, containerName ?? Guid.NewGuid().ToString());
                 container.AssetLoader = _scene.AssetLoader;
-                configureBeforeAwake?.Invoke(container);
             });
         }
 
@@ -473,14 +465,6 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Sheet
         {
             Object.Destroy(container.gameObject);
             await TransitionWaiter.WaitUntilAsync(() => container == null, "the container to be destroyed");
-        }
-
-        private RecordingSheetCallbackReceiver AddRecordingReceiver(SheetContainer container, string failingEvent)
-        {
-            var receiver = _scene.Canvas.gameObject.AddComponent<RecordingSheetCallbackReceiver>();
-            receiver.FailingEvent = failingEvent;
-            container.AddCallbackReceiver(receiver);
-            return receiver;
         }
 
         private static RecordingTransitionAnimation AddAnimation(RuntimeSheet sheet,

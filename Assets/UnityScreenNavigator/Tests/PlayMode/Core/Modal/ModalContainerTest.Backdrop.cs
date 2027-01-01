@@ -111,13 +111,10 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Modal
                     .ToArray();
             }
 
-            private ModalContainer CreateContainerWithStrategy(ModalBackdropStrategy strategy, ModalBackdrop prefab = null)
+            private ModalContainer CreateContainerWithStrategy(ModalBackdropStrategy strategy)
             {
                 return CreateContainer(configureBeforeAwake: container =>
-                {
-                    SerializedField<ModalContainer>("_backdropStrategy").SetValue(container, strategy);
-                    SerializedField<ModalContainer>("_overrideBackdropPrefab").SetValue(container, prefab);
-                });
+                    SerializedField<ModalContainer>("_backdropStrategy").SetValue(container, strategy));
             }
 
             private ModalContainer CreateContainerWithBackdrop(ModalBackdrop prefab)

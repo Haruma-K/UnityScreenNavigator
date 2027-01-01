@@ -82,9 +82,7 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Modal
                 var homeBackdrop = container.GetComponentInChildren<ModalBackdrop>();
                 homeCanvasGroup.alpha = 0.5f;
                 var eventLog = new List<string>();
-                var homeListener = new RecordingModalLifecycleEvent(eventLog, "home") { FailingEvent = failingEvent };
-                home.AddLifecycleEvent(homeListener);
-                var receiver = AddRecordingReceiver(container, eventLog, failingEvent);
+                home.AddLifecycleEvent(new RecordingModalLifecycleEvent(eventLog, "home"));
                 RegisterModal("details");
                 GameObject detailsObject = null;
 
@@ -112,8 +110,6 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Modal
                 Assert.That(_scene.AssetLoader.ReleaseCount("details"), Is.EqualTo(1));
                 Assert.That(_scene.AssetLoader.ReleaseCount("home"), Is.Zero);
 
-                homeListener.FailingEvent = null;
-                receiver.FailingEvent = null;
                 await TransitionWaiter.WaitAsync(container.PushAsync("details", playAnimation: false,
                     modalId: "details"));
                 Assert.That(container.OrderedModalIds, Is.EqualTo(new[] { "home", "details" }));
@@ -226,11 +222,11 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Modal
                 ?? throw new MissingFieldException(typeof(T).FullName, name);
         }
 
-        private ModalContainer CreateContainer(string containerName = null, Action<ModalContainer> configureBeforeAwake = null)
+        private ModalContainer CreateContainer(Action<ModalContainer> configureBeforeAwake = null)
         {
             return _scene.CreateContainer<ModalContainer>(container =>
             {
-                SerializedField<ModalContainer>("_name").SetValue(container, containerName ?? Guid.NewGuid().ToString());
+                SerializedField<ModalContainer>("_name").SetValue(container, Guid.NewGuid().ToString());
                 container.AssetLoader = _scene.AssetLoader;
                 configureBeforeAwake?.Invoke(container);
             });
@@ -277,16 +273,6 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Modal
         {
             Object.Destroy(container.gameObject);
             await TransitionWaiter.WaitUntilAsync(() => container == null, "the container to be destroyed");
-        }
-
-        private RecordingModalCallbackReceiver AddRecordingReceiver(ModalContainer container, List<string> eventLog,
-            string failingEvent)
-        {
-            var receiver = _scene.Canvas.gameObject.AddComponent<RecordingModalCallbackReceiver>();
-            receiver.EventLog = eventLog;
-            receiver.FailingEvent = failingEvent;
-            container.AddCallbackReceiver(receiver);
-            return receiver;
         }
 
         private static RecordingTransitionAnimation AddAnimation(RuntimeModal modal,

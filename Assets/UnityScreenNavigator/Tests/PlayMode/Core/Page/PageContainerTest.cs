@@ -106,9 +106,7 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Page
                 var homeCanvasGroup = home.GetComponent<CanvasGroup>();
                 homeCanvasGroup.alpha = 0.5f;
                 var eventLog = new List<string>();
-                var homeListener = new RecordingPageLifecycleEvent(eventLog, "home") { FailingEvent = failingEvent };
-                home.AddLifecycleEvent(homeListener);
-                var receiver = AddRecordingReceiver(container, eventLog, failingEvent);
+                home.AddLifecycleEvent(new RecordingPageLifecycleEvent(eventLog, "home"));
                 RegisterPage("details");
                 GameObject detailsObject = null;
 
@@ -135,8 +133,6 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Page
                 Assert.That(_scene.AssetLoader.ReleaseCount("details"), Is.EqualTo(1));
                 Assert.That(_scene.AssetLoader.ReleaseCount("home"), Is.Zero);
 
-                homeListener.FailingEvent = null;
-                receiver.FailingEvent = null;
                 await TransitionWaiter.WaitAsync(container.PushAsync("details", playAnimation: false,
                     pageId: "details"));
                 Assert.That(container.OrderedPageIds, Is.EqualTo(new[] { "home", "details" }));
@@ -673,7 +669,7 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Page
             }
         }
 
-        private PageContainer CreateContainer(string containerName = null, Action<PageContainer> configureBeforeAwake = null)
+        private PageContainer CreateContainer(string containerName = null)
         {
             var nameField = typeof(PageContainer).GetField("_name", BindingFlags.Instance | BindingFlags.NonPublic)
                 ?? throw new MissingFieldException(typeof(PageContainer).FullName, "_name");
@@ -681,7 +677,6 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Page
             {
                 nameField.SetValue(container, containerName ?? Guid.NewGuid().ToString());
                 container.AssetLoader = _scene.AssetLoader;
-                configureBeforeAwake?.Invoke(container);
             });
         }
 
@@ -726,16 +721,6 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Page
         {
             Object.Destroy(container.gameObject);
             await TransitionWaiter.WaitUntilAsync(() => container == null, "the container to be destroyed");
-        }
-
-        private RecordingPageCallbackReceiver AddRecordingReceiver(PageContainer container, List<string> eventLog,
-            string failingEvent)
-        {
-            var receiver = _scene.Canvas.gameObject.AddComponent<RecordingPageCallbackReceiver>();
-            receiver.EventLog = eventLog;
-            receiver.FailingEvent = failingEvent;
-            container.AddCallbackReceiver(receiver);
-            return receiver;
         }
 
         private static void AddFailingAnimation(RuntimePage page,
