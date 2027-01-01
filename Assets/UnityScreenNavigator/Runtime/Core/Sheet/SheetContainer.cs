@@ -135,10 +135,6 @@ namespace UnityScreenNavigator
 
                 // The transition handler is null if Awake failed before creating it.
                 _transitionHandler?.End();
-
-                // Restore the CanvasGroup when only the container component is destroyed.
-                if (_isInteractionLocked)
-                    ((IScreenContainer)this).SetInteractionLocked(false);
             }
         }
 
@@ -241,10 +237,9 @@ namespace UnityScreenNavigator
                 await AddAndInitializeSheetAsync(context, onLoad);
                 return sheetId;
             }
-            catch (Exception exception) when (IsDestroyed)
+            catch when (IsDestroyed)
             {
-                // If the exception represents cancellation, there is no failure to report.
-                throw CreateRegistrationCanceledException(exception is OperationCanceledException ? null : exception);
+                throw CreateRegistrationCanceledException();
             }
             finally
             {
@@ -309,11 +304,10 @@ namespace UnityScreenNavigator
                 throw CreateRegistrationCanceledException();
         }
 
-        private static OperationCanceledException CreateRegistrationCanceledException(Exception innerException = null)
+        private static OperationCanceledException CreateRegistrationCanceledException()
         {
             return new OperationCanceledException(
-                "The registration was canceled because the container has been destroyed.",
-                innerException);
+                "The registration was canceled because the container has been destroyed.");
         }
 
         private async Awaitable ShowByResourceKeyAsync(string resourceKey, bool playAnimation)
@@ -367,9 +361,7 @@ namespace UnityScreenNavigator
                 _transitionHandler.End();
             }
 
-            if (IsDestroyed)
-                throw ScreenTransitionExceptionHandler.CreateContainerDestroyedExceptionFromTransitionExceptions(
-                    transitionExceptions);
+            ThrowIfContainerDestroyed();
 
             ScreenTransitionExceptionHandler.ThrowFlattenedExceptions(transitionExceptions);
             ThrowIfSheetDestroyedExternally();
@@ -389,7 +381,7 @@ namespace UnityScreenNavigator
             var transitionExceptions = new List<Exception>();
             try
             {
-                var context = SheetHideContext.Create(ActiveSheetId, _sheets[ActiveSheetId]);
+                var context = new SheetHideContext(_sheets[ActiveSheetId]);
 
                 // Hide is never rolled back. Even if any of the steps fail, it proceeds to the final state.
                 transitionExceptions.AddRange(await _lifecycleHandler.ExecuteHide(context, playAnimation));
@@ -406,9 +398,7 @@ namespace UnityScreenNavigator
                 _transitionHandler.End();
             }
 
-            if (IsDestroyed)
-                throw ScreenTransitionExceptionHandler.CreateContainerDestroyedExceptionFromTransitionExceptions(
-                    transitionExceptions);
+            ThrowIfContainerDestroyed();
 
             ScreenTransitionExceptionHandler.ThrowFlattenedExceptions(transitionExceptions);
             ThrowIfSheetDestroyedExternally();

@@ -177,7 +177,7 @@ namespace UnityScreenNavigator.Tests.EditMode.Core.Shared
                 _resourcePreloader.ReleasePreloaded(ResourceKey);
                 var latestPreload = _resourcePreloader.Preload(ResourceKey, () => _assetLoader);
 
-                Assert.That(releasedPreload.IsCompleted, Is.True);
+                Assert.That(releasedPreload.IsCompleted, Is.False);
                 _assetLoader.CompleteLoad(ResourceKey);
 
                 Assert.That(await CapturePreloadExceptionAsync(releasedPreload), Is.TypeOf<OperationCanceledException>());

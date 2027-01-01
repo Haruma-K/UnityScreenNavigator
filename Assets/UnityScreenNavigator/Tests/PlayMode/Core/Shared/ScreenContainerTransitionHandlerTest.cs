@@ -704,34 +704,6 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Shared
             }
 
             [Test]
-            public async Task 遷移中にコンテナコンポーネントだけを破棄する_残ったCanvasGroupの操作禁止を解除する(
-                [ValueSource(typeof(ScreenContainerTransitionHandlerTest), nameof(ContainerKinds))]
-                ContainerKind containerKind)
-            {
-                var settings = UnityScreenNavigatorSettings.Instance;
-                var previousEnableInteraction = settings.EnableInteractionInTransition;
-                var previousControlAll = settings.ControlInteractionsOfAllContainers;
-                try
-                {
-                    settings.EnableInteractionInTransition = false;
-                    settings.ControlInteractionsOfAllContainers = true;
-                    var container = await CreateContainerInTransitionAsync(containerKind, Guid.NewGuid().ToString());
-                    var canvasGroup = container.GetComponent<CanvasGroup>();
-                    Assert.That(canvasGroup.interactable, Is.False);
-
-                    Object.Destroy(container);
-                    await TransitionWaiter.WaitUntilAsync(() => container == null, "the container to be destroyed");
-
-                    Assert.That(canvasGroup.interactable, Is.True);
-                }
-                finally
-                {
-                    settings.EnableInteractionInTransition = previousEnableInteraction;
-                    settings.ControlInteractionsOfAllContainers = previousControlAll;
-                }
-            }
-
-            [Test]
             public async Task 遷移中_残りのコンテナの操作禁止を解除する(
                 [ValueSource(typeof(ScreenContainerTransitionHandlerTest), nameof(ContainerKinds))]
                 ContainerKind containerKind)

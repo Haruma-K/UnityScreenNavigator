@@ -32,7 +32,6 @@ namespace UnityScreenNavigator.Tests.EditMode.Core.Sheet
 
                 Assert.That(context.SheetId, Is.EqualTo("enter"));
                 Assert.That(context.EnterSheet, Is.SameAs(enterSheet));
-                Assert.That(context.ExitSheetId, Is.Null);
                 Assert.That(context.ExitSheet, Is.Null);
             }
 
@@ -50,7 +49,6 @@ namespace UnityScreenNavigator.Tests.EditMode.Core.Sheet
                 var context = SheetShowContext.Create("enter", "current", sheets);
 
                 Assert.That(context.EnterSheet, Is.SameAs(enterSheet));
-                Assert.That(context.ExitSheetId, Is.EqualTo("current"));
                 Assert.That(context.ExitSheet, Is.SameAs(currentSheet));
             }
 

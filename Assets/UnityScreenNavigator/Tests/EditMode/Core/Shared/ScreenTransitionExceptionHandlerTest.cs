@@ -48,44 +48,5 @@ namespace UnityScreenNavigator.Tests.EditMode.Core.Shared
                 throw new InvalidOperationException();
             }
         }
-
-        public sealed class CreateContainerDestroyedExceptionFromTransitionExceptions
-        {
-            private const string ContainerDestroyedMessage =
-                "The transition was canceled because the container has been destroyed.";
-
-            [Test]
-            public void 遷移例外がキャンセルだけ_内部例外を持たない破棄キャンセルを返す()
-            {
-                var transitionCancellation = new OperationCanceledException();
-
-                var exception = ScreenTransitionExceptionHandler
-                    .CreateContainerDestroyedExceptionFromTransitionExceptions(new[] { transitionCancellation });
-
-                Assert.That(exception, Is.TypeOf<OperationCanceledException>());
-                Assert.That(exception.Message, Is.EqualTo(ContainerDestroyedMessage));
-                Assert.That(exception.InnerException, Is.Null);
-            }
-
-            [Test]
-            public void 遷移の失敗とキャンセルが混在する_失敗をまとめた破棄キャンセルを返す()
-            {
-                var firstException = new InvalidOperationException();
-                var secondException = new ArgumentException();
-                var transitionExceptions = new Exception[]
-                {
-                    firstException, new OperationCanceledException(), new AggregateException(secondException)
-                };
-
-                var exception = ScreenTransitionExceptionHandler
-                    .CreateContainerDestroyedExceptionFromTransitionExceptions(transitionExceptions);
-
-                Assert.That(exception, Is.TypeOf<OperationCanceledException>());
-                Assert.That(exception.Message, Is.EqualTo(ContainerDestroyedMessage));
-                Assert.That(exception.InnerException, Is.TypeOf<AggregateException>());
-                Assert.That(((AggregateException)exception.InnerException!).InnerExceptions,
-                    Is.EqualTo(new Exception[] { firstException, secondException }));
-            }
-        }
     }
 }

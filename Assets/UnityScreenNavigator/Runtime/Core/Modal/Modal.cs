@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using UnityEngine;
 
 namespace UnityScreenNavigator
@@ -173,17 +173,10 @@ namespace UnityScreenNavigator
             {
                 TransitionAnimationObject.DestroyRuntimeInstance(anim);
 
-                // If the modal has already been destroyed when the animation fails, there is no state left to apply.
-                // Accessing the modal would mask the animation exception.
-                if (animationSucceeded || this != null)
-                {
-                    // Preserve the final alpha if the animation succeeds.
-                    if (!animationSucceeded)
-                        _canvasGroup.alpha = 1.0f;
-
-                    _rectTransform.FillParent(_parentTransform);
-                    CompleteTransitionProgress(animationSucceeded);
-                }
+                if (!animationSucceeded)
+                    _canvasGroup.alpha = 1.0f;
+                _rectTransform.FillParent(_parentTransform);
+                SetTransitionProgress(1.0f);
             }
         }
 
@@ -236,7 +229,6 @@ namespace UnityScreenNavigator
             }
 
             ITransitionAnimation anim = null;
-            var animationSucceeded = false;
             try
             {
                 if (playAnimation)
@@ -249,20 +241,13 @@ namespace UnityScreenNavigator
                         await anim.PlayAsync(SetTransitionProgress);
                     }
                 }
-
-                animationSucceeded = true;
             }
             finally
             {
                 TransitionAnimationObject.DestroyRuntimeInstance(anim);
 
-                // If the modal has already been destroyed when the animation fails, there is no state left to apply.
-                // Accessing the modal would mask the animation exception.
-                if (animationSucceeded || this != null)
-                {
-                    _canvasGroup.alpha = 0.0f;
-                    CompleteTransitionProgress(animationSucceeded);
-                }
+                _canvasGroup.alpha = 0.0f;
+                SetTransitionProgress(1.0f);
             }
         }
 
@@ -328,19 +313,6 @@ namespace UnityScreenNavigator
                 anim = UnityScreenNavigatorSettings.Instance.GetDefaultModalTransitionAnimation(enter);
 
             return anim;
-        }
-
-        private void CompleteTransitionProgress(bool animationSucceeded)
-        {
-            try
-            {
-                SetTransitionProgress(1.0f);
-            }
-            catch (Exception exception) when (!animationSucceeded)
-            {
-                // Log the subscriber exception here so it does not mask the animation exception.
-                Debug.LogException(exception);
-            }
         }
 
         private void SetTransitionProgress(float progress)

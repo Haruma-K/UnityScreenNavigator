@@ -36,15 +36,16 @@ namespace UnityScreenNavigator
             // Register the request first because the loader may finish immediately or access the container.
             var preloadedResource = new PreloadedResource();
             _preloadedResources.Add(resourceKey, preloadedResource);
+            var cancellationToken = preloadedResource.LoadCancellation.Token;
 
             try
             {
                 var assetHandle = await getAssetLoader().LoadUntilCanceledAsync<GameObject>(resourceKey,
-                    preloadedResource.LoadCancellation.Token);
+                    cancellationToken);
 
                 // The load is not canceled if it finishes in OnDestroy,
                 // or if Unity does not call OnDestroy because the container has never been active.
-                if (_isDestroyed())
+                if (cancellationToken.IsCancellationRequested || _isDestroyed())
                 {
                     assetHandle.DisposeAndLogException();
                     throw CreatePreloadCanceledException();
@@ -52,7 +53,7 @@ namespace UnityScreenNavigator
 
                 preloadedResource.AssetHandle = assetHandle;
             }
-            catch when (preloadedResource.LoadCancellation.IsCancellationRequested)
+            catch when (cancellationToken.IsCancellationRequested)
             {
                 // The canceled request has already been removed, and another preload may be using the same key.
                 throw CreatePreloadCanceledException();

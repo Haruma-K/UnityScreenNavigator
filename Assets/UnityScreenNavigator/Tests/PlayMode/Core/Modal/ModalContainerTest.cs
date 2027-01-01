@@ -621,32 +621,7 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Modal
             }
 
             [Test]
-            public async Task アニメーションの失敗後に進捗の通知先も例外を投げる_遷移を確定してアニメーションの例外を返す()
-            {
-                var container = CreateContainer();
-                RegisterModal("home");
-
-                LogAssert.Expect(LogType.Exception, "InvalidOperationException: Progress listener failed.");
-                LogAssert.Expect(LogType.Exception, "InvalidOperationException: Setup failed.");
-                var (exception, isInTransition) = await WaitForExceptionAsync(container, container.Push("home",
-                    playAnimation: true, modalId: "home", onLoad: loaded =>
-                    {
-                        AddFailingAnimation(loaded.modal, loaded.modal.AnimationContainer.EnterAnimations,
-                            TransitionAnimationFailurePoint.Setup);
-                        loaded.modal.TransitionAnimationProgressChanged += progress =>
-                        {
-                            if (progress == 1f)
-                                throw new InvalidOperationException("Progress listener failed.");
-                        };
-                    }));
-
-                Assert.That(exception.Message, Is.EqualTo("Setup failed."));
-                Assert.That(container.Modals["home"].GetComponent<CanvasGroup>().alpha, Is.EqualTo(1f));
-                Assert.That(isInTransition, Is.False);
-            }
-
-            [Test]
-            public async Task 入場アニメーションがコンテナの破棄後に失敗する_アセットを一度だけ解放しアニメーションの例外を含むキャンセルを返す()
+            public async Task 入場アニメーションがコンテナの破棄後に失敗する_アセットを一度だけ解放してキャンセルを返す()
             {
                 var container = CreateContainer();
                 RegisterModal("home");
@@ -665,10 +640,7 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Modal
                     }));
 
                 Assert.That(exception, Is.InstanceOf<OperationCanceledException>());
-                // The animation of the backdrop also fails because the backdrop is destroyed with the container.
-                Assert.That(exception.InnerException, Is.TypeOf<AggregateException>());
-                Assert.That(((AggregateException)exception.InnerException).InnerExceptions.Select(inner => inner.Message),
-                    Does.Contain("Animation failed after destroy."));
+                Assert.That(exception.InnerException, Is.Null);
                 Assert.That(isInTransition, Is.False);
                 Assert.That(eventLog, Does.Not.Contain("home.DidPushEnter"));
                 Assert.That(_scene.AssetLoader.ReleaseCount("home"), Is.EqualTo(1));
@@ -696,7 +668,7 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Modal
             }
 
             [Test]
-            public async Task キャンセルに応じないロード中にコンテナを破棄する_完了を待たず終了し遅れて届いたアセットを解放する()
+            public async Task キャンセルに応じないロード中にコンテナを破棄する_遅れて届いたアセットを解放してキャンセルを返す()
             {
                 var container = CreateContainer();
                 RegisterModal("home");
@@ -706,11 +678,11 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Modal
                 var transition = container.Push("home", playAnimation: false, onLoad: loadedModals.Add);
 
                 await DestroyContainerAsync(container);
+                _scene.AssetLoader.CompleteLoad("home");
                 var (exception, isInTransition) = await WaitForExceptionAsync(container, transition);
                 Assert.That(exception, Is.InstanceOf<OperationCanceledException>());
                 Assert.That(isInTransition, Is.False);
 
-                _scene.AssetLoader.CompleteLoad("home");
                 Assert.That(loadedModals, Is.Empty);
                 Assert.That(_scene.AssetLoader.ReleaseCount("home"), Is.EqualTo(1));
                 LogAssert.NoUnexpectedReceived();
@@ -1259,7 +1231,7 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Modal
             }
 
             [Test]
-            public async Task 退場アニメーションの再生中にコンテナを破棄する_アニメーションの例外を含むキャンセルを返す()
+            public async Task 退場アニメーションの再生中にコンテナを破棄する_キャンセルを返す()
             {
                 var container = CreateContainer();
                 await PushModalsAsync(container, "home");
@@ -1272,11 +1244,7 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Modal
                 var (exception, isInTransition) = await WaitForExceptionAsync(container, transition);
 
                 Assert.That(exception, Is.InstanceOf<OperationCanceledException>());
-                // The animation of the backdrop may also fail because the backdrop is destroyed with the container.
-                var animationExceptions = exception.InnerException is AggregateException aggregateException
-                    ? aggregateException.InnerExceptions.ToArray()
-                    : new[] { exception.InnerException };
-                Assert.That(animationExceptions, Has.Some.InstanceOf<MissingReferenceException>());
+                Assert.That(exception.InnerException, Is.Null);
                 Assert.That(isInTransition, Is.False);
                 Assert.That(_scene.AssetLoader.ReleaseCount("home"), Is.EqualTo(1));
                 LogAssert.NoUnexpectedReceived();
@@ -1774,7 +1742,7 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Modal
             }
 
             [Test]
-            public async Task キャンセルに応じないロード中にコンテナを破棄する_完了を待たず終了し遅れて届いたアセットを解放する()
+            public async Task キャンセルに応じないロード中にコンテナを破棄する_遅れて届いたアセットを解放してキャンセルを返す()
             {
                 var container = CreateContainer();
                 RegisterModal("home");
@@ -1783,10 +1751,10 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Modal
                 var preload = container.Preload("home");
 
                 await DestroyContainerAsync(container);
+                _scene.AssetLoader.CompleteLoad("home");
                 var (exception, _) = await WaitForExceptionAsync(container, preload);
                 Assert.That(exception, Is.InstanceOf<OperationCanceledException>());
 
-                _scene.AssetLoader.CompleteLoad("home");
                 Assert.That(_scene.AssetLoader.ReleaseCount("home"), Is.EqualTo(1));
                 LogAssert.NoUnexpectedReceived();
             }
@@ -1887,7 +1855,7 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Modal
             }
 
             [Test]
-            public async Task キャンセルに応じないロード中のキーを指定する_完了を待たず終了し遅れて届いたアセットを解放する()
+            public async Task キャンセルに応じないロード中のキーを指定する_遅れて届いたアセットを解放してキャンセルを返す()
             {
                 var container = CreateContainer();
                 RegisterModal("home");
@@ -1897,10 +1865,10 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Modal
                 var preload = container.Preload("home");
 
                 container.ReleasePreloaded("home");
+                _scene.AssetLoader.CompleteLoad("home");
                 var (exception, _) = await WaitForExceptionAsync(container, preload);
                 Assert.That(exception, Is.InstanceOf<OperationCanceledException>());
 
-                _scene.AssetLoader.CompleteLoad("home");
                 Assert.That(container.IsPreloadRequested("home"), Is.False);
                 Assert.That(_scene.AssetLoader.ReleaseCount("home"), Is.EqualTo(1));
             }

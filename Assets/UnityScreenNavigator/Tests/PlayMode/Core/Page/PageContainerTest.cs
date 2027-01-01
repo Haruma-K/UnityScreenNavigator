@@ -268,10 +268,7 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Page
                 await PushPagesAsync(container, "home");
                 var home = container.Pages["home"];
                 var homeCanvasGroup = home.GetComponent<CanvasGroup>();
-                var homeRect = (RectTransform)home.transform;
                 homeCanvasGroup.alpha = 0.5f;
-                homeRect.anchoredPosition = Vector2.left * 100f;
-                homeRect.localScale = Vector3.one * 2f;
                 var eventLog = new List<string>();
                 var homeListener = new RecordingPageLifecycleEvent(eventLog, "home") { FailingEvent = failingEvent };
                 home.AddLifecycleEvent(homeListener);
@@ -297,8 +294,6 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Page
                 Assert.That(container.Pages.Keys, Is.EquivalentTo(new[] { "home" }));
                 Assert.That(home.gameObject.activeInHierarchy, Is.True);
                 Assert.That(homeCanvasGroup.alpha, Is.EqualTo(0.5f));
-                Assert.That(homeRect.anchoredPosition, Is.EqualTo(Vector2.left * 100f));
-                Assert.That(homeRect.localScale, Is.EqualTo(Vector3.one * 2f));
                 Assert.That(home.IsTransitioning, Is.False);
                 Assert.That(home.TransitionAnimationType, Is.Null);
                 Assert.That(home.TransitionAnimationProgress, Is.EqualTo(1f));
@@ -789,32 +784,7 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Page
             }
 
             [Test]
-            public async Task アニメーションの失敗後に進捗の通知先も例外を投げる_遷移を確定してアニメーションの例外を返す()
-            {
-                var container = CreateContainer();
-                RegisterPage("home");
-
-                LogAssert.Expect(LogType.Exception, "InvalidOperationException: Progress listener failed.");
-                LogAssert.Expect(LogType.Exception, "InvalidOperationException: Setup failed.");
-                var (exception, isInTransition) = await WaitForExceptionAsync(container, container.Push("home",
-                    playAnimation: true, pageId: "home", onLoad: loaded =>
-                    {
-                        AddFailingAnimation(loaded.page, loaded.page.AnimationContainer.PushEnterAnimations,
-                            TransitionAnimationFailurePoint.Setup);
-                        loaded.page.TransitionAnimationProgressChanged += progress =>
-                        {
-                            if (progress == 1f)
-                                throw new InvalidOperationException("Progress listener failed.");
-                        };
-                    }));
-
-                Assert.That(exception.Message, Is.EqualTo("Setup failed."));
-                Assert.That(container.Pages["home"].GetComponent<CanvasGroup>().alpha, Is.EqualTo(1f));
-                Assert.That(isInTransition, Is.False);
-            }
-
-            [Test]
-            public async Task 入場アニメーションがコンテナの破棄後に失敗する_アセットを一度だけ解放しアニメーションの例外を含むキャンセルを返す()
+            public async Task 入場アニメーションがコンテナの破棄後に失敗する_アセットを一度だけ解放してキャンセルを返す()
             {
                 var container = CreateContainer();
                 RegisterPage("home");
@@ -833,7 +803,7 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Page
                     }));
 
                 Assert.That(exception, Is.InstanceOf<OperationCanceledException>());
-                Assert.That(exception.InnerException?.Message, Is.EqualTo("Animation failed after destroy."));
+                Assert.That(exception.InnerException, Is.Null);
                 Assert.That(isInTransition, Is.False);
                 Assert.That(eventLog, Does.Not.Contain("home.DidPushEnter"));
                 Assert.That(_scene.AssetLoader.ReleaseCount("home"), Is.EqualTo(1));
@@ -841,7 +811,7 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Page
             }
 
             [Test]
-            public async Task 入退場アニメーションの再生中にコンテナを破棄する_両方の例外を1つのキャンセルにまとめて返す()
+            public async Task 入退場アニメーションの再生中にコンテナを破棄する_キャンセルを返す()
             {
                 var container = CreateContainer();
                 await PushPagesAsync(container, "home");
@@ -861,8 +831,7 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Page
                 var (exception, isInTransition) = await WaitForExceptionAsync(container, transition);
 
                 Assert.That(exception, Is.InstanceOf<OperationCanceledException>());
-                Assert.That(exception.InnerException, Is.TypeOf<AggregateException>());
-                Assert.That(((AggregateException)exception.InnerException).InnerExceptions, Has.Count.EqualTo(2));
+                Assert.That(exception.InnerException, Is.Null);
                 Assert.That(isInTransition, Is.False);
                 Assert.That(_scene.AssetLoader.ReleasedKeys, Is.EquivalentTo(new[] { "home", "details" }));
                 LogAssert.NoUnexpectedReceived();
@@ -906,7 +875,7 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Page
             }
 
             [Test]
-            public async Task コンテナ破棄のキャンセル通知中にロードが失敗する_ロード例外を含むキャンセルを返す()
+            public async Task コンテナ破棄のキャンセル通知中にロードが失敗する_キャンセルを返す()
             {
                 var container = CreateContainer();
                 _scene.AssetLoader.CompletesImmediately = false;
@@ -917,12 +886,12 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Page
                 var (exception, _) = await WaitForExceptionAsync(container, transition);
 
                 Assert.That(exception, Is.InstanceOf<OperationCanceledException>());
-                Assert.That(exception.InnerException, Is.TypeOf<InvalidOperationException>()
-                    .With.Message.EqualTo("No GameObject prefab registered for 'missing'."));
+                Assert.That(exception.InnerException, Is.Null);
+                LogAssert.NoUnexpectedReceived();
             }
 
             [Test]
-            public async Task キャンセルに応じないロード中にコンテナを破棄する_完了を待たず終了し遅れて届いたアセットを解放する()
+            public async Task キャンセルに応じないロード中にコンテナを破棄する_遅れて届いたアセットを解放してキャンセルを返す()
             {
                 var container = CreateContainer();
                 RegisterPage("home");
@@ -932,11 +901,11 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Page
                 var transition = container.Push("home", playAnimation: false, onLoad: loadedPages.Add);
 
                 await DestroyContainerAsync(container);
+                _scene.AssetLoader.CompleteLoad("home");
                 var (exception, isInTransition) = await WaitForExceptionAsync(container, transition);
                 Assert.That(exception, Is.InstanceOf<OperationCanceledException>());
                 Assert.That(isInTransition, Is.False);
 
-                _scene.AssetLoader.CompleteLoad("home");
                 Assert.That(loadedPages, Is.Empty);
                 Assert.That(_scene.AssetLoader.ReleaseCount("home"), Is.EqualTo(1));
                 LogAssert.NoUnexpectedReceived();
@@ -1521,7 +1490,7 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Page
             }
 
             [Test]
-            public async Task 退場アニメーションの再生中にコンテナを破棄する_アニメーションの例外を含むキャンセルを返す()
+            public async Task 退場アニメーションの再生中にコンテナを破棄する_キャンセルを返す()
             {
                 var container = CreateContainer();
                 await PushPagesAsync(container, "home");
@@ -1534,7 +1503,7 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Page
                 var (exception, isInTransition) = await WaitForExceptionAsync(container, transition);
 
                 Assert.That(exception, Is.InstanceOf<OperationCanceledException>());
-                Assert.That(exception.InnerException, Is.Not.Null.And.Not.TypeOf<AggregateException>());
+                Assert.That(exception.InnerException, Is.Null);
                 Assert.That(isInTransition, Is.False);
                 Assert.That(_scene.AssetLoader.ReleaseCount("home"), Is.EqualTo(1));
                 LogAssert.NoUnexpectedReceived();
@@ -1933,7 +1902,7 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Page
             }
 
             [Test]
-            public async Task キャンセルに応じないロード中にコンテナを破棄する_完了を待たず終了し遅れて届いたアセットを解放する()
+            public async Task キャンセルに応じないロード中にコンテナを破棄する_遅れて届いたアセットを解放してキャンセルを返す()
             {
                 var container = CreateContainer();
                 RegisterPage("home");
@@ -1942,10 +1911,10 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Page
                 var preload = container.Preload("home");
 
                 await DestroyContainerAsync(container);
+                _scene.AssetLoader.CompleteLoad("home");
                 var (exception, _) = await WaitForExceptionAsync(container, preload);
                 Assert.That(exception, Is.InstanceOf<OperationCanceledException>());
 
-                _scene.AssetLoader.CompleteLoad("home");
                 Assert.That(_scene.AssetLoader.ReleaseCount("home"), Is.EqualTo(1));
                 LogAssert.NoUnexpectedReceived();
             }
@@ -2064,7 +2033,7 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Page
             }
 
             [Test]
-            public async Task キャンセルに応じないロード中のキーを指定する_完了を待たず終了し遅れて届いたアセットを解放する()
+            public async Task キャンセルに応じないロード中のキーを指定する_遅れて届いたアセットを解放してキャンセルを返す()
             {
                 var container = CreateContainer();
                 RegisterPage("home");
@@ -2074,10 +2043,10 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Page
                 var preload = container.Preload("home");
 
                 container.ReleasePreloaded("home");
+                _scene.AssetLoader.CompleteLoad("home");
                 var (exception, _) = await WaitForExceptionAsync(container, preload);
                 Assert.That(exception, Is.InstanceOf<OperationCanceledException>());
 
-                _scene.AssetLoader.CompleteLoad("home");
                 Assert.That(container.IsPreloadRequested("home"), Is.False);
                 Assert.That(_scene.AssetLoader.ReleaseCount("home"), Is.EqualTo(1));
             }

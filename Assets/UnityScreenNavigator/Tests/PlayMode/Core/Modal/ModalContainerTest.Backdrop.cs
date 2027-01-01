@@ -495,7 +495,7 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Modal
             }
 
             [Test]
-            public async Task モーダルと背景の入場アニメーションの再生中にコンテナを破棄する_両方の例外を1つのキャンセルにまとめて返す()
+            public async Task モーダルと背景の入場アニメーションの再生中にコンテナを破棄する_キャンセルを返す()
             {
                 var prefab = CreateBackdropPrefabWithFailingEnterAnimation(TransitionAnimationFailurePoint.SetTime);
                 var container = CreateContainerWithBackdrop(prefab);
@@ -512,8 +512,7 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Modal
                 var (exception, isInTransition) = await WaitForExceptionAsync(container, transition);
 
                 Assert.That(exception, Is.InstanceOf<OperationCanceledException>());
-                Assert.That(exception.InnerException, Is.TypeOf<AggregateException>());
-                Assert.That(((AggregateException)exception.InnerException).InnerExceptions, Has.Count.EqualTo(2));
+                Assert.That(exception.InnerException, Is.Null);
                 Assert.That(isInTransition, Is.False);
                 Assert.That(_scene.AssetLoader.ReleaseCount("home"), Is.EqualTo(1));
                 LogAssert.NoUnexpectedReceived();

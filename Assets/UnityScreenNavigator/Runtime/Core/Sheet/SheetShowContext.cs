@@ -8,14 +8,12 @@ namespace UnityScreenNavigator
         public string SheetId { get; }
         public Sheet EnterSheet { get; }
 
-        public string ExitSheetId { get; }
         public Sheet ExitSheet { get; }
 
-        private SheetShowContext(string sheetId, Sheet enterSheet, string exitSheetId, Sheet exitSheet)
+        private SheetShowContext(string sheetId, Sheet enterSheet, Sheet exitSheet)
         {
             SheetId = sheetId;
             EnterSheet = enterSheet;
-            ExitSheetId = exitSheetId;
             ExitSheet = exitSheet;
         }
 
@@ -28,10 +26,9 @@ namespace UnityScreenNavigator
             if (!sheets.TryGetValue(sheetId, out var enterSheet))
                 throw new ArgumentException($"The sheet with id '{sheetId}' is not found.", nameof(sheetId));
 
-            var exitSheetId = currentSheetId;
-            var exitSheet = exitSheetId != null ? sheets[exitSheetId] : null;
+            var exitSheet = currentSheetId != null ? sheets[currentSheetId] : null;
 
-            return new SheetShowContext(sheetId, enterSheet, exitSheetId, exitSheet);
+            return new SheetShowContext(sheetId, enterSheet, exitSheet);
         }
     }
 }
