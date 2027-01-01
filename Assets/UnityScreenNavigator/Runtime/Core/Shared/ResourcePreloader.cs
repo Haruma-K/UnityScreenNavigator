@@ -81,7 +81,12 @@ namespace UnityScreenNavigator
         internal void ReleasePreloaded(string resourceKey)
         {
             if (!_preloadedResources.Remove(resourceKey, out var preloadedResource))
+            {
+                if (_isDestroyed())
+                    return;
+
                 throw new InvalidOperationException($"The resource with key \"{resourceKey}\" is not preloaded.");
+            }
 
             preloadedResource.Dispose();
         }
