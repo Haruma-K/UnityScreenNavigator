@@ -53,7 +53,8 @@ namespace UnityScreenNavigator.Tests.EditMode.Core.Page
         {
             [TestCase(new[] { "bottom", "top" }, "missing", "The page with id 'missing' is not found.")]
             [TestCase(new[] { "bottom", "top" }, null, "The page with id '' is not found.")]
-            [TestCase(new string[] { }, "missing", "The page with id 'missing' is not found.")]
+            [TestCase(new string[] { }, "missing", "The page with id 'missing' is not found.",
+                TestName = "スタックが空_指定先が見つからない例外を投げる")]
             public void 指定先がスタックにない_指定先が見つからない例外を投げる(
                 string[] orderedPageIds, string destinationPageId, string expectedMessage)
             {

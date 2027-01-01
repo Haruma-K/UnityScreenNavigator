@@ -53,7 +53,8 @@ namespace UnityScreenNavigator.Tests.EditMode.Core.Modal
         {
             [TestCase(new[] { "bottom", "top" }, "missing", "The modal with id 'missing' is not found.")]
             [TestCase(new[] { "bottom", "top" }, null, "The modal with id '' is not found.")]
-            [TestCase(new string[] { }, "missing", "The modal with id 'missing' is not found.")]
+            [TestCase(new string[] { }, "missing", "The modal with id 'missing' is not found.",
+                TestName = "スタックが空_指定先が見つからない例外を投げる")]
             public void 指定先がスタックにない_指定先が見つからない例外を投げる(
                 string[] orderedModalIds, string destinationModalId, string expectedMessage)
             {

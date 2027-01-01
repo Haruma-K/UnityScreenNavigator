@@ -103,16 +103,24 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Modal
                 }
 
                 await TransitionWaiter.WaitAsync(container.PopAsync(playAnimation: false));
+                if (hasPendingCleanup)
+                {
+                    Assert.That(ActiveChildNames(container), Is.EqualTo(new[] { "backdrop", "home" }));
+                    Assert.That(exitedModal != null, Is.True);
+                }
+
                 await Awaitable.NextFrameAsync();
                 Assert.That(container.GetComponentInChildren<ModalBackdrop>(), Is.SameAs(backdrop));
                 Assert.That(backdrop.transform.GetSiblingIndex(), Is.Zero);
-                Assert.That(ActiveChildNames(container), Is.EqualTo(new[] { "backdrop", "home" }));
 
                 if (hasPendingCleanup)
                 {
-                    Assert.That(exitedModal != null, Is.True);
                     cleanup.SetResult(true);
                     await TransitionWaiter.WaitUntilAsync(() => exitedModal == null, "the exited modal to be destroyed");
+                }
+                else
+                {
+                    Assert.That(ActiveChildNames(container), Is.EqualTo(new[] { "backdrop", "home" }));
                 }
 
                 await TransitionWaiter.WaitAsync(container.PopAsync(playAnimation: false));
