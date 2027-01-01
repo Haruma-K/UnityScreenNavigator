@@ -69,7 +69,7 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Modal
                     Assert.That(rect.offsetMax, Is.EqualTo(Vector2.zero));
                 }
 
-                await TransitionWaiter.WaitAsync(container.Pop(playAnimation: false));
+                await TransitionWaiter.WaitAsync(container.PopAsync(playAnimation: false));
                 await TransitionWaiter.WaitUntilAsync(() => backdrops[1] == null, "the top backdrop to be destroyed");
 
                 Assert.That(container.GetComponentsInChildren<ModalBackdrop>(true), Is.EqualTo(new[] { backdrops[0] }));
@@ -91,12 +91,12 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Modal
                 Assert.That(container.Modals["home"].transform.GetSiblingIndex(), Is.EqualTo(1));
                 Assert.That(container.Modals["details"].transform.GetSiblingIndex(), Is.EqualTo(2));
 
-                await TransitionWaiter.WaitAsync(container.Pop(playAnimation: false));
+                await TransitionWaiter.WaitAsync(container.PopAsync(playAnimation: false));
                 await Awaitable.NextFrameAsync();
                 Assert.That(container.GetComponentInChildren<ModalBackdrop>(), Is.SameAs(backdrop));
                 Assert.That(backdrop.transform.GetSiblingIndex(), Is.Zero);
 
-                await TransitionWaiter.WaitAsync(container.Pop(playAnimation: false));
+                await TransitionWaiter.WaitAsync(container.PopAsync(playAnimation: false));
                 await TransitionWaiter.WaitUntilAsync(() => backdrop == null, "the shared backdrop to be destroyed");
             }
 
@@ -116,7 +116,7 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Modal
                 detailsPrefab.AnimationContainer.ExitAnimations.Add(animation);
                 var moveBeforeAnimation = strategy == ModalBackdropStrategy.ChangeOrderBeforeAnimation;
 
-                await TransitionWaiter.WaitAsync(container.Push("details", playAnimation: true,
+                await TransitionWaiter.WaitAsync(container.PushAsync("details", playAnimation: true,
                     modalId: "details"));
 
                 var details = container.Modals["details"];
@@ -126,13 +126,13 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Modal
                 Assert.That(backdrop.transform.GetSiblingIndex(), Is.EqualTo(1));
                 Assert.That(details.transform.GetSiblingIndex(), Is.EqualTo(2));
 
-                await TransitionWaiter.WaitAsync(container.Pop(playAnimation: true));
+                await TransitionWaiter.WaitAsync(container.PopAsync(playAnimation: true));
 
                 Assert.That(order.BackdropIndexAtSetup, Is.EqualTo(moveBeforeAnimation ? 0 : 1));
                 Assert.That(backdrop.transform.GetSiblingIndex(), Is.Zero);
                 Assert.That(container.Modals["home"].transform.GetSiblingIndex(), Is.EqualTo(1));
 
-                await TransitionWaiter.WaitAsync(container.Pop(playAnimation: false));
+                await TransitionWaiter.WaitAsync(container.PopAsync(playAnimation: false));
                 await TransitionWaiter.WaitUntilAsync(() => backdrop == null, "the shared backdrop to be destroyed");
             }
 
@@ -149,14 +149,14 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Modal
                     "backdrop", "home", "backdrop", "details", "backdrop", "top"
                 }));
 
-                await TransitionWaiter.WaitAsync(container.Pop(playAnimation: false));
+                await TransitionWaiter.WaitAsync(container.PopAsync(playAnimation: false));
                 await WaitForBackdropCountAsync(container, 2);
                 Assert.That(ActiveChildNames(container), Is.EqualTo(new[] { "backdrop", "home", "backdrop", "details" }));
                 Assert.That(exitedModal != null, Is.True);
 
                 cleanup.SetResult(true);
                 await TransitionWaiter.WaitUntilAsync(() => exitedModal == null, "the exited modal to be destroyed");
-                await TransitionWaiter.WaitAsync(container.Pop(playAnimation: false));
+                await TransitionWaiter.WaitAsync(container.PopAsync(playAnimation: false));
                 await WaitForBackdropCountAsync(container, 1);
                 Assert.That(ActiveChildNames(container), Is.EqualTo(new[] { "backdrop", "home" }));
             }
@@ -171,13 +171,13 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Modal
                 await WaitForBackdropCountAsync(container, 1);
                 Assert.That(ActiveChildNames(container), Is.EqualTo(new[] { "backdrop", "home", "details" }));
 
-                await TransitionWaiter.WaitAsync(container.Pop(playAnimation: false));
+                await TransitionWaiter.WaitAsync(container.PopAsync(playAnimation: false));
                 Assert.That(ActiveChildNames(container), Is.EqualTo(new[] { "backdrop", "home" }));
                 Assert.That(exitedModal != null, Is.True);
 
                 cleanup.SetResult(true);
                 await TransitionWaiter.WaitUntilAsync(() => exitedModal == null, "the exited modal to be destroyed");
-                await TransitionWaiter.WaitAsync(container.Pop(playAnimation: false));
+                await TransitionWaiter.WaitAsync(container.PopAsync(playAnimation: false));
                 await WaitForBackdropCountAsync(container, 0);
             }
 
@@ -192,13 +192,13 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Modal
                 await WaitForBackdropCountAsync(container, 1);
                 Assert.That(ActiveChildNames(container), Is.EqualTo(new[] { "home", "backdrop", "details" }));
 
-                await TransitionWaiter.WaitAsync(container.Pop(playAnimation: false));
+                await TransitionWaiter.WaitAsync(container.PopAsync(playAnimation: false));
                 Assert.That(ActiveChildNames(container), Is.EqualTo(new[] { "backdrop", "home" }));
                 Assert.That(exitedModal != null, Is.True);
 
                 cleanup.SetResult(true);
                 await TransitionWaiter.WaitUntilAsync(() => exitedModal == null, "the exited modal to be destroyed");
-                await TransitionWaiter.WaitAsync(container.Pop(playAnimation: false));
+                await TransitionWaiter.WaitAsync(container.PopAsync(playAnimation: false));
                 await WaitForBackdropCountAsync(container, 0);
             }
 
@@ -211,7 +211,7 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Modal
                 otherChild.transform.SetParent(container.transform, false);
                 otherChild.transform.SetAsFirstSibling();
 
-                await TransitionWaiter.WaitAsync(container.Pop(playAnimation: false));
+                await TransitionWaiter.WaitAsync(container.PopAsync(playAnimation: false));
 
                 await WaitForBackdropCountAsync(container, 0);
                 Assert.That(otherChild != null, Is.True);
@@ -224,7 +224,7 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Modal
                 var container = CreateContainerWithStrategy(strategy);
                 await PushModalsAsync(container, "home", "details");
 
-                await TransitionWaiter.WaitAsync(container.Pop(playAnimation: false, popCount: 2));
+                await TransitionWaiter.WaitAsync(container.PopAsync(playAnimation: false, popCount: 2));
 
                 await WaitForBackdropCountAsync(container, 0);
                 Assert.That(container.OrderedModalIds, Is.Empty);
@@ -272,7 +272,7 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Modal
                 RegisterModal("details");
 
                 _scene.AssetLoader.CompletesImmediately = false;
-                var push = container.Push("details", playAnimation: false, modalId: "details");
+                var push = container.PushAsync("details", playAnimation: false, modalId: "details");
                 homeBackdrop.GetComponent<Button>().onClick.Invoke();
                 Assert.That(container.OrderedModalIds, Is.EqualTo(new[] { "home" }));
                 _scene.AssetLoader.CompleteLoad("details");
@@ -306,7 +306,7 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Modal
                 {
                     modalField.SetValue(settings, modalAnimation);
                     backdropField.SetValue(settings, backdropAnimation);
-                    await TransitionWaiter.WaitAsync(container.Push("home", playAnimation: true,
+                    await TransitionWaiter.WaitAsync(container.PushAsync("home", playAnimation: true,
                         modalId: "home"));
                 }
                 finally
@@ -334,7 +334,7 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Modal
                 var animationLog = new List<string>();
                 RecordPlayback(backdropAnimation, "backdrop", animationLog);
 
-                var transition = container.Push("home", playAnimation: true, onLoad: loaded =>
+                var transition = container.PushAsync("home", playAnimation: true, onLoad: loaded =>
                 {
                     var modalAnimation = AddAnimation(loaded.modal, loaded.modal.AnimationContainer.EnterAnimations);
                     RecordPlayback(modalAnimation, "home", animationLog);
@@ -362,7 +362,7 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Modal
                 modal.AnimationContainer.EnterAnimations.Add(animation);
                 modal.AnimationContainer.ExitAnimations.Add(animation);
 
-                await TransitionWaiter.WaitAsync(container.Push("home", playAnimation));
+                await TransitionWaiter.WaitAsync(container.PushAsync("home", playAnimation));
 
                 var backdrop = container.GetComponentInChildren<ModalBackdrop>();
                 var enter = (RecordingTransitionAnimation)backdrop.AnimationContainer.EnterAnimation.AnimationBehaviour;
@@ -371,7 +371,7 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Modal
                 Assert.That(enter.LastTime, Is.EqualTo(playAnimation ? enter.Duration : 0f));
                 Assert.That(exit.SetupCalled, Is.False);
 
-                await TransitionWaiter.WaitAsync(container.Pop(playAnimation));
+                await TransitionWaiter.WaitAsync(container.PopAsync(playAnimation));
 
                 Assert.That(exit.SetupCalled, Is.EqualTo(playAnimation));
                 Assert.That(exit.LastTime, Is.EqualTo(playAnimation ? exit.Duration : 0f));
@@ -387,7 +387,7 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Modal
                 RegisterModal("home");
 
                 LogAssert.Expect(LogType.Exception, $"InvalidOperationException: {failurePoint} failed.");
-                var (exception, isInTransition) = await WaitForExceptionAsync(container, container.Push("home",
+                var (exception, isInTransition) = await WaitForExceptionAsync(container, container.PushAsync("home",
                     playAnimation: true, modalId: "home"));
 
                 Assert.That(exception, Is.TypeOf<InvalidOperationException>());
@@ -404,7 +404,7 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Modal
                 Assert.That(backdropRect.offsetMax, Is.EqualTo(Vector2.zero));
                 Assert.That(backdropRect.localScale, Is.EqualTo(Vector3.one));
 
-                await TransitionWaiter.WaitAsync(container.Pop(playAnimation: false));
+                await TransitionWaiter.WaitAsync(container.PopAsync(playAnimation: false));
                 Assert.That(container.OrderedModalIds, Is.Empty);
             }
 
@@ -423,7 +423,7 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Modal
                     (backdrop.GetComponent<CanvasGroup>().alpha, backdrop.gameObject.activeSelf)));
 
                 LogAssert.Expect(LogType.Exception, $"InvalidOperationException: {failurePoint} failed.");
-                var (exception, isInTransition) = await WaitForExceptionAsync(container, container.Pop(playAnimation: true));
+                var (exception, isInTransition) = await WaitForExceptionAsync(container, container.PopAsync(playAnimation: true));
 
                 Assert.That(exception, Is.TypeOf<InvalidOperationException>());
                 Assert.That(exception.Message, Is.EqualTo($"{failurePoint} failed."));
@@ -442,7 +442,7 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Modal
                 RegisterModal("home");
 
                 LogAssert.Expect(LogType.Exception, new Regex("failed."));
-                var (exception, isInTransition) = await WaitForExceptionAsync(container, container.Push("home",
+                var (exception, isInTransition) = await WaitForExceptionAsync(container, container.PushAsync("home",
                     playAnimation: true, modalId: "home", onLoad: loaded => AddFailingAnimation(
                         loaded.modal, loaded.modal.AnimationContainer.EnterAnimations,
                         TransitionAnimationFailurePoint.SetTime)));
@@ -462,7 +462,7 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Modal
                 var container = CreateContainerWithBackdrop(prefab);
                 RegisterModal("home");
                 RuntimeModal home = null;
-                var transition = container.Push("home", playAnimation: true, onLoad: loaded =>
+                var transition = container.PushAsync("home", playAnimation: true, onLoad: loaded =>
                 {
                     home = loaded.modal;
                     AddFailingAnimation(home, home.AnimationContainer.EnterAnimations,
@@ -489,7 +489,7 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Modal
                 RuntimeModal failedModal = null;
 
                 LogAssert.Expect(LogType.Exception, "InvalidOperationException: OnSetup failed.");
-                var (exception, isInTransition) = await WaitForExceptionAsync(container, container.Push("home",
+                var (exception, isInTransition) = await WaitForExceptionAsync(container, container.PushAsync("home",
                     playAnimation: false, modalId: "home", onLoad: loaded => failedModal = loaded.modal));
 
                 Assert.That(exception, Is.TypeOf<InvalidOperationException>());
@@ -500,7 +500,7 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Modal
                 Assert.That(_scene.AssetLoader.ReleaseCount("home"), Is.EqualTo(1));
 
                 prefab.FailsInSetup = false;
-                await TransitionWaiter.WaitAsync(container.Push("home", playAnimation: false,
+                await TransitionWaiter.WaitAsync(container.PushAsync("home", playAnimation: false,
                     modalId: "home"));
                 Assert.That(ActiveChildNames(container), Is.EqualTo(new[] { "backdrop", "home" }));
             }
@@ -517,7 +517,7 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Modal
                 prefab.FailsInSetup = true;
 
                 LogAssert.Expect(LogType.Exception, "InvalidOperationException: OnSetup failed.");
-                await WaitForExceptionAsync(container, container.Push("details", playAnimation: false));
+                await WaitForExceptionAsync(container, container.PushAsync("details", playAnimation: false));
 
                 Assert.That(container.OrderedModalIds, Is.EqualTo(new[] { "home" }));
                 Assert.That(home.IsTransitioning, Is.False);
@@ -535,13 +535,13 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Modal
                 RegisterModal("top");
 
                 LogAssert.Expect(LogType.Exception, "InvalidOperationException: top.WillPushEnter failed.");
-                await WaitForExceptionAsync(container, container.Push("top", playAnimation: false,
+                await WaitForExceptionAsync(container, container.PushAsync("top", playAnimation: false,
                     onLoad: loaded => loaded.modal.AddLifecycleEvent(
                         new RecordingModalLifecycleEvent(new List<string>(), "top") { FailingEvent = "top.WillPushEnter" })));
 
                 Assert.That(ActiveChildNames(container), Is.EqualTo(ExpectedChildNames(strategy, "home", "middle")));
 
-                await TransitionWaiter.WaitAsync(container.Push("top", playAnimation: false, modalId: "top"));
+                await TransitionWaiter.WaitAsync(container.PushAsync("top", playAnimation: false, modalId: "top"));
                 Assert.That(ActiveChildNames(container), Is.EqualTo(ExpectedChildNames(strategy, "home", "middle", "top")));
             }
 
@@ -554,7 +554,7 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Modal
                 RegisterModal("details");
 
                 LogAssert.Expect(LogType.Exception, "InvalidOperationException: Setup failed.");
-                await WaitForExceptionAsync(container, container.Push("details", playAnimation: true, modalId: "details",
+                await WaitForExceptionAsync(container, container.PushAsync("details", playAnimation: true, modalId: "details",
                     onLoad: loaded => AddFailingAnimation(loaded.modal,
                         loaded.modal.AnimationContainer.EnterAnimations, TransitionAnimationFailurePoint.Setup)));
 
@@ -577,7 +577,7 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Modal
 
                 LogAssert.Expect(LogType.Exception, new Regex("failed."));
                 var (exception, isInTransition) = await WaitForExceptionAsync(container,
-                    container.Pop(playAnimation: true, popCount: popCount));
+                    container.PopAsync(playAnimation: true, popCount: popCount));
 
                 Assert.That(((AggregateException)exception).InnerExceptions.Select(inner => inner.Message),
                     Is.EqualTo(new[] { "top.WillPopExit failed.", "Setup failed." }));
@@ -587,7 +587,7 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Modal
                 Assert.That(ActiveChildNames(container), Is.EqualTo(expectedChildNames));
                 await WaitForBackdropCountAsync(container, expectedChildNames.Count(childName => childName == "backdrop"));
 
-                await TransitionWaiter.WaitAsync(container.Pop(playAnimation: false, popCount: remainingModalIds.Length));
+                await TransitionWaiter.WaitAsync(container.PopAsync(playAnimation: false, popCount: remainingModalIds.Length));
                 await WaitForBackdropCountAsync(container, 0);
             }
 
@@ -603,7 +603,7 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Modal
 
                 LogAssert.Expect(LogType.Exception, "InvalidOperationException: Setup failed.");
                 var (_, isInTransition) = await WaitForExceptionAsync(container,
-                    container.Pop(playAnimation: true, popCount: 2));
+                    container.PopAsync(playAnimation: true, popCount: 2));
 
                 Assert.That(isInTransition, Is.False);
                 Assert.That(container.OrderedModalIds, Is.Empty);
@@ -620,7 +620,7 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Modal
                 var exitedModal = container.Modals["exited"];
                 var cleanup = new TaskCompletionSource<bool>();
                 exitedModal.AddLifecycleEvent(onCleanup: async () => await cleanup.Task);
-                await TransitionWaiter.WaitAsync(container.Pop(playAnimation: false));
+                await TransitionWaiter.WaitAsync(container.PopAsync(playAnimation: false));
                 return (exitedModal, cleanup);
             }
 

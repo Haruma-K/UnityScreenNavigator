@@ -109,7 +109,7 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Shared
                     transitioningContainer.AssetLoader = _scene.AssetLoader;
                     _scene.CreatePrefab("home");
                     _scene.AssetLoader.CompletesImmediately = false;
-                    var transition = transitioningContainer.Push("home", playAnimation: false);
+                    var transition = transitioningContainer.PushAsync("home", playAnimation: false);
                     Assert.That(transitioningContainer.IsInTransition, Is.True);
 
                     var newContainers = CreateIdleContainers();
@@ -226,7 +226,7 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Shared
                 listener.OnChanged = () =>
                 {
                     listener.OnChanged = null;
-                    reentrantTransition = container.Push("reentrant", playAnimation: false, pageId: "reentrant").AsTask();
+                    reentrantTransition = container.PushAsync("reentrant", playAnimation: false, pageId: "reentrant").AsTask();
                 };
                 var settings = UnityScreenNavigatorSettings.Instance;
                 var previousEnableInteraction = settings.EnableInteractionInTransition;
@@ -238,7 +238,7 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Shared
                     LogAssert.Expect(LogType.Exception,
                         "InvalidOperationException: Cannot transition because the screen is already in transition.");
 
-                    await TransitionWaiter.WaitAsync(container.Push("home", playAnimation: false, pageId: "home"));
+                    await TransitionWaiter.WaitAsync(container.PushAsync("home", playAnimation: false, pageId: "home"));
 
                     Assert.That(reentrantTransition, Is.Not.Null);
                     await TransitionWaiter.WaitUntilAsync(() => reentrantTransition.IsCompleted,
@@ -271,7 +271,7 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Shared
                     settings.ControlInteractionsOfAllContainers = true;
                     _scene.AssetLoader.CompletesImmediately = false;
 
-                    var transition = container.Push("home", playAnimation: false).AsTask();
+                    var transition = container.PushAsync("home", playAnimation: false).AsTask();
 
                     Assert.That(transition.IsCompleted, Is.False);
                     Assert.That(container.IsInTransition, Is.True);
@@ -404,7 +404,7 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Shared
                 {
                     settings.EnableInteractionInTransition = false;
                     settings.ControlInteractionsOfAllContainers = true;
-                    var transition = container.Push("home", playAnimation: false, onLoad: loaded =>
+                    var transition = container.PushAsync("home", playAnimation: false, onLoad: loaded =>
                         loaded.page.AddLifecycleEvent(onWillPushEnter: async () => await willPushEnter.Task)).AsTask();
                     Assert.That(idleContainers.Select(IsCanvasGroupInteractable), Is.All.False);
                     await DestroyCanvasGroupAsync(containerWithoutCanvasGroup);
@@ -443,7 +443,7 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Shared
                     settings.EnableInteractionInTransition = false;
                     settings.ControlInteractionsOfAllContainers = true;
                     _scene.AssetLoader.CompletesImmediately = false;
-                    var transition = transitioningContainer.Push("dialog", playAnimation: false);
+                    var transition = transitioningContainer.PushAsync("dialog", playAnimation: false);
 
                     Assert.That(getDisabledContainerInteractable(), Is.False);
                     Assert.That(IsCanvasGroupInteractable(disabledContainer), Is.False);
@@ -518,7 +518,7 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Shared
             }
         }
 
-        public sealed class Pop : ScreenContainerTransitionHandlerTest
+        public sealed class PopAsync : ScreenContainerTransitionHandlerTest
         {
             [TestCase(ContainerKind.Page)]
             [TestCase(ContainerKind.Modal)]
@@ -577,18 +577,18 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Shared
                 {
                     var container = CreateContainer<PageContainer>(Guid.NewGuid().ToString());
                     container.AssetLoader = _scene.AssetLoader;
-                    await TransitionWaiter.WaitAsync(container.Push("top", playAnimation: false, pageId: "top"));
+                    await TransitionWaiter.WaitAsync(container.PushAsync("top", playAnimation: false, pageId: "top"));
                     var page = container.Pages["top"];
                     page.AddLifecycleEvent(onWillPopExit: onWillPopExit, onCleanup: onCleanup);
-                    return (page.gameObject, () => container.Pop(playAnimation: false));
+                    return (page.gameObject, () => container.PopAsync(playAnimation: false));
                 }
 
                 var modalContainer = CreateContainer<ModalContainer>(Guid.NewGuid().ToString());
                 modalContainer.AssetLoader = _scene.AssetLoader;
-                await TransitionWaiter.WaitAsync(modalContainer.Push("top", playAnimation: false, modalId: "top"));
+                await TransitionWaiter.WaitAsync(modalContainer.PushAsync("top", playAnimation: false, modalId: "top"));
                 var modal = modalContainer.Modals["top"];
                 modal.AddLifecycleEvent(onWillPopExit: onWillPopExit, onCleanup: onCleanup);
-                return (modal.gameObject, () => modalContainer.Pop(playAnimation: false));
+                return (modal.gameObject, () => modalContainer.PopAsync(playAnimation: false));
             }
         }
 
@@ -611,7 +611,7 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Shared
                     settings.EnableInteractionInTransition = false;
                     settings.ControlInteractionsOfAllContainers = true;
                     var unloadedContainer = CreatePageContainerInScene(subScene);
-                    var transition = unloadedContainer.Push(resourceKey, playAnimation: false, onLoad: loaded =>
+                    var transition = unloadedContainer.PushAsync(resourceKey, playAnimation: false, onLoad: loaded =>
                         loaded.page.AddLifecycleEvent(onWillPushEnter: async () =>
                         {
                             willPushEnterStarted = true;
@@ -663,7 +663,7 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Shared
                     settings.EnableInteractionInTransition = false;
                     settings.ControlInteractionsOfAllContainers = true;
                     var unloadedContainer = CreatePageContainerInScene(subScene);
-                    var transition = unloadedContainer.Push(resourceKey, playAnimation: true, onLoad: loaded =>
+                    var transition = unloadedContainer.PushAsync(resourceKey, playAnimation: true, onLoad: loaded =>
                     {
                         var page = loaded.page;
                         enterAnimation = page.gameObject.AddComponent<ControlledSheetAnimation>();
@@ -746,7 +746,7 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Shared
                     settings.ControlInteractionsOfAllContainers = true;
                     var container = await CreateContainerInTransitionAsync(ContainerKind.Page,
                         Guid.NewGuid().ToString());
-                    var remainingTransition = remainingContainer.Push("remaining", playAnimation: false);
+                    var remainingTransition = remainingContainer.PushAsync("remaining", playAnimation: false);
 
                     await DestroyContainerAsync(container);
                     Assert.That(IsCanvasGroupInteractable(remainingContainer), Is.False);
@@ -841,23 +841,23 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Shared
                     var pageContainer = CreateContainer<PageContainer>(containerName);
                     pageContainer.AssetLoader = _scene.AssetLoader;
                     _scene.AssetLoader.CompletesImmediately = false;
-                    _ = pageContainer.Push("in-transition", playAnimation: false);
+                    _ = pageContainer.PushAsync("in-transition", playAnimation: false);
                     return pageContainer;
                 case ContainerKind.Modal:
                     var modalContainer = CreateContainer<ModalContainer>(containerName);
                     modalContainer.AssetLoader = _scene.AssetLoader;
                     _scene.AssetLoader.CompletesImmediately = false;
-                    _ = modalContainer.Push("in-transition", playAnimation: false);
+                    _ = modalContainer.PushAsync("in-transition", playAnimation: false);
                     return modalContainer;
                 case ContainerKind.Sheet:
                     var sheetContainer = CreateContainer<SheetContainer>(containerName);
                     sheetContainer.AssetLoader = _scene.AssetLoader;
-                    await TransitionWaiter.WaitAsync(sheetContainer.Register("in-transition", sheetId: "in-transition"));
-                    // Show does not load the asset, so keep the transition pending in WillEnter.
+                    await TransitionWaiter.WaitAsync(sheetContainer.RegisterAsync("in-transition", sheetId: "in-transition"));
+                    // ShowAsync does not load the asset, so keep the transition pending in WillEnterAsync.
                     var willEnter = new TaskCompletionSource<bool>();
                     sheetContainer.Sheets["in-transition"].AddLifecycleEvent(
                         onWillEnter: async () => await willEnter.Task);
-                    _ = sheetContainer.Show("in-transition", playAnimation: false);
+                    _ = sheetContainer.ShowAsync("in-transition", playAnimation: false);
                     return sheetContainer;
                 default:
                     throw new ArgumentOutOfRangeException(nameof(containerKind), containerKind, null);
@@ -868,9 +868,9 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Shared
         {
             return container switch
             {
-                PageContainer pageContainer => pageContainer.Push("in-transition", playAnimation: false),
-                ModalContainer modalContainer => modalContainer.Push("in-transition", playAnimation: false),
-                SheetContainer sheetContainer => sheetContainer.Show("in-transition", playAnimation: false),
+                PageContainer pageContainer => pageContainer.PushAsync("in-transition", playAnimation: false),
+                ModalContainer modalContainer => modalContainer.PushAsync("in-transition", playAnimation: false),
+                SheetContainer sheetContainer => sheetContainer.ShowAsync("in-transition", playAnimation: false),
                 _ => throw new ArgumentOutOfRangeException(nameof(container), container, null)
             };
         }

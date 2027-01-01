@@ -20,7 +20,7 @@ namespace UnityScreenNavigator
         private readonly CancellationTokenSource _destroyCancellation = new();
 
         // All the pages that the container has to destroy. In addition to the pages in the history,
-        // this includes the page being pushed and the pages waiting for Cleanup after leaving the history.
+        // this includes the page being pushed and the pages waiting for CleanupAsync after leaving the history.
         private readonly LoadedScreenOwner<Page> _loadedPageOwner =
             new("page", page => page.BeforeRelease());
 
@@ -101,7 +101,7 @@ namespace UnityScreenNavigator
             {
                 Registry.RemoveInstance(this);
 
-                // Release preloaded resources after the pages because a page's Cleanup may call ReleasePreloaded.
+                // Release preloaded resources after the pages because a page's CleanupAsync may call ReleasePreloaded.
                 ResourcePreloader.ReleaseAllPreloadedResources();
                 _destroyCancellation.CancelAndLogException();
 
@@ -170,7 +170,7 @@ namespace UnityScreenNavigator
             _callbackReceivers.Remove(callbackReceiver);
         }
 
-        public Awaitable Push(
+        public Awaitable PushAsync(
             string resourceKey,
             bool playAnimation,
             bool stack = true,
@@ -178,7 +178,7 @@ namespace UnityScreenNavigator
             Action<(string pageId, Page page)> onLoad = null
         )
         {
-            return PushAsync(typeof(Page),
+            return PushCoreAsync(typeof(Page),
                 resourceKey,
                 playAnimation,
                 stack,
@@ -187,7 +187,7 @@ namespace UnityScreenNavigator
                 .LogContainerOperationExceptionsAndRethrow(() => IsDestroyed);
         }
 
-        public Awaitable Push(
+        public Awaitable PushAsync(
             Type pageType,
             string resourceKey,
             bool playAnimation,
@@ -196,7 +196,7 @@ namespace UnityScreenNavigator
             Action<(string pageId, Page page)> onLoad = null
         )
         {
-            return PushAsync(pageType,
+            return PushCoreAsync(pageType,
                 resourceKey,
                 playAnimation,
                 stack,
@@ -205,7 +205,7 @@ namespace UnityScreenNavigator
                 .LogContainerOperationExceptionsAndRethrow(() => IsDestroyed);
         }
 
-        public Awaitable Push<TPage>(
+        public Awaitable PushAsync<TPage>(
             string resourceKey,
             bool playAnimation,
             bool stack = true,
@@ -214,7 +214,7 @@ namespace UnityScreenNavigator
         )
             where TPage : Page
         {
-            return PushAsync(typeof(TPage),
+            return PushCoreAsync(typeof(TPage),
                 resourceKey,
                 playAnimation,
                 stack,
@@ -223,19 +223,19 @@ namespace UnityScreenNavigator
                 .LogContainerOperationExceptionsAndRethrow(() => IsDestroyed);
         }
 
-        public Awaitable Pop(bool playAnimation, int popCount = 1)
+        public Awaitable PopAsync(bool playAnimation, int popCount = 1)
         {
-            return PopAsync(playAnimation, popCount)
+            return PopCoreAsync(playAnimation, popCount)
                 .LogContainerOperationExceptionsAndRethrow(() => IsDestroyed);
         }
 
-        public Awaitable Pop(bool playAnimation, string destinationPageId)
+        public Awaitable PopAsync(bool playAnimation, string destinationPageId)
         {
             return PopToDestinationAsync(playAnimation, destinationPageId)
                 .LogContainerOperationExceptionsAndRethrow(() => IsDestroyed);
         }
 
-        private async Awaitable PushAsync(
+        private async Awaitable PushCoreAsync(
             Type pageType,
             string resourceKey,
             bool playAnimation,
@@ -319,7 +319,7 @@ namespace UnityScreenNavigator
             }
             catch
             {
-                // Hide the page now because it is not destroyed until Cleanup finishes.
+                // Hide the page now because it is not destroyed until CleanupAsync finishes.
                 context.EnterPage.CancelEnter();
 
                 _loadedPageOwner.CleanupAndReleaseAsync(context.EnterPage, () => IsDestroyed).Forget();
@@ -332,10 +332,10 @@ namespace UnityScreenNavigator
             ThrowIfContainerDestroyed();
 
             var popCount = PagePopContext.CalculatePopCount(_orderedPageIds, destinationPageId);
-            await PopAsync(playAnimation, popCount);
+            await PopCoreAsync(playAnimation, popCount);
         }
 
-        private async Awaitable PopAsync(bool playAnimation, int popCount = 1)
+        private async Awaitable PopCoreAsync(bool playAnimation, int popCount = 1)
         {
             ThrowIfContainerDestroyed();
 
@@ -355,7 +355,7 @@ namespace UnityScreenNavigator
             {
                 var context = PagePopContext.Create(_orderedPageIds, _pages, popCount);
 
-                // Pop is never rolled back. Even if any of the steps fail, it proceeds to the final state.
+                // PopAsync is never rolled back. Even if any of the steps fail, it proceeds to the final state.
                 transitionExceptions.AddRange(await _lifecycleHandler.ExecutePop(context, playAnimation));
 
                 if (!IsDestroyed)
@@ -414,7 +414,7 @@ namespace UnityScreenNavigator
         ///     The resource was released by <see cref="ReleasePreloaded" /> before the load finished,
         ///     or the container has been destroyed.
         /// </exception>
-        public Awaitable Preload(string resourceKey)
+        public Awaitable PreloadAsync(string resourceKey)
         {
             return ResourcePreloader.Preload(resourceKey, () => AssetLoader);
         }

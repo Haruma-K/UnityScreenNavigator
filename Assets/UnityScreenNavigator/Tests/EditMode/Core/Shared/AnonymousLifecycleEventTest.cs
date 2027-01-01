@@ -14,24 +14,24 @@ namespace UnityScreenNavigator.Tests.EditMode.Core.Shared
         {
             private static IEnumerable<AsyncCallbacksCase> AsyncCallbacksCases()
             {
-                yield return PageCase("Initialize", x => x.OnInitialize, x => x.Initialize());
-                yield return PageCase("WillPushEnter", x => x.OnWillPushEnter, x => x.WillPushEnter());
-                yield return PageCase("WillPushExit", x => x.OnWillPushExit, x => x.WillPushExit());
-                yield return PageCase("WillPopEnter", x => x.OnWillPopEnter, x => x.WillPopEnter());
-                yield return PageCase("WillPopExit", x => x.OnWillPopExit, x => x.WillPopExit());
-                yield return PageCase("Cleanup", x => x.OnCleanup, x => x.Cleanup());
+                yield return PageCase("Initialize", x => x.OnInitialize, x => x.InitializeAsync());
+                yield return PageCase("WillPushEnter", x => x.OnWillPushEnter, x => x.WillPushEnterAsync());
+                yield return PageCase("WillPushExit", x => x.OnWillPushExit, x => x.WillPushExitAsync());
+                yield return PageCase("WillPopEnter", x => x.OnWillPopEnter, x => x.WillPopEnterAsync());
+                yield return PageCase("WillPopExit", x => x.OnWillPopExit, x => x.WillPopExitAsync());
+                yield return PageCase("Cleanup", x => x.OnCleanup, x => x.CleanupAsync());
 
-                yield return ModalCase("Initialize", x => x.OnInitialize, x => x.Initialize());
-                yield return ModalCase("WillPushEnter", x => x.OnWillPushEnter, x => x.WillPushEnter());
-                yield return ModalCase("WillPushExit", x => x.OnWillPushExit, x => x.WillPushExit());
-                yield return ModalCase("WillPopEnter", x => x.OnWillPopEnter, x => x.WillPopEnter());
-                yield return ModalCase("WillPopExit", x => x.OnWillPopExit, x => x.WillPopExit());
-                yield return ModalCase("Cleanup", x => x.OnCleanup, x => x.Cleanup());
+                yield return ModalCase("Initialize", x => x.OnInitialize, x => x.InitializeAsync());
+                yield return ModalCase("WillPushEnter", x => x.OnWillPushEnter, x => x.WillPushEnterAsync());
+                yield return ModalCase("WillPushExit", x => x.OnWillPushExit, x => x.WillPushExitAsync());
+                yield return ModalCase("WillPopEnter", x => x.OnWillPopEnter, x => x.WillPopEnterAsync());
+                yield return ModalCase("WillPopExit", x => x.OnWillPopExit, x => x.WillPopExitAsync());
+                yield return ModalCase("Cleanup", x => x.OnCleanup, x => x.CleanupAsync());
 
-                yield return SheetCase("Initialize", x => x.OnInitialize, x => x.Initialize());
-                yield return SheetCase("WillEnter", x => x.OnWillEnter, x => x.WillEnter());
-                yield return SheetCase("WillExit", x => x.OnWillExit, x => x.WillExit());
-                yield return SheetCase("Cleanup", x => x.OnCleanup, x => x.Cleanup());
+                yield return SheetCase("Initialize", x => x.OnInitialize, x => x.InitializeAsync());
+                yield return SheetCase("WillEnter", x => x.OnWillEnter, x => x.WillEnterAsync());
+                yield return SheetCase("WillExit", x => x.OnWillExit, x => x.WillExitAsync());
+                yield return SheetCase("Cleanup", x => x.OnCleanup, x => x.CleanupAsync());
             }
 
             [Test]

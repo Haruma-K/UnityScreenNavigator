@@ -4,16 +4,16 @@ namespace UnityScreenNavigator
 {
     public interface ISheetLifecycleEvent
     {
-        Awaitable Initialize();
+        Awaitable InitializeAsync();
 
-        Awaitable WillEnter();
+        Awaitable WillEnterAsync();
 
         void DidEnter();
 
-        Awaitable WillExit();
+        Awaitable WillExitAsync();
 
         void DidExit();
 
-        Awaitable Cleanup();
+        Awaitable CleanupAsync();
     }
 }

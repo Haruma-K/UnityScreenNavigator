@@ -56,9 +56,9 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Shared
                 AnimationObject = instantAnimation
             });
 
-            await TransitionWaiter.WaitAsync(container.Push(ResourceKey, playAnimation: true, pageId: ResourceKey));
+            await TransitionWaiter.WaitAsync(container.PushAsync(ResourceKey, playAnimation: true, pageId: ResourceKey));
             Assert.That(container.Pages[ResourceKey].GetComponent<CanvasGroup>().alpha, Is.EqualTo(AfterAlpha));
-            await TransitionWaiter.WaitAsync(container.Pop(playAnimation: true));
+            await TransitionWaiter.WaitAsync(container.PopAsync(playAnimation: true));
             await Awaitable.NextFrameAsync();
             await Awaitable.NextFrameAsync();
 
@@ -80,9 +80,9 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Shared
             modalPrefab.AnimationContainer.EnterAnimations.Add(transition);
             modalPrefab.AnimationContainer.ExitAnimations.Add(transition);
 
-            await TransitionWaiter.WaitAsync(container.Push(ResourceKey, playAnimation: true, modalId: ResourceKey));
+            await TransitionWaiter.WaitAsync(container.PushAsync(ResourceKey, playAnimation: true, modalId: ResourceKey));
             Assert.That(container.Modals[ResourceKey].GetComponent<CanvasGroup>().alpha, Is.EqualTo(AfterAlpha));
-            await TransitionWaiter.WaitAsync(container.Pop(playAnimation: true));
+            await TransitionWaiter.WaitAsync(container.PopAsync(playAnimation: true));
             await Awaitable.NextFrameAsync();
             await Awaitable.NextFrameAsync();
 
@@ -106,10 +106,10 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Shared
             });
             _scene.CreatePrefab(ResourceKey).AddComponent<RuntimeModal>();
 
-            await TransitionWaiter.WaitAsync(container.Push(ResourceKey, playAnimation: true, modalId: ResourceKey));
+            await TransitionWaiter.WaitAsync(container.PushAsync(ResourceKey, playAnimation: true, modalId: ResourceKey));
             Assert.That(container.GetComponentInChildren<ModalBackdrop>().GetComponent<CanvasGroup>().alpha,
                 Is.EqualTo(AfterAlpha));
-            await TransitionWaiter.WaitAsync(container.Pop(playAnimation: true));
+            await TransitionWaiter.WaitAsync(container.PopAsync(playAnimation: true));
             await Awaitable.NextFrameAsync();
             await Awaitable.NextFrameAsync();
 
@@ -130,11 +130,11 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Shared
             };
             sheetPrefab.AnimationContainer.EnterAnimations.Add(transition);
             sheetPrefab.AnimationContainer.ExitAnimations.Add(transition);
-            await TransitionWaiter.WaitAsync(container.Register(ResourceKey, sheetId: ResourceKey));
+            await TransitionWaiter.WaitAsync(container.RegisterAsync(ResourceKey, sheetId: ResourceKey));
 
-            await TransitionWaiter.WaitAsync(container.Show(ResourceKey, playAnimation: true));
+            await TransitionWaiter.WaitAsync(container.ShowAsync(ResourceKey, playAnimation: true));
             Assert.That(container.Sheets[ResourceKey].GetComponent<CanvasGroup>().alpha, Is.EqualTo(AfterAlpha));
-            await TransitionWaiter.WaitAsync(container.Hide(playAnimation: true));
+            await TransitionWaiter.WaitAsync(container.HideAsync(playAnimation: true));
             await Awaitable.NextFrameAsync();
             await Awaitable.NextFrameAsync();
 
@@ -155,7 +155,7 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Shared
             });
 
             var transitionException = await WaitForTransitionExceptionAsync(() =>
-                container.Push(ResourceKey, playAnimation: true, pageId: ResourceKey));
+                container.PushAsync(ResourceKey, playAnimation: true, pageId: ResourceKey));
             Assert.That(transitionException, Is.TypeOf<InvalidOperationException>());
             await Awaitable.NextFrameAsync();
             await Awaitable.NextFrameAsync();
@@ -178,7 +178,7 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Shared
             });
 
             var transitionException = await WaitForTransitionExceptionAsync(() =>
-                container.Push(ResourceKey, playAnimation: true, modalId: ResourceKey));
+                container.PushAsync(ResourceKey, playAnimation: true, modalId: ResourceKey));
             Assert.That(transitionException, Is.TypeOf<InvalidOperationException>());
             await Awaitable.NextFrameAsync();
             await Awaitable.NextFrameAsync();
@@ -203,7 +203,7 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Shared
             _scene.CreatePrefab(ResourceKey).AddComponent<RuntimeModal>();
 
             var transitionException = await WaitForTransitionExceptionAsync(() =>
-                container.Push(ResourceKey, playAnimation: true, modalId: ResourceKey));
+                container.PushAsync(ResourceKey, playAnimation: true, modalId: ResourceKey));
             Assert.That(transitionException, Is.TypeOf<InvalidOperationException>());
             await Awaitable.NextFrameAsync();
             await Awaitable.NextFrameAsync();
@@ -224,10 +224,10 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Shared
                 AssetType = AnimationAssetType.ScriptableObject,
                 AnimationObject = animation
             });
-            await TransitionWaiter.WaitAsync(container.Register(ResourceKey, sheetId: ResourceKey));
+            await TransitionWaiter.WaitAsync(container.RegisterAsync(ResourceKey, sheetId: ResourceKey));
 
             var transitionException = await WaitForTransitionExceptionAsync(() =>
-                container.Show(ResourceKey, playAnimation: true));
+                container.ShowAsync(ResourceKey, playAnimation: true));
             Assert.That(transitionException, Is.TypeOf<InvalidOperationException>());
             await Awaitable.NextFrameAsync();
             await Awaitable.NextFrameAsync();
@@ -250,7 +250,7 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Shared
             };
             sheetPrefab.AnimationContainer.EnterAnimations.Add(emptyTransition);
             sheetPrefab.AnimationContainer.ExitAnimations.Add(emptyTransition);
-            await TransitionWaiter.WaitAsync(container.Register(ResourceKey, sheetId: ResourceKey));
+            await TransitionWaiter.WaitAsync(container.RegisterAsync(ResourceKey, sheetId: ResourceKey));
             var sheet = container.Sheets[ResourceKey];
             var settings = UnityScreenNavigatorSettings.Instance;
             var enterField = SerializedField<UnityScreenNavigatorSettings>("_sheetEnterAnimation");
@@ -265,7 +265,7 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Shared
             {
                 enterField.SetValue(settings, settingsAnimation);
                 exitField.SetValue(settings, settingsAnimation);
-                var showTask = container.Show(ResourceKey, playAnimation: true).AsTask();
+                var showTask = container.ShowAsync(ResourceKey, playAnimation: true).AsTask();
                 Assert.That(showTask.IsCompleted, Is.False);
                 Assert.That(FindAnimationInstances(), Has.Length.EqualTo(hasSettingsAnimation ? 2 : 1));
 
@@ -279,7 +279,7 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Shared
                     : Array.Empty<SimpleTransitionAnimationObject>();
                 Assert.That(FindAnimationInstances(), Is.EqualTo(expectedInstances));
 
-                await TransitionWaiter.WaitAsync(container.Hide(playAnimation: true));
+                await TransitionWaiter.WaitAsync(container.HideAsync(playAnimation: true));
                 await Awaitable.NextFrameAsync();
                 await Awaitable.NextFrameAsync();
 

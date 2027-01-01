@@ -6,13 +6,13 @@ namespace UnityScreenNavigator
 {
     public sealed class AnonymousSheetLifecycleEvent : ISheetLifecycleEvent
     {
-        public AnonymousSheetLifecycleEvent(Func<Awaitable> initialize = null,
+        public AnonymousSheetLifecycleEvent(Func<Awaitable> onInitialize = null,
             Func<Awaitable> onWillEnter = null, Action onDidEnter = null,
             Func<Awaitable> onWillExit = null, Action onDidExit = null,
             Func<Awaitable> onCleanup = null)
         {
-            if (initialize != null)
-                OnInitialize.Add(initialize);
+            if (onInitialize != null)
+                OnInitialize.Add(onInitialize);
 
             if (onWillEnter != null)
                 OnWillEnter.Add(onWillEnter);
@@ -33,13 +33,13 @@ namespace UnityScreenNavigator
         public List<Func<Awaitable>> OnWillExit { get; } = new List<Func<Awaitable>>();
         public List<Func<Awaitable>> OnCleanup { get; } = new List<Func<Awaitable>>();
 
-        Awaitable ISheetLifecycleEvent.Initialize()
+        Awaitable ISheetLifecycleEvent.InitializeAsync()
         {
             return LifecycleEventExecutor.ExecuteInParallel(OnInitialize, x => x.Invoke());
         }
 
 
-        Awaitable ISheetLifecycleEvent.WillEnter()
+        Awaitable ISheetLifecycleEvent.WillEnterAsync()
         {
             return LifecycleEventExecutor.ExecuteInParallel(OnWillEnter, x => x.Invoke());
         }
@@ -50,7 +50,7 @@ namespace UnityScreenNavigator
         }
 
 
-        Awaitable ISheetLifecycleEvent.WillExit()
+        Awaitable ISheetLifecycleEvent.WillExitAsync()
         {
             return LifecycleEventExecutor.ExecuteInParallel(OnWillExit, x => x.Invoke());
         }
@@ -61,7 +61,7 @@ namespace UnityScreenNavigator
         }
 
 
-        Awaitable ISheetLifecycleEvent.Cleanup()
+        Awaitable ISheetLifecycleEvent.CleanupAsync()
         {
             return LifecycleEventExecutor.ExecuteInParallel(OnCleanup, x => x.Invoke());
         }

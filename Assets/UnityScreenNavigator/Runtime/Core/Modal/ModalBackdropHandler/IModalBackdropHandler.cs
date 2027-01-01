@@ -10,7 +10,7 @@ namespace UnityScreenNavigator
     {
         /// <summary>
         ///     Creates or reorders the backdrop for the modal being pushed.
-        ///     This is the last step before Push is committed. The caller does not roll back backdrop changes,
+        ///     This is the last step before PushAsync is committed. The caller does not roll back backdrop changes,
         ///     so a failed call must leave no new backdrop and preserve the original drawing order.
         /// </summary>
         void PrepareModalEnter(Modal modal, int modalIndex);

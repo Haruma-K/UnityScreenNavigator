@@ -63,7 +63,7 @@ namespace UnityScreenNavigator
         }
 
         /// <summary>
-        ///     Runs Cleanup on each screen in order and destroys each screen after its Cleanup finishes.
+        ///     Runs CleanupAsync on each screen in order and destroys each screen after its CleanupAsync finishes.
         ///     Exceptions are logged so that the remaining screens are always released.
         /// </summary>
         internal async Awaitable CleanupAndReleaseAsync(IReadOnlyList<TScreen> screens, Func<bool> isContainerDestroyed)
@@ -79,7 +79,7 @@ namespace UnityScreenNavigator
         }
 
         /// <summary>
-        ///     Starts Cleanup on all the given screens and waits for every Cleanup before destroying and releasing them.
+        ///     Starts CleanupAsync on all the given screens and waits for every CleanupAsync before destroying and releasing them.
         /// </summary>
         internal async Awaitable CleanupAllAndReleaseAsync(IReadOnlyList<TScreen> screens, Func<bool> isContainerDestroyed)
         {
@@ -96,15 +96,15 @@ namespace UnityScreenNavigator
 
         /// <summary>
         ///     Processes the history in stack order before releasing the remaining screens.
-        ///     For each screen, starts Cleanup if needed, then destroys the screen and releases its asset
-        ///     without waiting for Cleanup to finish.
+        ///     For each screen, starts CleanupAsync if needed, then destroys the screen and releases its asset
+        ///     without waiting for CleanupAsync to finish.
         /// </summary>
         internal void ReleaseAllInHistoryOrder(IEnumerable<TScreen> screensInHistory)
         {
             var loadedScreensInHistory = screensInHistory.Select(screen => _loadedScreens[screen]).ToArray();
             var remainingLoadedScreens = _loadedScreens.Values.Except(loadedScreensInHistory);
 
-            // Enumerate a copy because Cleanup may complete the release of another screen.
+            // Enumerate a copy because CleanupAsync may complete the release of another screen.
             foreach (var loadedScreen in loadedScreensInHistory.Concat(remainingLoadedScreens).ToArray())
             {
                 if (!_loadedScreens.Remove(loadedScreen.Screen))
@@ -116,11 +116,11 @@ namespace UnityScreenNavigator
         }
 
         /// <summary>
-        ///     Destroys all the loaded screens without waiting for their Cleanup.
+        ///     Destroys all the loaded screens without waiting for their CleanupAsync.
         /// </summary>
         internal void ReleaseAllAfterStartingCleanup()
         {
-            // Take ownership of the whole batch before Cleanup can resume a registration that would release a screen.
+            // Take ownership of the whole batch before CleanupAsync can resume a registration that would release a screen.
             var loadedScreens = _loadedScreens.Values.ToArray();
             _loadedScreens.Clear();
 
@@ -132,7 +132,7 @@ namespace UnityScreenNavigator
         }
 
         /// <summary>
-        ///     Destroys and releases the screens outside the given list without running Cleanup.
+        ///     Destroys and releases the screens outside the given list without running CleanupAsync.
         /// </summary>
         internal void ReleaseAllExcept(IReadOnlyList<TScreen> screensToKeep)
         {
@@ -163,7 +163,7 @@ namespace UnityScreenNavigator
 
         private void ReleaseIfOwned(TScreen screen)
         {
-            // The container may have released the screen while waiting for Cleanup.
+            // The container may have released the screen while waiting for CleanupAsync.
             if (_loadedScreens.Remove(screen, out var loadedScreen))
                 DestroyAndReleaseAsset(loadedScreen);
         }
@@ -196,7 +196,7 @@ namespace UnityScreenNavigator
             internal AssetHandle<GameObject> AssetHandle { get; }
 
             /// <summary>
-            ///     True from the start of initialization until the start of Cleanup.
+            ///     True from the start of initialization until the start of CleanupAsync.
             /// </summary>
             internal bool NeedsCleanup { get; set; }
         }

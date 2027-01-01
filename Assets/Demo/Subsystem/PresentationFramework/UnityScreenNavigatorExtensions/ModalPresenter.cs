@@ -12,12 +12,12 @@ namespace Demo.Subsystem.PresentationFramework.UnityScreenNavigatorExtensions
 
         private TModal View { get; }
 
-        Awaitable IModalLifecycleEvent.Initialize()
+        Awaitable IModalLifecycleEvent.InitializeAsync()
         {
             return ViewDidLoad(View);
         }
 
-        Awaitable IModalLifecycleEvent.WillPushEnter()
+        Awaitable IModalLifecycleEvent.WillPushEnterAsync()
         {
             return ViewWillPushEnter(View);
         }
@@ -27,7 +27,7 @@ namespace Demo.Subsystem.PresentationFramework.UnityScreenNavigatorExtensions
             ViewDidPushEnter(View);
         }
 
-        Awaitable IModalLifecycleEvent.WillPushExit()
+        Awaitable IModalLifecycleEvent.WillPushExitAsync()
         {
             return ViewWillPushExit(View);
         }
@@ -37,7 +37,7 @@ namespace Demo.Subsystem.PresentationFramework.UnityScreenNavigatorExtensions
             ViewDidPushExit(View);
         }
 
-        Awaitable IModalLifecycleEvent.WillPopEnter()
+        Awaitable IModalLifecycleEvent.WillPopEnterAsync()
         {
             return ViewWillPopEnter(View);
         }
@@ -47,7 +47,7 @@ namespace Demo.Subsystem.PresentationFramework.UnityScreenNavigatorExtensions
             ViewDidPopEnter(View);
         }
 
-        Awaitable IModalLifecycleEvent.WillPopExit()
+        Awaitable IModalLifecycleEvent.WillPopExitAsync()
         {
             return ViewWillPopExit(View);
         }
@@ -57,7 +57,7 @@ namespace Demo.Subsystem.PresentationFramework.UnityScreenNavigatorExtensions
             ViewDidPopExit(View);
         }
 
-        Awaitable IModalLifecycleEvent.Cleanup()
+        Awaitable IModalLifecycleEvent.CleanupAsync()
         {
             return ViewWillDestroy(View);
         }

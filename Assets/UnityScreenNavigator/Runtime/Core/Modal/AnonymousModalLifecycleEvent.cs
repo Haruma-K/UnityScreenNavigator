@@ -6,15 +6,15 @@ namespace UnityScreenNavigator
 {
     public sealed class AnonymousModalLifecycleEvent : IModalLifecycleEvent
     {
-        public AnonymousModalLifecycleEvent(Func<Awaitable> initialize = null,
+        public AnonymousModalLifecycleEvent(Func<Awaitable> onInitialize = null,
             Func<Awaitable> onWillPushEnter = null, Action onDidPushEnter = null,
             Func<Awaitable> onWillPushExit = null, Action onDidPushExit = null,
             Func<Awaitable> onWillPopEnter = null, Action onDidPopEnter = null,
             Func<Awaitable> onWillPopExit = null, Action onDidPopExit = null,
             Func<Awaitable> onCleanup = null)
         {
-            if (initialize != null)
-                OnInitialize.Add(initialize);
+            if (onInitialize != null)
+                OnInitialize.Add(onInitialize);
 
             if (onWillPushEnter != null)
                 OnWillPushEnter.Add(onWillPushEnter);
@@ -47,12 +47,12 @@ namespace UnityScreenNavigator
         public List<Func<Awaitable>> OnWillPopExit { get; } = new List<Func<Awaitable>>();
         public List<Func<Awaitable>> OnCleanup { get; } = new List<Func<Awaitable>>();
 
-        Awaitable IModalLifecycleEvent.Initialize()
+        Awaitable IModalLifecycleEvent.InitializeAsync()
         {
             return LifecycleEventExecutor.ExecuteInParallel(OnInitialize, x => x.Invoke());
         }
 
-        Awaitable IModalLifecycleEvent.WillPushEnter()
+        Awaitable IModalLifecycleEvent.WillPushEnterAsync()
         {
             return LifecycleEventExecutor.ExecuteInParallel(OnWillPushEnter, x => x.Invoke());
         }
@@ -62,7 +62,7 @@ namespace UnityScreenNavigator
             OnDidPushEnter?.Invoke();
         }
 
-        Awaitable IModalLifecycleEvent.WillPushExit()
+        Awaitable IModalLifecycleEvent.WillPushExitAsync()
         {
             return LifecycleEventExecutor.ExecuteInParallel(OnWillPushExit, x => x.Invoke());
         }
@@ -72,7 +72,7 @@ namespace UnityScreenNavigator
             OnDidPushExit?.Invoke();
         }
 
-        Awaitable IModalLifecycleEvent.WillPopEnter()
+        Awaitable IModalLifecycleEvent.WillPopEnterAsync()
         {
             return LifecycleEventExecutor.ExecuteInParallel(OnWillPopEnter, x => x.Invoke());
         }
@@ -82,7 +82,7 @@ namespace UnityScreenNavigator
             OnDidPopEnter?.Invoke();
         }
 
-        Awaitable IModalLifecycleEvent.WillPopExit()
+        Awaitable IModalLifecycleEvent.WillPopExitAsync()
         {
             return LifecycleEventExecutor.ExecuteInParallel(OnWillPopExit, x => x.Invoke());
         }
@@ -92,7 +92,7 @@ namespace UnityScreenNavigator
             OnDidPopExit?.Invoke();
         }
 
-        Awaitable IModalLifecycleEvent.Cleanup()
+        Awaitable IModalLifecycleEvent.CleanupAsync()
         {
             return LifecycleEventExecutor.ExecuteInParallel(OnCleanup, x => x.Invoke());
         }

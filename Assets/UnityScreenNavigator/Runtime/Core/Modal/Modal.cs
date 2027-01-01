@@ -50,12 +50,12 @@ namespace UnityScreenNavigator
         /// </summary>
         public event Action<float> TransitionAnimationProgressChanged;
 
-        public virtual Awaitable Initialize()
+        public virtual Awaitable InitializeAsync()
         {
             return AwaitableUtility.Completed();
         }
 
-        public virtual Awaitable WillPushEnter()
+        public virtual Awaitable WillPushEnterAsync()
         {
             return AwaitableUtility.Completed();
         }
@@ -64,7 +64,7 @@ namespace UnityScreenNavigator
         {
         }
 
-        public virtual Awaitable WillPushExit()
+        public virtual Awaitable WillPushExitAsync()
         {
             return AwaitableUtility.Completed();
         }
@@ -73,7 +73,7 @@ namespace UnityScreenNavigator
         {
         }
 
-        public virtual Awaitable WillPopEnter()
+        public virtual Awaitable WillPopEnterAsync()
         {
             return AwaitableUtility.Completed();
         }
@@ -82,7 +82,7 @@ namespace UnityScreenNavigator
         {
         }
 
-        public virtual Awaitable WillPopExit()
+        public virtual Awaitable WillPopExitAsync()
         {
             return AwaitableUtility.Completed();
         }
@@ -91,7 +91,7 @@ namespace UnityScreenNavigator
         {
         }
 
-        public virtual Awaitable Cleanup()
+        public virtual Awaitable CleanupAsync()
         {
             return AwaitableUtility.Completed();
         }
@@ -116,7 +116,7 @@ namespace UnityScreenNavigator
             _rectTransform.FillParent(_parentTransform);
             _canvasGroup.alpha = 0.0f;
 
-            await _lifecycleEvents.ExecuteLifecycleEventsSequentially(x => x.Initialize());
+            await _lifecycleEvents.ExecuteLifecycleEventsSequentially(x => x.InitializeAsync());
         }
 
         internal async Awaitable BeforeEnter(bool push)
@@ -133,8 +133,8 @@ namespace UnityScreenNavigator
             SetTransitionProgress(0.0f);
 
             await (push
-                ? _lifecycleEvents.ExecuteLifecycleEventsSequentially(x => x.WillPushEnter())
-                : _lifecycleEvents.ExecuteLifecycleEventsSequentially(x => x.WillPopEnter()));
+                ? _lifecycleEvents.ExecuteLifecycleEventsSequentially(x => x.WillPushEnterAsync())
+                : _lifecycleEvents.ExecuteLifecycleEventsSequentially(x => x.WillPopEnterAsync()));
         }
 
         internal async Awaitable Enter(bool push, bool playAnimation, Modal partnerModal)
@@ -205,8 +205,8 @@ namespace UnityScreenNavigator
             SetTransitionProgress(0.0f);
             
             await (push
-                ? _lifecycleEvents.ExecuteLifecycleEventsSequentially(x => x.WillPushExit())
-                : _lifecycleEvents.ExecuteLifecycleEventsSequentially(x => x.WillPopExit()));
+                ? _lifecycleEvents.ExecuteLifecycleEventsSequentially(x => x.WillPushExitAsync())
+                : _lifecycleEvents.ExecuteLifecycleEventsSequentially(x => x.WillPopExitAsync()));
         }
 
         internal async Awaitable Exit(bool push, bool playAnimation, Modal partnerModal)
@@ -281,7 +281,7 @@ namespace UnityScreenNavigator
 
         internal Awaitable BeforeRelease()
         {
-            return _lifecycleEvents.ExecuteCleanupLifecycleEvents(x => x.Cleanup());
+            return _lifecycleEvents.ExecuteCleanupLifecycleEvents(x => x.CleanupAsync());
         }
 
         private ITransitionAnimation GetTransitionAnimation(bool enter, Modal partnerModal)

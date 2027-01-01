@@ -8,16 +8,16 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Page
     {
         internal List<string> EventLog { get; set; }
 
-        public override Awaitable Initialize()
+        public override Awaitable InitializeAsync()
         {
             EventLog?.Add("page.Initialize");
-            return base.Initialize();
+            return base.InitializeAsync();
         }
 
-        public override Awaitable WillPushEnter()
+        public override Awaitable WillPushEnterAsync()
         {
             EventLog?.Add("page.WillPushEnter");
-            return base.WillPushEnter();
+            return base.WillPushEnterAsync();
         }
 
         public override void DidPushEnter()
