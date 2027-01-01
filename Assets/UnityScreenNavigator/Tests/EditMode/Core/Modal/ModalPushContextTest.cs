@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using System.Linq;
 using NUnit.Framework;
 using UnityEngine;
 using Object = UnityEngine.Object;
@@ -36,38 +37,20 @@ namespace UnityScreenNavigator.Tests.EditMode.Core.Modal
                 Assert.That(context.EnterModalIndex, Is.Zero);
             }
 
-            [Test]
-            public void モーダルが1つある_そのモーダルを退出対象にする()
+            [TestCase(new[] { "current" }, new[] { "current" }, "current", 1)]
+            [TestCase(new[] { "bottom", "top" }, new[] { "top", "bottom" }, "top", 2)]
+            public void モーダルの履歴がある_一番上のモーダルを退出対象にする(
+                string[] orderedModalIds, string[] registeredModalIds, string expectedExitId, int expectedEnterIndex)
             {
                 var enterModal = CreateModal("enter");
-                var exitModal = CreateModal("current");
-                var orderedModalIds = new List<string> { "current" };
-                var modals = new Dictionary<string, RuntimeModal> { { "current", exitModal } };
+                var modals = registeredModalIds.ToDictionary(id => id, id => CreateModal(id));
 
-                var context = ModalPushContext.Create("enter", enterModal, orderedModalIds, modals);
-
-                Assert.That(context.ExitModal, Is.SameAs(exitModal));
-                Assert.That(context.EnterModalIndex, Is.EqualTo(1));
-            }
-
-            [Test]
-            public void モーダルが複数ある_一番上のモーダルを退出対象にする()
-            {
-                var enterModal = CreateModal("enter");
-                var topModal = CreateModal("top");
-                var orderedModalIds = new List<string> { "bottom", "top" };
-                var modals = new Dictionary<string, RuntimeModal>
-                {
-                    { "top", topModal },
-                    { "bottom", CreateModal("bottom") }
-                };
-
-                var context = ModalPushContext.Create("enter", enterModal, orderedModalIds, modals);
+                var context = ModalPushContext.Create("enter", enterModal, new List<string>(orderedModalIds), modals);
 
                 Assert.That(context.ModalId, Is.EqualTo("enter"));
                 Assert.That(context.EnterModal, Is.SameAs(enterModal));
-                Assert.That(context.ExitModal, Is.SameAs(topModal));
-                Assert.That(context.EnterModalIndex, Is.EqualTo(2));
+                Assert.That(context.ExitModal, Is.SameAs(modals[expectedExitId]));
+                Assert.That(context.EnterModalIndex, Is.EqualTo(expectedEnterIndex));
             }
         }
 

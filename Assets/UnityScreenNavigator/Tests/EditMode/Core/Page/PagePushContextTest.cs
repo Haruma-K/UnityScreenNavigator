@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using System.Linq;
 using NUnit.Framework;
 using UnityEngine;
 using Object = UnityEngine.Object;
@@ -37,42 +38,23 @@ namespace UnityScreenNavigator.Tests.EditMode.Core.Page
                 Assert.That(context.ShouldRemoveExitPage, Is.False);
             }
 
-            [Test]
-            public void ページが1つありスタックに残す設定_退出ページを保持する()
-            {
-                var enterPage = CreatePage("enter");
-                var exitPage = CreatePage("current");
-                var orderedPageIds = new List<string> { "current" };
-                var pages = new Dictionary<string, RuntimePage> { { "current", exitPage } };
-
-                var context = PagePushContext.Create("enter", enterPage, orderedPageIds, pages, isExitPageStacked: true);
-
-                Assert.That(context.ExitPageId, Is.EqualTo("current"));
-                Assert.That(context.ExitPage, Is.SameAs(exitPage));
-                Assert.That(context.IsExitPageStacked, Is.True);
-                Assert.That(context.ShouldRemoveExitPage, Is.False);
-            }
-
-            [TestCase(true, false)]
-            [TestCase(false, true)]
-            public void ページが複数ある_一番上のページを退出対象にする(
+            [TestCase(new[] { "current" }, new[] { "current" }, "current", true, false)]
+            [TestCase(new[] { "bottom", "top" }, new[] { "top", "bottom" }, "top", true, false)]
+            [TestCase(new[] { "bottom", "top" }, new[] { "top", "bottom" }, "top", false, true)]
+            public void ページの履歴がある_一番上のページを退出対象にする(
+                string[] orderedPageIds, string[] registeredPageIds, string expectedExitId,
                 bool isExitPageStacked, bool expectedShouldRemoveExitPage)
             {
                 var enterPage = CreatePage("enter");
-                var topPage = CreatePage("top");
-                var orderedPageIds = new List<string> { "bottom", "top" };
-                var pages = new Dictionary<string, RuntimePage>
-                {
-                    { "top", topPage },
-                    { "bottom", CreatePage("bottom") }
-                };
+                var pages = registeredPageIds.ToDictionary(id => id, id => CreatePage(id));
 
-                var context = PagePushContext.Create("enter", enterPage, orderedPageIds, pages, isExitPageStacked);
+                var context = PagePushContext.Create("enter", enterPage, new List<string>(orderedPageIds), pages,
+                    isExitPageStacked);
 
                 Assert.That(context.EnterPageId, Is.EqualTo("enter"));
                 Assert.That(context.EnterPage, Is.SameAs(enterPage));
-                Assert.That(context.ExitPageId, Is.EqualTo("top"));
-                Assert.That(context.ExitPage, Is.SameAs(topPage));
+                Assert.That(context.ExitPageId, Is.EqualTo(expectedExitId));
+                Assert.That(context.ExitPage, Is.SameAs(pages[expectedExitId]));
                 Assert.That(context.IsExitPageStacked, Is.EqualTo(isExitPageStacked));
                 Assert.That(context.ShouldRemoveExitPage, Is.EqualTo(expectedShouldRemoveExitPage));
             }

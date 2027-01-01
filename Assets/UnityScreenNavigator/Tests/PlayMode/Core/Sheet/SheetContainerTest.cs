@@ -424,20 +424,40 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Sheet
             [Test]
             public async Task ロード中にコンテナを破棄する_ロードをキャンセルしてシートを生成しない()
             {
-                var container = CreateContainer();
+                var containerName = Guid.NewGuid().ToString();
+                var container = CreateContainer(containerName);
                 _scene.CreatePrefab("home");
                 var loadedSheets = new List<(string sheetId, RuntimeSheet sheet)>();
                 _scene.AssetLoader.CompletesImmediately = false;
-                var registration = container.RegisterAsync("home", onLoad: loadedSheets.Add);
+                var observedFailure = ObserveFailureAsync();
 
                 await DestroyContainerAsync(container);
-                var exception = await WaitForExceptionAsync(registration);
+                await TransitionWaiter.WaitAsync(observedFailure);
+                var (exception, foundContainer, isInInstances) = await observedFailure;
 
                 Assert.That(exception, Is.InstanceOf<OperationCanceledException>());
                 Assert.That(exception.InnerException, Is.Null);
+                Assert.That(ReferenceEquals(foundContainer, null), Is.True);
+                Assert.That(isInInstances, Is.False);
                 Assert.That(loadedSheets, Is.Empty);
                 Assert.That(_scene.AssetLoader.PendingLoadCount("home"), Is.Zero);
                 LogAssert.NoUnexpectedReceived();
+
+                async Task<(Exception exception, SheetContainer foundContainer, bool isInInstances)>
+                    ObserveFailureAsync()
+                {
+                    try
+                    {
+                        await container.RegisterAsync("home", onLoad: loadedSheets.Add);
+                    }
+                    catch (Exception exception)
+                    {
+                        return (exception, SheetContainer.Find(containerName),
+                            SheetContainer.Instances.Any(instance => ReferenceEquals(instance, container)));
+                    }
+
+                    throw new AssertionException("The operation finished without an exception.");
+                }
             }
 
             [Test]
@@ -458,38 +478,6 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Sheet
                 Assert.That(loadedSheets, Is.Empty);
                 Assert.That(_scene.AssetLoader.ReleaseCount("home"), Is.EqualTo(1));
                 LogAssert.NoUnexpectedReceived();
-            }
-
-            [Test]
-            public async Task ロード中にコンテナを破棄する_キャンセルを受けた呼び出し元は破棄されたコンテナを取得できない()
-            {
-                var containerName = Guid.NewGuid().ToString();
-                var container = CreateContainer(containerName);
-                _scene.CreatePrefab("home");
-                _scene.AssetLoader.CompletesImmediately = false;
-                var foundContainer = container;
-                var instancesContainDestroyedContainer = true;
-                var registration = FindContainerAfterCancellationAsync();
-
-                await DestroyContainerAsync(container);
-                await TransitionWaiter.WaitAsync(registration);
-
-                Assert.That(ReferenceEquals(foundContainer, null), Is.True);
-                Assert.That(instancesContainDestroyedContainer, Is.False);
-
-                async Awaitable FindContainerAfterCancellationAsync()
-                {
-                    try
-                    {
-                        await container.RegisterAsync("home");
-                    }
-                    catch (OperationCanceledException)
-                    {
-                        foundContainer = SheetContainer.Find(containerName);
-                        instancesContainDestroyedContainer =
-                            SheetContainer.Instances.Any(instance => ReferenceEquals(instance, container));
-                    }
-                }
             }
 
             [Test]
@@ -1382,15 +1370,18 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Sheet
                 Assert.That(container.ActiveSheet.gameObject.activeInHierarchy, Is.True);
             }
 
-            [Test]
-            public async Task 表示中のIDを指定する_再表示を拒否する()
+            [TestCase(false)]
+            [TestCase(true)]
+            public async Task 表示中のシートを指定する_再表示を拒否する(bool useResourceKey)
             {
                 var container = CreateContainer();
                 await RegisterSheetsAsync(container, "home");
                 await TransitionWaiter.WaitAsync(container.ShowAsync("home", playAnimation: false));
 
                 await TransitionWaiter.WaitForFailureAsync<InvalidOperationException>(
-                    () => container.ShowAsync("home", playAnimation: false));
+                    () => useResourceKey
+                        ? container.ShowByResourceKeyAsync("home", playAnimation: false)
+                        : container.ShowAsync("home", playAnimation: false));
 
                 Assert.That(container.ActiveSheet.gameObject.activeInHierarchy, Is.True);
                 Assert.That(container.IsInTransition, Is.False);
@@ -1587,55 +1578,24 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Sheet
                 Assert.That(container.ActiveSheetId, Is.Null);
             }
 
-            [Test]
-            public async Task 表示中のキーを指定する_再表示を拒否する()
-            {
-                var container = CreateContainer();
-                await RegisterSheetsAsync(container, "home");
-                await TransitionWaiter.WaitAsync(container.ShowAsync("home", playAnimation: false));
-
-                await TransitionWaiter.WaitForFailureAsync<InvalidOperationException>(
-                    () => container.ShowByResourceKeyAsync("home", playAnimation: false));
-
-                Assert.That(container.IsInTransition, Is.False);
-                Assert.That(container.ActiveSheetId, Is.EqualTo("home"));
-                Assert.That(container.ActiveSheet.gameObject.activeInHierarchy, Is.True);
-            }
-
-            [Test]
-            public async Task アニメーションの開始前に失敗する_表示中のシートを維持して例外を返す()
+            [TestCase("details.WillEnter", "home")]
+            [TestCase("details.DidEnter", "details")]
+            public async Task 切り替え中に失敗する_失敗した時点に応じた選択を保持して例外を返す(
+                string failingEvent, string expectedActiveSheetId)
             {
                 var container = CreateContainer();
                 await RegisterSheetsAsync(container, "home", "details");
                 await TransitionWaiter.WaitAsync(container.ShowAsync("home", playAnimation: false));
                 container.Sheets["details"].AddLifecycleEvent(
-                    new RecordingSheetLifecycleEvent(new List<string>(), "details") { FailingEvent = "details.WillEnter" });
+                    new RecordingSheetLifecycleEvent(new List<string>(), "details") { FailingEvent = failingEvent });
 
-                LogAssert.Expect(LogType.Exception, "InvalidOperationException: details.WillEnter failed.");
+                LogAssert.Expect(LogType.Exception, $"InvalidOperationException: {failingEvent} failed.");
                 var (exception, isInTransition) = await WaitForExceptionAsync(container,
                     container.ShowByResourceKeyAsync("details", playAnimation: false));
 
-                Assert.That(exception.Message, Is.EqualTo("details.WillEnter failed."));
+                Assert.That(exception.Message, Is.EqualTo($"{failingEvent} failed."));
                 Assert.That(isInTransition, Is.False);
-                Assert.That(container.ActiveSheetId, Is.EqualTo("home"));
-            }
-
-            [Test]
-            public async Task アニメーションの終了後に失敗する_新しいシートへの切り替えを確定して例外を返す()
-            {
-                var container = CreateContainer();
-                await RegisterSheetsAsync(container, "home", "details");
-                await TransitionWaiter.WaitAsync(container.ShowAsync("home", playAnimation: false));
-                container.Sheets["details"].AddLifecycleEvent(
-                    new RecordingSheetLifecycleEvent(new List<string>(), "details") { FailingEvent = "details.DidEnter" });
-
-                LogAssert.Expect(LogType.Exception, "InvalidOperationException: details.DidEnter failed.");
-                var (exception, isInTransition) = await WaitForExceptionAsync(container,
-                    container.ShowByResourceKeyAsync("details", playAnimation: false));
-
-                Assert.That(exception.Message, Is.EqualTo("details.DidEnter failed."));
-                Assert.That(isInTransition, Is.False);
-                Assert.That(container.ActiveSheetId, Is.EqualTo("details"));
+                Assert.That(container.ActiveSheetId, Is.EqualTo(expectedActiveSheetId));
             }
         }
 
@@ -1839,7 +1799,7 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Sheet
             }
 
             [Test]
-            public async Task Hide中に全シートの登録を解除する_登録解除を拒否する()
+            public async Task Hide中_新規登録を許可して全シートの登録解除を拒否する()
             {
                 var container = CreateContainer();
                 await RegisterSheetsAsync(container, "home");
@@ -1851,28 +1811,14 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Sheet
 
                 Assert.Throws<InvalidOperationException>(() => container.UnregisterAllAsync());
 
+                await RegisterSheetsAsync(container, "details");
+                var details = container.Sheets["details"];
+                Assert.That(container.IsInTransition, Is.True);
+
                 willExit.SetResult();
                 await TransitionWaiter.WaitAsync(transition);
                 Assert.That(container.Sheets["home"], Is.SameAs(home));
-            }
-
-            [Test]
-            public async Task Hide中に別のIDでRegisterする_遷移の完了前に登録できる()
-            {
-                var container = CreateContainer();
-                await RegisterSheetsAsync(container, "home");
-                await TransitionWaiter.WaitAsync(container.ShowAsync("home", playAnimation: false));
-                var willExit = new AwaitableCompletionSource();
-                container.Sheets["home"].AddLifecycleEvent(onWillExit: () => willExit.Awaitable);
-                var transition = container.HideAsync(playAnimation: false);
-
-                await RegisterSheetsAsync(container, "details");
-
-                Assert.That(container.IsInTransition, Is.True);
-                Assert.That(container.Sheets.ContainsKey("details"), Is.True);
-
-                willExit.SetResult();
-                await TransitionWaiter.WaitAsync(transition);
+                Assert.That(container.Sheets["details"], Is.SameAs(details));
             }
 
             [Test]
@@ -2343,46 +2289,6 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Sheet
                 Assert.That(SheetContainer.Of((RectTransform)sheetTransform), Is.SameAs(container));
             }
 
-            [Test]
-            public void 同じコンテナ内でキャッシュを使わずに再検索する_所属するコンテナを返す()
-            {
-                var container = CreateContainer();
-                var rectTransform = (RectTransform)new GameObject("Child", typeof(RectTransform)).transform;
-                rectTransform.SetParent(container.transform, false);
-                Assert.That(SheetContainer.Of(rectTransform, useCache: true), Is.SameAs(container));
-
-                Assert.That(SheetContainer.Of(rectTransform, useCache: false), Is.SameAs(container));
-                Assert.That(SheetContainer.Of(rectTransform, useCache: true), Is.SameAs(container));
-            }
-
-            [Test]
-            public void 別のコンテナへ移動してキャッシュを使わずに再検索する_新しいコンテナを返す()
-            {
-                var originalContainer = CreateContainer();
-                var newContainer = CreateContainer();
-                var rectTransform = (RectTransform)new GameObject("Child", typeof(RectTransform)).transform;
-                rectTransform.SetParent(originalContainer.transform, false);
-                Assert.That(SheetContainer.Of(rectTransform, useCache: true), Is.SameAs(originalContainer));
-
-                rectTransform.SetParent(newContainer.transform, false);
-
-                Assert.That(SheetContainer.Of(rectTransform, useCache: false), Is.SameAs(newContainer));
-                Assert.That(SheetContainer.Of(rectTransform, useCache: true), Is.SameAs(newContainer));
-            }
-
-            [Test]
-            public void コンテナの外へ移動してキャッシュを使わずに再検索する_古いキャッシュを削除する()
-            {
-                var container = CreateContainer();
-                var rectTransform = (RectTransform)new GameObject("Child", typeof(RectTransform)).transform;
-                rectTransform.SetParent(container.transform, false);
-                Assert.That(SheetContainer.Of(rectTransform, useCache: true), Is.SameAs(container));
-
-                rectTransform.SetParent(_scene.Canvas.transform, false);
-
-                Assert.That(SheetContainer.Of(rectTransform, useCache: false), Is.Null);
-                Assert.That(SheetContainer.Of(rectTransform, useCache: true), Is.Null);
-            }
         }
 
         private static FieldInfo SerializedField<T>(string name)

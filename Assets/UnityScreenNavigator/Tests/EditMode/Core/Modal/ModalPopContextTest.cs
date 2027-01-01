@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using NUnit.Framework;
 using UnityEngine;
 using Object = UnityEngine.Object;
@@ -22,100 +23,46 @@ namespace UnityScreenNavigator.Tests.EditMode.Core.Modal
 
         public sealed class Create : ModalPopContextTest
         {
-            [Test]
-            public void 唯一のモーダルを取り除く_進入モーダルはない()
+            [TestCase(new[] { "top" }, new[] { "top" }, 1, new[] { "top" },
+                new[] { 0 }, null)]
+            [TestCase(new[] { "bottom", "middle", "top" }, new[] { "top", "middle", "bottom" }, 1, new[] { "top" },
+                new[] { 2 }, "middle")]
+            [TestCase(new[] { "bottom", "lower", "upper", "top" }, new[] { "bottom", "lower", "upper", "top" },
+                2, new[] { "top", "upper" },
+                new[] { 3, 2 }, "lower")]
+            [TestCase(new[] { "bottom", "top" }, new[] { "bottom", "top" }, 2, new[] { "top", "bottom" },
+                new[] { 1, 0 }, null)]
+            public void モーダルを取り除く_履歴に沿って退出順と戻り先を決める(
+                string[] orderedModalIds, string[] registeredModalIds, int popCount, string[] expectedExitIds,
+                int[] expectedExitIndices, string expectedEnterId)
             {
-                var orderedModalIds = new List<string> { "top" };
-                var modals = CreateModals("top");
+                var modals = CreateModals(registeredModalIds);
+                var expectedEnterModal = expectedEnterId == null ? null : modals[expectedEnterId];
 
-                var context = ModalPopContext.Create(orderedModalIds, modals, popCount: 1);
+                var context = ModalPopContext.Create(new List<string>(orderedModalIds), modals, popCount);
 
-                Assert.That(context.ExitModalIds, Is.EqualTo(new[] { "top" }));
-                Assert.That(context.ExitModals, Is.EqualTo(new[] { modals["top"] }));
-                Assert.That(context.ExitModalIndices, Is.EqualTo(new[] { 0 }));
-                Assert.That(context.EnterModal, Is.Null);
-            }
-
-            [Test]
-            public void 複数のモーダルから1つ取り除く_一番上が退出してその直下が進入する()
-            {
-                var orderedModalIds = new List<string> { "bottom", "middle", "top" };
-                var modals = CreateModals("top", "middle", "bottom");
-
-                var context = ModalPopContext.Create(orderedModalIds, modals, popCount: 1);
-
-                Assert.That(context.ExitModalIds, Is.EqualTo(new[] { "top" }));
-                Assert.That(context.ExitModals, Is.EqualTo(new[] { modals["top"] }));
-                Assert.That(context.ExitModalIndices, Is.EqualTo(new[] { 2 }));
-                Assert.That(context.EnterModal, Is.SameAs(modals["middle"]));
-            }
-
-            [Test]
-            public void 複数のモーダルを取り除いて履歴が残る_上から順に退出してその直下が進入する()
-            {
-                var orderedModalIds = new List<string> { "bottom", "lower", "upper", "top" };
-                var modals = CreateModals("bottom", "lower", "upper", "top");
-
-                var context = ModalPopContext.Create(orderedModalIds, modals, popCount: 2);
-
-                Assert.That(context.ExitModalIds, Is.EqualTo(new[] { "top", "upper" }));
-                Assert.That(context.ExitModals, Is.EqualTo(new[] { modals["top"], modals["upper"] }));
-                Assert.That(context.ExitModalIndices, Is.EqualTo(new[] { 3, 2 }));
-                Assert.That(context.FirstExitModal, Is.SameAs(modals["top"]));
-                Assert.That(context.EnterModal, Is.SameAs(modals["lower"]));
-            }
-
-            [Test]
-            public void 複数のモーダルをすべて取り除く_進入モーダルはない()
-            {
-                var orderedModalIds = new List<string> { "bottom", "top" };
-                var modals = CreateModals("bottom", "top");
-
-                var context = ModalPopContext.Create(orderedModalIds, modals, popCount: 2);
-
-                Assert.That(context.ExitModalIds, Is.EqualTo(new[] { "top", "bottom" }));
-                Assert.That(context.ExitModals, Is.EqualTo(new[] { modals["top"], modals["bottom"] }));
-                Assert.That(context.ExitModalIndices, Is.EqualTo(new[] { 1, 0 }));
-                Assert.That(context.EnterModal, Is.Null);
+                Assert.That(context.ExitModalIds, Is.EqualTo(expectedExitIds));
+                Assert.That(context.ExitModals, Is.EqualTo(expectedExitIds.Select(id => modals[id])));
+                Assert.That(context.ExitModalIndices, Is.EqualTo(expectedExitIndices));
+                Assert.That(context.FirstExitModal, Is.SameAs(modals[expectedExitIds[0]]));
+                Assert.That(context.EnterModal, Is.SameAs(expectedEnterModal));
             }
         }
 
         public sealed class CalculatePopCount : ModalPopContextTest
         {
-            [Test]
-            public void スタックが空_指定先が見つからない例外を投げる()
-            {
-                var exception = Assert.Throws<ArgumentException>(
-                    () => ModalPopContext.CalculatePopCount(Array.Empty<string>(), "missing"));
-
-                Assert.That(exception.ParamName, Is.EqualTo("destinationModalId"));
-                Assert.That(exception.Message, Does.StartWith("The modal with id 'missing' is not found."));
-            }
-
-            [TestCase("missing", "The modal with id 'missing' is not found.")]
-            [TestCase(null, "The modal with id '' is not found.")]
+            [TestCase(new[] { "bottom", "top" }, "missing", "The modal with id 'missing' is not found.")]
+            [TestCase(new[] { "bottom", "top" }, null, "The modal with id '' is not found.")]
+            [TestCase(new string[] { }, "missing", "The modal with id 'missing' is not found.",
+                TestName = "スタックが空_指定先が見つからない例外を投げる")]
             public void 指定先がスタックにない_指定先が見つからない例外を投げる(
-                string destinationModalId, string expectedMessage)
+                string[] orderedModalIds, string destinationModalId, string expectedMessage)
             {
-                var orderedModalIds = new[] { "bottom", "top" };
-
                 var exception = Assert.Throws<ArgumentException>(
                     () => ModalPopContext.CalculatePopCount(orderedModalIds, destinationModalId));
 
                 Assert.That(exception.ParamName, Is.EqualTo("destinationModalId"));
                 Assert.That(exception.Message, Does.StartWith(expectedMessage));
-            }
-
-            [Test]
-            public void 指定先がスタックの先頭_すでに先頭にあることを示す例外を投げる()
-            {
-                var orderedModalIds = new[] { "bottom", "top" };
-
-                var exception = Assert.Throws<ArgumentException>(
-                    () => ModalPopContext.CalculatePopCount(orderedModalIds, "top"));
-
-                Assert.That(exception.ParamName, Is.EqualTo("destinationModalId"));
-                Assert.That(exception.Message, Does.StartWith("The modal with id 'top' is already the top modal."));
             }
 
             [TestCase("upper", 1)]

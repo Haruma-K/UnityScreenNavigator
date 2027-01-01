@@ -696,32 +696,32 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Page
                 Assert.That(_scene.AssetLoader.ReleaseCount("loading"), Is.EqualTo(1));
             }
 
-            [Test]
-            public async Task ジェネリック版で型を指定したプレハブにPageがない_指定した型のページを表示する()
+            private static IEnumerable<TestCaseData> TypedPushCases()
             {
-                var container = CreateContainer();
-                _scene.CreatePrefab("home");
-                TestPage loadedPage = null;
+                Func<PageContainer, Action<RuntimePage>, Awaitable> pushGeneric = (container, onLoad) =>
+                    container.PushAsync<TestPage>("home", playAnimation: false, pageId: "home",
+                        onLoad: ((string pageId, TestPage page) loaded) => onLoad(loaded.page));
+                Func<PageContainer, Action<RuntimePage>, Awaitable> pushByType = (container, onLoad) =>
+                    container.PushAsync(typeof(TestPage), "home", playAnimation: false, pageId: "home",
+                        onLoad: loaded => onLoad(loaded.page));
 
-                await TransitionWaiter.WaitAsync(container.PushAsync<TestPage>("home", playAnimation: false,
-                    pageId: "home", onLoad: loaded => loadedPage = loaded.page));
-
-                Assert.That(loadedPage, Is.Not.Null);
-                Assert.That(container.Pages["home"], Is.SameAs(loadedPage));
-                Assert.That(loadedPage.gameObject.activeInHierarchy, Is.True);
+                yield return new TestCaseData(pushGeneric).SetName($"{nameof(型を指定したプレハブにPageがない_指定した型のページを表示する)}(Generic)");
+                yield return new TestCaseData(pushByType).SetName($"{nameof(型を指定したプレハブにPageがない_指定した型のページを表示する)}(Type)");
             }
 
-            [Test]
-            public async Task Type版で型を指定したプレハブにPageがない_指定した型のページを表示する()
+            [TestCaseSource(nameof(TypedPushCases))]
+            public async Task 型を指定したプレハブにPageがない_指定した型のページを表示する(
+                Func<PageContainer, Action<RuntimePage>, Awaitable> push)
             {
                 var container = CreateContainer();
                 _scene.CreatePrefab("home");
+                RuntimePage loadedPage = null;
 
-                await TransitionWaiter.WaitAsync(container.PushAsync(typeof(TestPage), "home", playAnimation: false,
-                    pageId: "home"));
+                await TransitionWaiter.WaitAsync(push(container, loaded => loadedPage = loaded));
 
-                Assert.That(container.Pages["home"], Is.TypeOf<TestPage>());
-                Assert.That(container.Pages["home"].gameObject.activeInHierarchy, Is.True);
+                Assert.That(loadedPage, Is.TypeOf<TestPage>());
+                Assert.That(container.Pages["home"], Is.SameAs(loadedPage));
+                Assert.That(loadedPage.gameObject.activeInHierarchy, Is.True);
             }
 
             [Test]
@@ -879,21 +879,41 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Page
             [Test]
             public async Task ロード中にコンテナを破棄する_ロードをキャンセルしてページを生成しない()
             {
-                var container = CreateContainer();
+                var containerName = Guid.NewGuid().ToString();
+                var container = CreateContainer(containerName);
                 RegisterPage("home");
                 var loadedPages = new List<(string pageId, RuntimePage page)>();
                 _scene.AssetLoader.CompletesImmediately = false;
-                var transition = container.PushAsync("home", playAnimation: false, onLoad: loadedPages.Add);
+                var observedFailure = ObserveFailureAsync();
 
                 await DestroyContainerAsync(container);
-                var (exception, isInTransition) = await WaitForExceptionAsync(container, transition);
+                await TransitionWaiter.WaitAsync(observedFailure);
+                var (exception, isInTransition, foundContainer, isInInstances) = await observedFailure;
 
                 Assert.That(exception, Is.InstanceOf<OperationCanceledException>());
                 Assert.That(exception.InnerException, Is.Null);
                 Assert.That(isInTransition, Is.False);
+                Assert.That(ReferenceEquals(foundContainer, null), Is.True);
+                Assert.That(isInInstances, Is.False);
                 Assert.That(loadedPages, Is.Empty);
                 Assert.That(_scene.AssetLoader.PendingLoadCount("home"), Is.Zero);
                 LogAssert.NoUnexpectedReceived();
+
+                async Task<(Exception exception, bool isInTransition, PageContainer foundContainer, bool isInInstances)>
+                    ObserveFailureAsync()
+                {
+                    try
+                    {
+                        await container.PushAsync("home", playAnimation: false, onLoad: loadedPages.Add);
+                    }
+                    catch (Exception exception)
+                    {
+                        return (exception, container.IsInTransition, PageContainer.Find(containerName),
+                            PageContainer.Instances.Any(instance => ReferenceEquals(instance, container)));
+                    }
+
+                    throw new AssertionException("The operation finished without an exception.");
+                }
             }
 
             [Test]
@@ -931,38 +951,6 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Page
                 Assert.That(loadedPages, Is.Empty);
                 Assert.That(_scene.AssetLoader.ReleaseCount("home"), Is.EqualTo(1));
                 LogAssert.NoUnexpectedReceived();
-            }
-
-            [Test]
-            public async Task ロード中にコンテナを破棄する_キャンセルを受けた呼び出し元は破棄されたコンテナを取得できない()
-            {
-                var containerName = Guid.NewGuid().ToString();
-                var container = CreateContainer(containerName);
-                RegisterPage("home");
-                _scene.AssetLoader.CompletesImmediately = false;
-                var foundContainer = container;
-                var instancesContainDestroyedContainer = true;
-                var transition = FindContainerAfterCancellationAsync();
-
-                await DestroyContainerAsync(container);
-                await TransitionWaiter.WaitAsync(transition);
-
-                Assert.That(ReferenceEquals(foundContainer, null), Is.True);
-                Assert.That(instancesContainDestroyedContainer, Is.False);
-
-                async Awaitable FindContainerAfterCancellationAsync()
-                {
-                    try
-                    {
-                        await container.PushAsync("home", playAnimation: false);
-                    }
-                    catch (OperationCanceledException)
-                    {
-                        foundContainer = PageContainer.Find(containerName);
-                        instancesContainDestroyedContainer =
-                            PageContainer.Instances.Any(instance => ReferenceEquals(instance, container));
-                    }
-                }
             }
 
             [Test]
@@ -1827,22 +1815,27 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Page
         {
             private static readonly bool[] LoadResults = { true, false };
 
-            [Test]
-            public async Task ロードを要求する_要求とロード完了を区別して取得できる()
+            [TestCase(false)]
+            [TestCase(true)]
+            public async Task ロードを要求する_要求とロード完了を区別して取得できる(bool completesImmediately)
             {
                 var container = CreateContainer();
                 RegisterPage("home");
                 Assert.That(container.IsPreloadRequested("home"), Is.False);
                 Assert.That(container.IsPreloaded("home"), Is.False);
 
-                _scene.AssetLoader.CompletesImmediately = false;
+                _scene.AssetLoader.CompletesImmediately = completesImmediately;
                 var preload = container.PreloadAsync("home").AsTask();
 
-                Assert.That(container.IsPreloadRequested("home"), Is.True);
-                Assert.That(container.IsPreloaded("home"), Is.False);
-                Assert.That(preload.IsCompleted, Is.False);
+                if (!completesImmediately)
+                {
+                    Assert.That(container.IsPreloadRequested("home"), Is.True);
+                    Assert.That(container.IsPreloaded("home"), Is.False);
+                    Assert.That(preload.IsCompleted, Is.False);
 
-                _scene.AssetLoader.CompleteLoad("home");
+                    _scene.AssetLoader.CompleteLoad("home");
+                }
+
                 await TransitionWaiter.WaitAsync(preload);
 
                 Assert.That(container.IsPreloadRequested("home"), Is.True);
@@ -1956,21 +1949,6 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Page
             }
 
             [Test]
-            public async Task ロードがすぐに完了する_ロード済みとして取得できる()
-            {
-                var container = CreateContainer();
-                RegisterPage("home");
-
-                await TransitionWaiter.WaitAsync(container.PreloadAsync("home"));
-
-                Assert.That(container.IsPreloadRequested("home"), Is.True);
-                Assert.That(container.IsPreloaded("home"), Is.True);
-                Assert.That(container.Pages, Is.Empty);
-                Assert.That(_scene.AssetLoader.LoadCount("home"), Is.EqualTo(1));
-                container.ReleasePreloaded("home");
-            }
-
-            [Test]
             public async Task ロード済みのキーを再度要求する_既存のリソースを保持して失敗を返す()
             {
                 var container = CreateContainer();
@@ -2003,20 +1981,11 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Page
                 Assert.That(container.IsPreloaded("home"), Is.False);
                 Assert.That(_scene.AssetLoader.ReleaseCount("home"), Is.EqualTo(1));
 
-                await TransitionWaiter.WaitAsync(container.PreloadAsync("home"));
-                Assert.That(container.IsPreloaded("home"), Is.True);
-            }
-
-            [Test]
-            public async Task 解放済みのキーを指定する_二重に解放せず例外を投げる()
-            {
-                var container = CreateContainer();
-                RegisterPage("home");
-                await TransitionWaiter.WaitAsync(container.PreloadAsync("home"));
-                container.ReleasePreloaded("home");
-
                 Assert.That(() => container.ReleasePreloaded("home"), Throws.InvalidOperationException);
                 Assert.That(_scene.AssetLoader.ReleaseCount("home"), Is.EqualTo(1));
+
+                await TransitionWaiter.WaitAsync(container.PreloadAsync("home"));
+                Assert.That(container.IsPreloaded("home"), Is.True);
             }
 
             [Test]
@@ -2217,12 +2186,15 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Page
             {
                 var container = CreateContainer();
                 await PushPagesAsync(container, "home");
+                RegisterPage("details");
+                await TransitionWaiter.WaitAsync(container.PreloadAsync("details"));
                 var replacedAssetLoader = new FakeAssetLoader();
                 container.AssetLoader = replacedAssetLoader;
 
                 await DestroyContainerAsync(container);
 
                 Assert.That(_scene.AssetLoader.ReleaseCount("home"), Is.EqualTo(1));
+                Assert.That(_scene.AssetLoader.ReleaseCount("details"), Is.EqualTo(1));
                 Assert.That(replacedAssetLoader.ReleasedKeys, Is.Empty);
             }
 
@@ -2237,19 +2209,6 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Page
                 await DestroyContainerAsync(container);
 
                 Assert.That(_scene.AssetLoader.ReleasedKeys, Is.EquivalentTo(new[] { "home", "details" }));
-            }
-
-            [Test]
-            public async Task 先読み後にAssetLoaderを差し替えた_先読みに使ったAssetLoaderで解放する()
-            {
-                var container = CreateContainer();
-                RegisterPage("home");
-                await TransitionWaiter.WaitAsync(container.PreloadAsync("home"));
-                container.AssetLoader = new FakeAssetLoader();
-
-                await DestroyContainerAsync(container);
-
-                Assert.That(_scene.AssetLoader.ReleaseCount("home"), Is.EqualTo(1));
             }
 
             [Test]
@@ -2313,6 +2272,7 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Page
                     "the duplicate container to be destroyed");
 
                 Assert.That(PageContainer.Find(containerName), Is.SameAs(originalContainer));
+                LogAssert.NoUnexpectedReceived();
             }
 
             [Test]
@@ -2345,18 +2305,6 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Page
             }
 
             [Test]
-            public void 同じコンテナ内でキャッシュを使わずに再検索する_所属するコンテナを返す()
-            {
-                var container = CreateContainer();
-                var rectTransform = (RectTransform)new GameObject("Child", typeof(RectTransform)).transform;
-                rectTransform.SetParent(container.transform, false);
-                Assert.That(PageContainer.Of(rectTransform, useCache: true), Is.SameAs(container));
-
-                Assert.That(PageContainer.Of(rectTransform, useCache: false), Is.SameAs(container));
-                Assert.That(PageContainer.Of(rectTransform, useCache: true), Is.SameAs(container));
-            }
-
-            [Test]
             public void 別のコンテナへ移動してキャッシュを使わずに再検索する_新しいコンテナを返す()
             {
                 var originalContainer = CreateContainer();
@@ -2369,20 +2317,6 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Page
 
                 Assert.That(PageContainer.Of(rectTransform, useCache: false), Is.SameAs(newContainer));
                 Assert.That(PageContainer.Of(rectTransform, useCache: true), Is.SameAs(newContainer));
-            }
-
-            [Test]
-            public void コンテナの外へ移動してキャッシュを使わずに再検索する_古いキャッシュを削除する()
-            {
-                var container = CreateContainer();
-                var rectTransform = (RectTransform)new GameObject("Child", typeof(RectTransform)).transform;
-                rectTransform.SetParent(container.transform, false);
-                Assert.That(PageContainer.Of(rectTransform, useCache: true), Is.SameAs(container));
-
-                rectTransform.SetParent(_scene.Canvas.transform, false);
-
-                Assert.That(PageContainer.Of(rectTransform, useCache: false), Is.Null);
-                Assert.That(PageContainer.Of(rectTransform, useCache: true), Is.Null);
             }
         }
 

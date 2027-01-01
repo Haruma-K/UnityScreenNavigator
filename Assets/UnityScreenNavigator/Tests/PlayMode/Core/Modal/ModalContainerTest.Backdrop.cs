@@ -77,27 +77,55 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Modal
                 Assert.That(container.Modals["home"].transform.GetSiblingIndex(), Is.EqualTo(1));
             }
 
-            [Test]
-            public async Task OnlyFirstBackdropで重ねる_最後のモーダルが退場するまで最背面に背景を1枚だけ置く()
+            [TestCase(false)]
+            [TestCase(true)]
+            public async Task OnlyFirstBackdropで重ねる_最後のモーダルが退場するまで最背面に背景を1枚だけ置く(
+                bool hasPendingCleanup)
             {
                 var container = CreateContainerWithStrategy(ModalBackdropStrategy.OnlyFirstBackdrop);
+                var (exitedModal, cleanup) = hasPendingCleanup
+                    ? await PopModalWithPendingCleanupAsync(container)
+                    : default;
+
                 await PushModalsAsync(container, "home");
+                await WaitForBackdropCountAsync(container, 1);
                 var backdrop = container.GetComponentInChildren<ModalBackdrop>();
 
                 await PushModalsAsync(container, "details");
 
                 Assert.That(container.GetComponentsInChildren<ModalBackdrop>(true), Is.EqualTo(new[] { backdrop }));
                 Assert.That(backdrop.transform.GetSiblingIndex(), Is.Zero);
-                Assert.That(container.Modals["home"].transform.GetSiblingIndex(), Is.EqualTo(1));
-                Assert.That(container.Modals["details"].transform.GetSiblingIndex(), Is.EqualTo(2));
+                Assert.That(ActiveChildNames(container), Is.EqualTo(new[] { "backdrop", "home", "details" }));
+                if (!hasPendingCleanup)
+                {
+                    Assert.That(container.Modals["home"].transform.GetSiblingIndex(), Is.EqualTo(1));
+                    Assert.That(container.Modals["details"].transform.GetSiblingIndex(), Is.EqualTo(2));
+                }
 
                 await TransitionWaiter.WaitAsync(container.PopAsync(playAnimation: false));
+                if (hasPendingCleanup)
+                {
+                    Assert.That(ActiveChildNames(container), Is.EqualTo(new[] { "backdrop", "home" }));
+                    Assert.That(exitedModal != null, Is.True);
+                }
+
                 await Awaitable.NextFrameAsync();
                 Assert.That(container.GetComponentInChildren<ModalBackdrop>(), Is.SameAs(backdrop));
                 Assert.That(backdrop.transform.GetSiblingIndex(), Is.Zero);
 
+                if (hasPendingCleanup)
+                {
+                    cleanup.SetResult(true);
+                    await TransitionWaiter.WaitUntilAsync(() => exitedModal == null, "the exited modal to be destroyed");
+                }
+                else
+                {
+                    Assert.That(ActiveChildNames(container), Is.EqualTo(new[] { "backdrop", "home" }));
+                }
+
                 await TransitionWaiter.WaitAsync(container.PopAsync(playAnimation: false));
                 await TransitionWaiter.WaitUntilAsync(() => backdrop == null, "the shared backdrop to be destroyed");
+                await WaitForBackdropCountAsync(container, 0);
             }
 
             [Test]
@@ -159,26 +187,6 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Modal
                 await TransitionWaiter.WaitAsync(container.PopAsync(playAnimation: false));
                 await WaitForBackdropCountAsync(container, 1);
                 Assert.That(ActiveChildNames(container), Is.EqualTo(new[] { "backdrop", "home" }));
-            }
-
-            [Test]
-            public async Task OnlyFirstBackdropで退場済みモーダルのCleanupが未完了_重ねたモーダルの最背面に背景を置き最後の退場で破棄する()
-            {
-                var container = CreateContainerWithStrategy(ModalBackdropStrategy.OnlyFirstBackdrop);
-                var (exitedModal, cleanup) = await PopModalWithPendingCleanupAsync(container);
-
-                await PushModalsAsync(container, "home", "details");
-                await WaitForBackdropCountAsync(container, 1);
-                Assert.That(ActiveChildNames(container), Is.EqualTo(new[] { "backdrop", "home", "details" }));
-
-                await TransitionWaiter.WaitAsync(container.PopAsync(playAnimation: false));
-                Assert.That(ActiveChildNames(container), Is.EqualTo(new[] { "backdrop", "home" }));
-                Assert.That(exitedModal != null, Is.True);
-
-                cleanup.SetResult(true);
-                await TransitionWaiter.WaitUntilAsync(() => exitedModal == null, "the exited modal to be destroyed");
-                await TransitionWaiter.WaitAsync(container.PopAsync(playAnimation: false));
-                await WaitForBackdropCountAsync(container, 0);
             }
 
             [Test]

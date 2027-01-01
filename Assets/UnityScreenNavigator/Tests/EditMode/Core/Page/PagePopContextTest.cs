@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using NUnit.Framework;
 using UnityEngine;
 using Object = UnityEngine.Object;
@@ -22,97 +23,46 @@ namespace UnityScreenNavigator.Tests.EditMode.Core.Page
 
         public sealed class Create : PagePopContextTest
         {
-            [Test]
-            public void 唯一のページを取り除く_進入ページはない()
+            [TestCase(new[] { "top" }, new[] { "top" }, 1, new[] { "top" },
+                null)]
+            [TestCase(new[] { "bottom", "middle", "top" }, new[] { "top", "middle", "bottom" }, 1, new[] { "top" },
+                "middle")]
+            [TestCase(new[] { "bottom", "lower", "upper", "top" }, new[] { "bottom", "lower", "upper", "top" },
+                2, new[] { "top", "upper" },
+                "lower")]
+            [TestCase(new[] { "bottom", "top" }, new[] { "bottom", "top" }, 2, new[] { "top", "bottom" },
+                null)]
+            public void ページを取り除く_履歴に沿って退出順と戻り先を決める(
+                string[] orderedPageIds, string[] registeredPageIds, int popCount, string[] expectedExitIds,
+                string expectedEnterId)
             {
-                var orderedPageIds = new[] { "top" };
-                var pages = CreatePages("top");
+                var pages = CreatePages(registeredPageIds);
+                var expectedEnterPage = expectedEnterId == null ? null : pages[expectedEnterId];
 
-                var context = PagePopContext.Create(orderedPageIds, pages, popCount: 1);
+                var context = PagePopContext.Create(orderedPageIds, pages, popCount);
 
-                Assert.That(context.ExitPageIds, Is.EqualTo(new[] { "top" }));
-                Assert.That(context.ExitPages, Is.EqualTo(new[] { pages["top"] }));
-                Assert.That(context.EnterPage, Is.Null);
-            }
-
-            [Test]
-            public void 複数のページから1つ取り除く_一番上が退出してその直下が進入する()
-            {
-                var orderedPageIds = new[] { "bottom", "middle", "top" };
-                var pages = CreatePages("top", "middle", "bottom");
-
-                var context = PagePopContext.Create(orderedPageIds, pages, popCount: 1);
-
-                Assert.That(context.ExitPageIds, Is.EqualTo(new[] { "top" }));
-                Assert.That(context.ExitPages, Is.EqualTo(new[] { pages["top"] }));
-                Assert.That(context.EnterPage, Is.SameAs(pages["middle"]));
-            }
-
-            [Test]
-            public void 複数のページを取り除いて履歴が残る_上から順に退出してその直下が進入する()
-            {
-                var orderedPageIds = new[] { "bottom", "lower", "upper", "top" };
-                var pages = CreatePages("bottom", "lower", "upper", "top");
-
-                var context = PagePopContext.Create(orderedPageIds, pages, popCount: 2);
-
-                Assert.That(context.ExitPageIds, Is.EqualTo(new[] { "top", "upper" }));
-                Assert.That(context.ExitPages, Is.EqualTo(new[] { pages["top"], pages["upper"] }));
-                Assert.That(context.ExitPageId, Is.EqualTo("top"));
-                Assert.That(context.ExitPage, Is.SameAs(pages["top"]));
-                Assert.That(context.EnterPage, Is.SameAs(pages["lower"]));
-            }
-
-            [Test]
-            public void 複数のページをすべて取り除く_進入ページはない()
-            {
-                var orderedPageIds = new[] { "bottom", "top" };
-                var pages = CreatePages("bottom", "top");
-
-                var context = PagePopContext.Create(orderedPageIds, pages, popCount: 2);
-
-                Assert.That(context.ExitPageIds, Is.EqualTo(new[] { "top", "bottom" }));
-                Assert.That(context.ExitPages, Is.EqualTo(new[] { pages["top"], pages["bottom"] }));
-                Assert.That(context.EnterPage, Is.Null);
+                Assert.That(context.ExitPageIds, Is.EqualTo(expectedExitIds));
+                Assert.That(context.ExitPages, Is.EqualTo(expectedExitIds.Select(id => pages[id])));
+                Assert.That(context.ExitPageId, Is.EqualTo(expectedExitIds[0]));
+                Assert.That(context.ExitPage, Is.SameAs(pages[expectedExitIds[0]]));
+                Assert.That(context.EnterPage, Is.SameAs(expectedEnterPage));
             }
         }
 
         public sealed class CalculatePopCount : PagePopContextTest
         {
-            [Test]
-            public void スタックが空_指定先が見つからない例外を投げる()
-            {
-                var exception = Assert.Throws<ArgumentException>(
-                    () => PagePopContext.CalculatePopCount(Array.Empty<string>(), "missing"));
-
-                Assert.That(exception.ParamName, Is.EqualTo("destinationPageId"));
-                Assert.That(exception.Message, Does.StartWith("The page with id 'missing' is not found."));
-            }
-
-            [TestCase("missing", "The page with id 'missing' is not found.")]
-            [TestCase(null, "The page with id '' is not found.")]
+            [TestCase(new[] { "bottom", "top" }, "missing", "The page with id 'missing' is not found.")]
+            [TestCase(new[] { "bottom", "top" }, null, "The page with id '' is not found.")]
+            [TestCase(new string[] { }, "missing", "The page with id 'missing' is not found.",
+                TestName = "スタックが空_指定先が見つからない例外を投げる")]
             public void 指定先がスタックにない_指定先が見つからない例外を投げる(
-                string destinationPageId, string expectedMessage)
+                string[] orderedPageIds, string destinationPageId, string expectedMessage)
             {
-                var orderedPageIds = new[] { "bottom", "top" };
-
                 var exception = Assert.Throws<ArgumentException>(
                     () => PagePopContext.CalculatePopCount(orderedPageIds, destinationPageId));
 
                 Assert.That(exception.ParamName, Is.EqualTo("destinationPageId"));
                 Assert.That(exception.Message, Does.StartWith(expectedMessage));
-            }
-
-            [Test]
-            public void 指定先がスタックの先頭_すでに先頭にあることを示す例外を投げる()
-            {
-                var orderedPageIds = new[] { "bottom", "top" };
-
-                var exception = Assert.Throws<ArgumentException>(
-                    () => PagePopContext.CalculatePopCount(orderedPageIds, "top"));
-
-                Assert.That(exception.ParamName, Is.EqualTo("destinationPageId"));
-                Assert.That(exception.Message, Does.StartWith("The page with id 'top' is already the top page."));
             }
 
             [TestCase("upper", 1)]

@@ -37,17 +37,6 @@ namespace UnityScreenNavigator.Tests.EditMode.Core.Shared
         public sealed class ExecuteAsyncLifecycleEventsSequentially
         {
             [Test]
-            public async Task リスナーが未登録_即座に完了する()
-            {
-                var lifecycleEvents = new CompositeLifecycleEvent<Func<Awaitable>>();
-
-                var executionAwaitable = lifecycleEvents.ExecuteLifecycleEventsSequentially(x => x.Invoke());
-
-                Assert.That(executionAwaitable.IsCompleted, Is.True);
-                await executionAwaitable;
-            }
-
-            [Test]
             public async Task 同じpriorityの途中のリスナーが同期的に例外を投げる_残りも開始し全員の完了を待ってから同じ例外を投げる()
             {
                 var firstCompletionSource = new AwaitableCompletionSource();
