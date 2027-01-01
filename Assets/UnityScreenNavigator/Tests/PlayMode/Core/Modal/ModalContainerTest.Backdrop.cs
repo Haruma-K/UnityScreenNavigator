@@ -5,7 +5,6 @@ using System.Text.RegularExpressions;
 using System.Threading.Tasks;
 using NUnit.Framework;
 using UnityEngine;
-using UnityEngine.EventSystems;
 using UnityEngine.TestTools;
 using UnityEngine.UI;
 using UnityScreenNavigator.Tests.PlayMode.Core.Shared;
@@ -44,44 +43,6 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Modal
 
                 Assert.That(container.Modals["home"].gameObject.activeInHierarchy, Is.True);
                 Assert.That(container.GetComponentsInChildren<ModalBackdrop>(), Has.Length.EqualTo(1));
-            }
-
-            [Test]
-            public async Task モーダルを重ねて戻る_背面にある間は選択中のボタンへの決定入力を遮断する(
-                [ValueSource(nameof(AllStrategies))] ModalBackdropStrategy strategy)
-            {
-                var container = CreateContainerWithStrategy(strategy);
-                await PushModalsAsync(container, "home");
-                var button = container.Modals["home"].gameObject.AddComponent<Button>();
-                button.transition = Selectable.Transition.None;
-                var clicks = 0;
-                button.onClick.AddListener(() => clicks++);
-                var eventSystem = EventSystem.current != null
-                    ? EventSystem.current
-                    : _scene.Canvas.gameObject.AddComponent<EventSystem>();
-                var previousSelection = eventSystem.currentSelectedGameObject;
-                var eventData = new BaseEventData(eventSystem);
-                try
-                {
-                    eventSystem.SetSelectedGameObject(button.gameObject);
-                    ExecuteEvents.Execute(eventSystem.currentSelectedGameObject, eventData, ExecuteEvents.submitHandler);
-                    Assert.That(clicks, Is.EqualTo(1));
-
-                    await PushModalsAsync(container, "details");
-
-                    ExecuteEvents.Execute(eventSystem.currentSelectedGameObject, eventData, ExecuteEvents.submitHandler);
-                    Assert.That(clicks, Is.EqualTo(1));
-
-                    await TransitionWaiter.WaitAsync(container.Pop(playAnimation: false));
-
-                    eventSystem.SetSelectedGameObject(button.gameObject);
-                    ExecuteEvents.Execute(eventSystem.currentSelectedGameObject, eventData, ExecuteEvents.submitHandler);
-                    Assert.That(clicks, Is.EqualTo(2));
-                }
-                finally
-                {
-                    eventSystem.SetSelectedGameObject(previousSelection);
-                }
             }
 
             [Test]

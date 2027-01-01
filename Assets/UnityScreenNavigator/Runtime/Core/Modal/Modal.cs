@@ -15,7 +15,6 @@ namespace UnityScreenNavigator
         private ModalTransitionAnimationContainer _animationContainer = new ModalTransitionAnimationContainer();
 
         private CanvasGroup _canvasGroup;
-        private bool? _interactableBeforeCover;
         private RectTransform _parentTransform;
         private RectTransform _rectTransform;
 
@@ -130,10 +129,6 @@ namespace UnityScreenNavigator
                 _rectTransform.FillParent(_parentTransform);
                 _canvasGroup.alpha = 0.0f;
             }
-            else
-            {
-                RestoreInteraction();
-            }
 
             SetTransitionProgress(0.0f);
 
@@ -218,12 +213,6 @@ namespace UnityScreenNavigator
         {
             if (push)
             {
-                if (this != null)
-                {
-                    _interactableBeforeCover = _canvasGroup.interactable;
-                    _canvasGroup.interactable = false;
-                }
-
                 SetTransitionProgress(1.0f);
                 return;
             }
@@ -278,8 +267,7 @@ namespace UnityScreenNavigator
             return () =>
             {
                 IsTransitioning = false;
-                // Restore progress without notifying subscribers because the transition animation never played.
-                TransitionAnimationProgress = progress;
+                SetTransitionProgress(progress);
             };
         }
 
@@ -289,16 +277,6 @@ namespace UnityScreenNavigator
             TransitionAnimationType = null;
             if (this != null)
                 gameObject.SetActive(false);
-        }
-
-        internal void RestoreInteraction()
-        {
-            if (!_interactableBeforeCover.HasValue)
-                return;
-
-            var interactable = _interactableBeforeCover.Value;
-            _interactableBeforeCover = null;
-            _canvasGroup.interactable = interactable;
         }
 
         internal Awaitable BeforeRelease()

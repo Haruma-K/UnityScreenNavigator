@@ -152,6 +152,16 @@ namespace UnityScreenNavigator.Tests.EditMode.Core.Shared
             }
 
             [Test]
+            public async Task コンテナの破棄で解放されたキーを指定する_例外を投げない()
+            {
+                await _resourcePreloader.Preload(ResourceKey, () => _assetLoader);
+                _isDestroyed = true;
+                _resourcePreloader.ReleaseAllPreloadedResources();
+
+                Assert.DoesNotThrow(() => _resourcePreloader.ReleasePreloaded(ResourceKey));
+            }
+
+            [Test]
             public async Task ロード中のキーを指定する_ロードと先読みをキャンセルする()
             {
                 _assetLoader.CompletesImmediately = false;

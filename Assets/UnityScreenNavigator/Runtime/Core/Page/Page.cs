@@ -261,11 +261,9 @@ namespace UnityScreenNavigator
             {
                 IsTransitioning = false;
                 TransitionAnimationType = null;
-                // Restore progress without notifying subscribers because the transition animation never played.
-                TransitionAnimationProgress = progress;
-
                 _canvasGroup.alpha = alpha;
                 gameObject.SetActive(isActive);
+                SetTransitionProgress(progress);
             };
         }
 

@@ -309,6 +309,28 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Page
             }
 
             [Test]
+            public async Task 入場準備に失敗する_表示中のページの進捗を復元して通知する()
+            {
+                var container = CreateContainer();
+                await PushPagesAsync(container, "home");
+                var home = container.Pages["home"];
+                RegisterPage("details");
+                var detailsListener = new RecordingPageLifecycleEvent(new List<string>(), "details")
+                {
+                    FailingEvent = "details.WillPushEnter"
+                };
+                float? lastNotifiedProgress = null;
+                home.TransitionAnimationProgressChanged += progress => lastNotifiedProgress = progress;
+
+                await TransitionWaiter.WaitForFailureAsync<InvalidOperationException>(() =>
+                    container.Push("details", playAnimation: true,
+                        onLoad: loaded => loaded.page.AddLifecycleEvent(detailsListener)));
+
+                Assert.That(home.TransitionAnimationProgress, Is.EqualTo(1f));
+                Assert.That(lastNotifiedProgress, Is.EqualTo(home.TransitionAnimationProgress));
+            }
+
+            [Test]
             public async Task 退場ページの複数の処理と入場ページの処理が失敗する_すべての例外を入れ子にせずまとめて返す()
             {
                 var container = CreateContainer();

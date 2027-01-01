@@ -934,6 +934,56 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Sheet
             }
 
             [Test]
+            public async Task 入場準備に失敗する_表示中のシートの進捗を復元して通知する()
+            {
+                var container = CreateContainer();
+                await RegisterSheetsAsync(container, "home", "details");
+                await TransitionWaiter.WaitAsync(container.Show("home", playAnimation: false));
+                var home = container.Sheets["home"];
+                var detailsListener = new RecordingSheetLifecycleEvent(new List<string>(), "details")
+                {
+                    FailingEvent = "details.WillEnter"
+                };
+                container.Sheets["details"].AddLifecycleEvent(detailsListener);
+                float? lastNotifiedProgress = null;
+                home.TransitionAnimationProgressChanged += progress => lastNotifiedProgress = progress;
+
+                await TransitionWaiter.WaitForFailureAsync<InvalidOperationException>(
+                    () => container.Show("details", playAnimation: true));
+
+                Assert.That(home.TransitionAnimationProgress, Is.EqualTo(1f));
+                Assert.That(lastNotifiedProgress, Is.EqualTo(home.TransitionAnimationProgress));
+            }
+
+            [Test]
+            public async Task 入場準備に失敗し退場シートの復元通知で例外が発生する_入場シートを遷移前の状態に戻す()
+            {
+                var container = CreateContainer();
+                await RegisterSheetsAsync(container, "home", "details");
+                await TransitionWaiter.WaitAsync(container.Show("home", playAnimation: false));
+                var home = container.Sheets["home"];
+                var details = container.Sheets["details"];
+                details.AddLifecycleEvent(new RecordingSheetLifecycleEvent(new List<string>(), "details")
+                {
+                    FailingEvent = "details.WillEnter"
+                });
+                var subscriberException = new InvalidOperationException("Exit sheet progress restoration failed.");
+                home.TransitionAnimationProgressChanged += progress =>
+                {
+                    if (progress == 1f)
+                        throw subscriberException;
+                };
+
+                LogAssert.Expect(LogType.Exception, $"InvalidOperationException: {subscriberException.Message}");
+                var (exception, _) = await WaitForExceptionAsync(container,
+                    container.Show("details", playAnimation: false));
+
+                Assert.That(exception, Is.SameAs(subscriberException));
+                Assert.That(details.IsTransitioning, Is.False);
+                Assert.That(details.gameObject.activeSelf, Is.False);
+            }
+
+            [Test]
             public async Task 退場シートの複数の処理と入場シートの処理が失敗する_すべての例外を入れ子にせずまとめて返す()
             {
                 var container = CreateContainer();

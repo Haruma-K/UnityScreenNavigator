@@ -48,10 +48,16 @@ namespace UnityScreenNavigator
                 // The sheets may have been destroyed while waiting.
                 if (!_isContainerDestroyed())
                 {
-                    if (context.ExitSheet != null)
-                        restoreExitSheetState();
-                    if (context.EnterSheet != null)
-                        restoreEnterSheetState();
+                    try
+                    {
+                        if (context.ExitSheet != null)
+                            restoreExitSheetState();
+                    }
+                    finally
+                    {
+                        if (context.EnterSheet != null)
+                            restoreEnterSheetState();
+                    }
                 }
 
                 throw;
