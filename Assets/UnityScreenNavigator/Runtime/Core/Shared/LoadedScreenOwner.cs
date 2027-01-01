@@ -74,29 +74,24 @@ namespace UnityScreenNavigator
 
         internal async Awaitable CleanupAndReleaseAsync(TScreen screen, Func<bool> isContainerDestroyed)
         {
-            if (!_loadedScreens.TryGetValue(screen, out var loadedScreen))
-                return;
+            await CleanupIfNeededAsync(screen, isContainerDestroyed);
+            ReleaseIfOwned(screen);
+        }
 
-            if (loadedScreen.NeedsCleanup)
-            {
-                loadedScreen.NeedsCleanup = false;
-                try
-                {
-                    await _beforeRelease(screen);
-                }
-                catch (OperationCanceledException) when (isContainerDestroyed())
-                {
-                    // Cancellation when the container is destroyed is expected during normal scene unloads.
-                }
-                catch (Exception exception)
-                {
-                    Debug.LogException(exception);
-                }
-            }
+        /// <summary>
+        ///     Starts Cleanup on all the given screens and waits for every Cleanup before destroying and releasing them.
+        /// </summary>
+        internal async Awaitable CleanupAllAndReleaseAsync(IReadOnlyList<TScreen> screens, Func<bool> isContainerDestroyed)
+        {
+            var cleanups = new Awaitable[screens.Count];
+            for (var index = 0; index < screens.Count; index++)
+                cleanups[index] = CleanupIfNeededAsync(screens[index], isContainerDestroyed);
 
-            // The container may have released the screen while waiting for Cleanup.
-            if (_loadedScreens.Remove(screen))
-                DestroyAndReleaseAsset(loadedScreen);
+            foreach (var cleanup in cleanups)
+                await cleanup;
+
+            foreach (var screen in screens)
+                ReleaseIfOwned(screen);
         }
 
         /// <summary>
@@ -133,6 +128,43 @@ namespace UnityScreenNavigator
                 StartCleanupIfNeeded(loadedScreen);
 
             foreach (var loadedScreen in loadedScreens)
+                DestroyAndReleaseAsset(loadedScreen);
+        }
+
+        /// <summary>
+        ///     Destroys and releases the screens outside the given list without running Cleanup.
+        /// </summary>
+        internal void ReleaseAllExcept(IReadOnlyList<TScreen> screensToKeep)
+        {
+            var screensToRelease = _loadedScreens.Keys.Except(screensToKeep).ToArray();
+            foreach (var screen in screensToRelease)
+                ReleaseIfOwned(screen);
+        }
+
+        private async Awaitable CleanupIfNeededAsync(TScreen screen, Func<bool> isContainerDestroyed)
+        {
+            if (!_loadedScreens.TryGetValue(screen, out var loadedScreen) || !loadedScreen.NeedsCleanup)
+                return;
+
+            loadedScreen.NeedsCleanup = false;
+            try
+            {
+                await _beforeRelease(screen);
+            }
+            catch (OperationCanceledException) when (isContainerDestroyed())
+            {
+                // Cancellation when the container is destroyed is expected during normal scene unloads.
+            }
+            catch (Exception exception)
+            {
+                Debug.LogException(exception);
+            }
+        }
+
+        private void ReleaseIfOwned(TScreen screen)
+        {
+            // The container may have released the screen while waiting for Cleanup.
+            if (_loadedScreens.Remove(screen, out var loadedScreen))
                 DestroyAndReleaseAsset(loadedScreen);
         }
 
