@@ -18,8 +18,8 @@ namespace UnityScreenNavigator
             var operation = Addressables.LoadAssetAsync<T>(key);
             try
             {
-                // Do not resume from the Completed event. It is raised inside the update of Addressables,
-                // so WaitForCompletion called by the code after the load would fail by reentering the update.
+                // Do not resume from the Completed event, which runs during the Addressables update.
+                // Calling WaitForCompletion after the load would reenter the update and fail.
                 while (!operation.IsDone)
                     await Awaitable.NextFrameAsync(cancellationToken);
 
@@ -33,7 +33,7 @@ namespace UnityScreenNavigator
             }
             catch
             {
-                // Invalid if Addressables has already discarded the operation. Releasing it would hide the original exception.
+                // Releasing an operation that Addressables has already discarded would mask the original exception.
                 if (operation.IsValid())
                     Addressables.Release(operation);
                 throw;

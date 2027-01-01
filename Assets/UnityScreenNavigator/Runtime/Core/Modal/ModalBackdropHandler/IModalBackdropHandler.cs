@@ -4,7 +4,6 @@ using UnityEngine;
 namespace UnityScreenNavigator
 {
     /// <summary>
-    ///     Manages the backdrops of the modals.
     ///     The Prepare methods create and place the backdrop, and the Play methods only play its animation.
     ///     The After methods reorder or destroy the backdrop after the animation.
     /// </summary>
@@ -12,8 +11,8 @@ namespace UnityScreenNavigator
     {
         /// <summary>
         ///     Creates or reorders the backdrop for the modal being pushed.
-        ///     This is the last step before Push is committed. If it fails, it must leave no trace,
-        ///     neither a new backdrop nor a change of the order, because it is not rolled back afterward.
+        ///     This is the last step before Push is committed. The caller does not roll back backdrop changes,
+        ///     so a failed call must leave no new backdrop and preserve the original drawing order.
         /// </summary>
         void PrepareModalEnter(Modal modal, int modalIndex);
 
@@ -21,16 +20,16 @@ namespace UnityScreenNavigator
 
         void AfterModalEnter(Modal modal, int modalIndex);
 
-        /// <param name="modal"></param>
-        /// <param name="modalIndex"></param>
-        /// <param name="partnerModal">The modal stacked just below <paramref name="modal" />. Null if it is the first modal.</param>
+        /// <param name="partnerModal">
+        ///     The modal directly below <paramref name="modal" />, or null if <paramref name="modal" /> is at the bottom.
+        /// </param>
         void PrepareModalExit(Modal modal, int modalIndex, Modal partnerModal);
 
         Awaitable PlayModalExit(Modal modal, int modalIndex, bool playAnimation);
 
-        /// <param name="modal"></param>
-        /// <param name="modalIndex"></param>
-        /// <param name="partnerModal">The modal stacked just below <paramref name="modal" />. Null if it is the first modal.</param>
+        /// <param name="partnerModal">
+        ///     The modal directly below <paramref name="modal" />, or null if <paramref name="modal" /> is at the bottom.
+        /// </param>
         void AfterModalExit(Modal modal, int modalIndex, Modal partnerModal);
 
         void RemoveDestroyedModals(IReadOnlyList<Modal> destroyedModals, Modal activeModal);

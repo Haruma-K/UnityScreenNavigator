@@ -4,14 +4,6 @@ namespace UnityScreenNavigator
 {
     public static class ModalContainerExtensions
     {
-        /// <summary>
-        ///     Add callbacks.
-        /// </summary>
-        /// <param name="self"></param>
-        /// <param name="onBeforePush"></param>
-        /// <param name="onAfterPush"></param>
-        /// <param name="onBeforePop"></param>
-        /// <param name="onAfterPop"></param>
         public static void AddCallbackReceiver(this ModalContainer self,
             Action<(Modal enterModal, Modal exitModal)> onBeforePush = null,
             Action<(Modal enterModal, Modal exitModal)> onAfterPush = null,
@@ -23,15 +15,6 @@ namespace UnityScreenNavigator
             self.AddCallbackReceiver(callbackReceiver);
         }
 
-        /// <summary>
-        ///     Add callbacks.
-        /// </summary>
-        /// <param name="self"></param>
-        /// <param name="modal"></param>
-        /// <param name="onBeforePush"></param>
-        /// <param name="onAfterPush"></param>
-        /// <param name="onBeforePop"></param>
-        /// <param name="onAfterPop"></param>
         public static void AddCallbackReceiver(this ModalContainer self, Modal modal,
             Action<Modal> onBeforePush = null, Action<Modal> onAfterPush = null,
             Action<Modal> onBeforePop = null, Action<Modal> onAfterPop = null)

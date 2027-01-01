@@ -20,7 +20,7 @@ namespace UnityScreenNavigator
 
         private readonly List<IModalContainerCallbackReceiver> _callbackReceivers = new();
 
-        // Not destroyCancellationToken, because the load has to be canceled after the modals are released in OnDestroy.
+        // Avoid destroyCancellationToken because OnDestroy must release the modals before canceling the load.
         private readonly CancellationTokenSource _destroyCancellation = new();
 
         // All the modals that the container has to destroy. In addition to the modals in the history,
@@ -52,8 +52,7 @@ namespace UnityScreenNavigator
             _resourcePreloader ??= ResourcePreloader.CreateForContainer(this, () => IsDestroyed);
 
         /// <summary>
-        ///     By default, <see cref="IAssetLoader" /> in <see cref="UnityScreenNavigatorSettings" /> is used.
-        ///     If this property is set, it is used instead.
+        ///     Defaults to the asset loader from <see cref="UnityScreenNavigatorSettings" />.
         /// </summary>
         public IAssetLoader AssetLoader
         {
@@ -62,12 +61,12 @@ namespace UnityScreenNavigator
         }
 
         /// <summary>
-        ///     List of ModalIds sorted in the order they are stacked.
+        ///     Modal IDs in stack order.
         /// </summary>
         public IReadOnlyList<string> OrderedModalIds => _orderedModalIds;
 
         /// <summary>
-        ///     Map of ModalId to Modal.
+        ///     Modals keyed by modal ID.
         /// </summary>
         public IReadOnlyDictionary<string, Modal> Modals => _modals;
 
@@ -113,8 +112,8 @@ namespace UnityScreenNavigator
             {
                 _loadedModalOwner.ReleaseAllInHistoryOrder(_orderedModalIds.Select(modalId => _modals[modalId]));
 
-                // The backdrops remain in the scene if only the component of the container is destroyed.
-                // Null if Awake failed before creating it.
+                // Backdrops remain in the scene if only the container component is destroyed.
+                // The backdrop handler is null if Awake failed before creating it.
                 _backdropHandler?.DestroyAllBackdrops();
 
                 _modals.Clear();
@@ -130,13 +129,13 @@ namespace UnityScreenNavigator
                 ScreenContainerTransitionHandler.PreserveInteractableOnDestroy(_canvasGroup,
                     _isInteractionLocked ? _interactable : null, () =>
                     {
-                        // Release them after the modals because Cleanup of a modal may call ReleasePreloaded.
+                        // Release preloaded resources after the modals because a modal's Cleanup may call ReleasePreloaded.
                         ResourcePreloader.ReleaseAllPreloadedResources();
                         _destroyCancellation.CancelAndLogException();
 
                         try
                         {
-                            // Null if Awake failed before creating it.
+                            // The transition handler is null if Awake failed before creating it.
                             _transitionHandler?.End();
                         }
                         finally
@@ -149,9 +148,6 @@ namespace UnityScreenNavigator
             }
         }
 
-        /// <summary>
-        ///     True if in transition.
-        /// </summary>
         public bool IsInTransition => _transitionHandler.IsInTransition;
 
         /// <summary>
@@ -187,63 +183,38 @@ namespace UnityScreenNavigator
         }
 
         /// <summary>
-        ///     Get the <see cref="ModalContainer" /> that manages the modal to which <see cref="transform" /> belongs.
+        ///     Looks for a <see cref="ModalContainer" /> on <paramref name="transform" /> or one of its ancestors.
         /// </summary>
-        /// <param name="transform"></param>
-        /// <param name="useCache">Use the previous result for the <see cref="transform" />.</param>
-        /// <returns></returns>
+        /// <param name="useCache">Use the cached result for <paramref name="transform" /> if available.</param>
         public static ModalContainer Of(Transform transform, bool useCache = true)
         {
             return Registry.Of(transform, useCache);
         }
 
         /// <summary>
-        ///     Get the <see cref="ModalContainer" /> that manages the modal to which <see cref="rectTransform" /> belongs.
+        ///     Looks for a <see cref="ModalContainer" /> on <paramref name="rectTransform" /> or one of its ancestors.
         /// </summary>
-        /// <param name="rectTransform"></param>
-        /// <param name="useCache">Use the previous result for the <see cref="rectTransform" />.</param>
-        /// <returns></returns>
+        /// <param name="useCache">Use the cached result for <paramref name="rectTransform" /> if available.</param>
         public static ModalContainer Of(RectTransform rectTransform, bool useCache = true)
         {
             return Registry.Of(rectTransform, useCache);
         }
 
-        /// <summary>
-        ///     Find the <see cref="ModalContainer" /> of <see cref="containerName" />.
-        /// </summary>
-        /// <param name="containerName"></param>
-        /// <returns></returns>
         public static ModalContainer Find(string containerName)
         {
             return Registry.Find(containerName);
         }
 
-        /// <summary>
-        ///     Add a callback receiver.
-        /// </summary>
-        /// <param name="callbackReceiver"></param>
         public void AddCallbackReceiver(IModalContainerCallbackReceiver callbackReceiver)
         {
             _callbackReceivers.Add(callbackReceiver);
         }
 
-        /// <summary>
-        ///     Remove a callback receiver.
-        /// </summary>
-        /// <param name="callbackReceiver"></param>
         public void RemoveCallbackReceiver(IModalContainerCallbackReceiver callbackReceiver)
         {
             _callbackReceivers.Remove(callbackReceiver);
         }
 
-        /// <summary>
-        ///     Push new modal.
-        /// </summary>
-        /// <param name="resourceKey"></param>
-        /// <param name="playAnimation"></param>
-        /// <param name="modalId"></param>
-        /// <param name="onLoad"></param>
-        /// <returns></returns>
         public Awaitable Push(
             string resourceKey,
             bool playAnimation,
@@ -259,15 +230,6 @@ namespace UnityScreenNavigator
                 .LogContainerOperationExceptionsAndRethrow(() => IsDestroyed);
         }
 
-        /// <summary>
-        ///     Push new modal.
-        /// </summary>
-        /// <param name="modalType"></param>
-        /// <param name="resourceKey"></param>
-        /// <param name="playAnimation"></param>
-        /// <param name="modalId"></param>
-        /// <param name="onLoad"></param>
-        /// <returns></returns>
         public Awaitable Push(
             Type modalType,
             string resourceKey,
@@ -284,15 +246,6 @@ namespace UnityScreenNavigator
                 .LogContainerOperationExceptionsAndRethrow(() => IsDestroyed);
         }
 
-        /// <summary>
-        ///     Push new modal.
-        /// </summary>
-        /// <param name="resourceKey"></param>
-        /// <param name="playAnimation"></param>
-        /// <param name="modalId"></param>
-        /// <param name="onLoad"></param>
-        /// <typeparam name="TModal"></typeparam>
-        /// <returns></returns>
         public Awaitable Push<TModal>(
             string resourceKey,
             bool playAnimation,
@@ -309,24 +262,12 @@ namespace UnityScreenNavigator
                 .LogContainerOperationExceptionsAndRethrow(() => IsDestroyed);
         }
 
-        /// <summary>
-        ///     Pop modals.
-        /// </summary>
-        /// <param name="playAnimation"></param>
-        /// <param name="popCount"></param>
-        /// <returns></returns>
         public Awaitable Pop(bool playAnimation, int popCount = 1)
         {
             return PopAsync(playAnimation, popCount)
                 .LogContainerOperationExceptionsAndRethrow(() => IsDestroyed);
         }
 
-        /// <summary>
-        ///     Pop modals.
-        /// </summary>
-        /// <param name="playAnimation"></param>
-        /// <param name="destinationModalId"></param>
-        /// <returns></returns>
         public Awaitable Pop(bool playAnimation, string destinationModalId)
         {
             return PopToDestinationAsync(playAnimation, destinationModalId)
@@ -357,7 +298,6 @@ namespace UnityScreenNavigator
             var destroyedModals = new List<Modal>();
             try
             {
-                // If the user explicitly specifies modalId, use it, otherwise generate it
                 modalId ??= Guid.NewGuid().ToString();
 
                 var enterModal = await LoadModalAsync(modalType, resourceKey);
@@ -454,7 +394,7 @@ namespace UnityScreenNavigator
             }
             catch
             {
-                // Hide it now because it is not destroyed until Cleanup finishes.
+                // Hide the modal now because it is not destroyed until Cleanup finishes.
                 context.EnterModal.CancelEnter();
                 if (context.EnterModal == null)
                     _loadedModalOwner.Hide(context.EnterModal);
@@ -543,13 +483,10 @@ namespace UnityScreenNavigator
         }
 
         /// <summary>
-        ///     Preload the resource.
-        ///     If it fails, the resource is released automatically, so the same key can be preloaded again.
+        ///     If preloading fails, the resource is released automatically so you can retry with the same key.
         /// </summary>
-        /// <param name="resourceKey"></param>
-        /// <returns></returns>
         /// <exception cref="ArgumentNullException"></exception>
-        /// <exception cref="InvalidOperationException">The resource has already been preloaded.</exception>
+        /// <exception cref="InvalidOperationException">A preload has already been requested for <paramref name="resourceKey" />.</exception>
         /// <exception cref="OperationCanceledException">
         ///     The resource was released by <see cref="ReleasePreloaded" /> before the load finished,
         ///     or the container has been destroyed.
@@ -576,7 +513,7 @@ namespace UnityScreenNavigator
 
         /// <summary>
         ///     Loads the modal and adds it to <see cref="_loadedModalOwner" />.
-        ///     If it fails, nothing remains in the scene and the asset is released.
+        ///     On failure, nothing instantiated by this method remains in the scene and the asset is released.
         /// </summary>
         private async Awaitable<Modal> LoadModalAsync(Type modalType, string resourceKey)
         {

@@ -80,7 +80,7 @@ namespace UnityScreenNavigator
                     return false;
                 }
 
-                // If the partner identifier is not registered, the animation is always valid.
+                // Without a pattern, the animation matches even if the partner has no identifier.
                 if (string.IsNullOrEmpty(_partnerSheetIdentifierRegex))
                 {
                     return true;

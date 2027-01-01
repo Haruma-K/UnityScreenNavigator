@@ -31,7 +31,7 @@ namespace UnityScreenNavigator
             return WaitForAll(inputAwaitables);
         }
 
-        // Unity drops the exception of an Awaitable that nobody awaits, so log it before passing it to the caller.
+        // Unity discards exceptions from unawaited Awaitables, so log the exception before rethrowing it.
         internal static async Awaitable LogExceptionsAndRethrow(this Awaitable operation)
         {
             try
@@ -59,9 +59,8 @@ namespace UnityScreenNavigator
         }
 
         /// <summary>
-        ///     Unity drops the exception of an <see cref="Awaitable" /> that nobody awaits, so log it before passing it to the caller.
-        ///     The cancellation by the destruction of the container is not logged because it also happens
-        ///     when the scene is unloaded normally.
+        ///     Unity discards exceptions if no one awaits the <see cref="Awaitable" />, so log them before rethrowing.
+        ///     Cancellation due to container destruction is expected during normal scene unloads and is not logged.
         /// </summary>
         internal static async Awaitable LogContainerOperationExceptionsAndRethrow(
             this Awaitable operation, Func<bool> isContainerDestroyed)
@@ -82,9 +81,8 @@ namespace UnityScreenNavigator
         }
 
         /// <summary>
-        ///     Unity drops the exception of an <see cref="Awaitable" /> that nobody awaits, so log it before passing it to the caller.
-        ///     The cancellation by the destruction of the container is not logged because it also happens
-        ///     when the scene is unloaded normally.
+        ///     Unity discards exceptions if no one awaits the <see cref="Awaitable" />, so log them before rethrowing.
+        ///     Cancellation due to container destruction is expected during normal scene unloads and is not logged.
         /// </summary>
         internal static async Awaitable<T> LogContainerOperationExceptionsAndRethrow<T>(
             this Awaitable<T> operation, Func<bool> isContainerDestroyed)

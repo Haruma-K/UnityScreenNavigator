@@ -20,7 +20,7 @@ namespace UnityScreenNavigator
             if (asset == null)
                 throw new InvalidOperationException($"Requested asset（Key: {key}）was not found.");
 
-            // Resources.UnloadUnusedAssets() is responsible for releasing assets loaded by Resources.LoadAsync(), so nothing is done on Dispose.
+            // Dispose does nothing because Resources.UnloadUnusedAssets() releases assets loaded by Resources.LoadAsync().
             return new AssetHandle<T>(asset);
         }
     }

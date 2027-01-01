@@ -11,12 +11,10 @@ namespace UnityScreenNavigator
         private bool _hasStartedCleanup;
 
         /// <summary>
-        ///     Returns the lowest priority that is higher than the given priority, or null if there is none.
-        ///     If the given priority is null, it returns the lowest priority.
-        ///     The given priority does not have to exist, because its items may be removed while they are being executed.
+        ///     <paramref name="priority" /> need not exist because events can be removed while they run.
         /// </summary>
-        /// <param name="priority">The current priority value. If null, the lowest priority is returned.</param>
-        /// <returns>The next priority value after the given priority, or null if there is none.</returns>
+        /// <param name="priority">The current priority, or null to start at the lowest priority.</param>
+        /// <returns>The next priority in ascending order, or null if there is none.</returns>
         public int? FindNextPriority(int? priority)
         {
             int? nextPriority = null;
@@ -56,17 +54,16 @@ namespace UnityScreenNavigator
         }
 
         /// <summary>
-        ///     Executes the lifecycle events in ascending order of priority and waits for them to finish.
-        ///     If a lifecycle event fails, the exception is passed to the caller and the later priorities are not executed.
-        ///     Starting Cleanup cancels the remaining events once the started events have finished.
+        ///     Runs lifecycle events in ascending order of priority and waits for them to finish.
+        ///     If an event fails, the caller receives the exception and events at later priorities are skipped.
+        ///     If Cleanup starts, events already in progress finish before the remaining events are canceled.
         /// </summary>
-        /// <param name="execute"></param>
         public async Awaitable ExecuteLifecycleEventsSequentially(Func<TLifecycleEvent, Awaitable> execute)
         {
             var priority = FindNextPriority(null);
             while (priority.HasValue && !_hasStartedCleanup)
             {
-                // LifecycleEvents with the same Priority are executed in parallel.
+                // Lifecycle events with the same priority run in parallel.
                 await LifecycleEventExecutor.ExecuteInParallel(GetItems(priority.Value), ExecuteUnlessCleaningUp);
                 priority = FindNextPriority(priority);
             }
@@ -81,11 +78,10 @@ namespace UnityScreenNavigator
         }
 
         /// <summary>
-        ///     Executes the cleanup lifecycle events in ascending order of priority and waits for them to finish.
-        ///     Even if a lifecycle event fails, the later priorities are executed.
-        ///     The exceptions are passed to the caller after all the priorities have been executed.
+        ///     Runs cleanup events in ascending order of priority and waits for them to finish.
+        ///     Events at later priorities still run if an event fails.
+        ///     The caller receives the exceptions after all cleanup events have finished.
         /// </summary>
-        /// <param name="execute"></param>
         public async Awaitable ExecuteCleanupLifecycleEvents(Func<TLifecycleEvent, Awaitable> execute)
         {
             _hasStartedCleanup = true;
@@ -94,7 +90,7 @@ namespace UnityScreenNavigator
             var priority = FindNextPriority(null);
             while (priority.HasValue)
             {
-                // LifecycleEvents with the same Priority are executed in parallel.
+                // Lifecycle events with the same priority run in parallel.
                 var priorityExceptions = await LifecycleEventExecutor.ExecuteInParallelAndCollectExceptions(
                     GetItems(priority.Value), execute);
                 cleanupExceptions.AddRange(priorityExceptions);
@@ -109,7 +105,6 @@ namespace UnityScreenNavigator
         ///     If a lifecycle event fails, the exception is passed to the caller and the remaining lifecycle events are not executed.
         ///     Starting Cleanup skips the remaining events and completes the notification normally.
         /// </summary>
-        /// <param name="execute"></param>
         public void ExecuteLifecycleEventsSequentially(Action<TLifecycleEvent> execute)
         {
             var priority = FindNextPriority(null);

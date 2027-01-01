@@ -4,9 +4,6 @@ using UnityEngine;
 
 namespace UnityScreenNavigator
 {
-    /// <summary>
-    ///     Easing Functions enumeration
-    /// </summary>
     public enum EaseType
     {
         Linear,
@@ -44,20 +41,11 @@ namespace UnityScreenNavigator
 
     public static class Easings
     {
-        /// <summary>
-        ///     Constant Pi.
-        /// </summary>
         private const float PI = Mathf.PI;
 
-        /// <summary>
-        ///     Constant Pi / 2.
-        /// </summary>
         private const float HALFPI = Mathf.PI / 2.0f;
 
 
-        /// <summary>
-        ///     Interpolate using the specified function.
-        /// </summary>
         public static float Interpolate(float p, EaseType function)
         {
             switch (function)
@@ -236,7 +224,7 @@ namespace UnityScreenNavigator
         }
 
         /// <summary>
-        ///     Modeled after quarter-cycle of sine wave
+        ///     Modeled after a quarter cycle of a sine wave
         /// </summary>
         public static float SineEaseIn(float p)
         {
@@ -244,7 +232,7 @@ namespace UnityScreenNavigator
         }
 
         /// <summary>
-        ///     Modeled after quarter-cycle of sine wave (different phase)
+        ///     Modeled after a quarter cycle of a sine wave (different phase)
         /// </summary>
         public static float SineEaseOut(float p)
         {
@@ -252,7 +240,7 @@ namespace UnityScreenNavigator
         }
 
         /// <summary>
-        ///     Modeled after half sine wave
+        ///     Modeled after half a sine wave
         /// </summary>
         public static float SineEaseInOut(float p)
         {
@@ -260,7 +248,7 @@ namespace UnityScreenNavigator
         }
 
         /// <summary>
-        ///     Modeled after shifted quadrant IV of unit circle
+        ///     Modeled after a shifted arc from quadrant IV of the unit circle
         /// </summary>
         public static float CircularEaseIn(float p)
         {
@@ -268,7 +256,7 @@ namespace UnityScreenNavigator
         }
 
         /// <summary>
-        ///     Modeled after shifted quadrant II of unit circle
+        ///     Modeled after a shifted arc from quadrant II of the unit circle
         /// </summary>
         public static float CircularEaseOut(float p)
         {
@@ -393,15 +381,11 @@ namespace UnityScreenNavigator
             }
         }
 
-        /// <summary>
-        /// </summary>
         public static float BounceEaseIn(float p)
         {
             return 1 - BounceEaseOut(1 - p);
         }
 
-        /// <summary>
-        /// </summary>
         public static float BounceEaseOut(float p)
         {
             if (p < 4 / 11.0f)
@@ -422,8 +406,6 @@ namespace UnityScreenNavigator
             return 54 / 5.0f * p * p - 513 / 25.0f * p + 268 / 25.0f;
         }
 
-        /// <summary>
-        /// </summary>
         public static float BounceEaseInOut(float p)
         {
             if (p < 0.5f)

@@ -44,18 +44,13 @@ namespace UnityScreenNavigator
         public bool IsTransitioning { get; private set; }
 
         /// <summary>
-        ///     Return the transition animation type currently playing.
-        ///     If not in transition, return null.
+        ///     The current transition animation type, or null when the page is not transitioning.
         /// </summary>
         public PageTransitionAnimationType? TransitionAnimationType { get; private set; }
 
-        /// <summary>
-        ///     Progress of the transition animation.
-        /// </summary>
         public float TransitionAnimationProgress { get; private set; }
 
         /// <summary>
-        ///     Event when the transition animation progress changes.
         ///     This event is raised synchronously.
         ///     If a subscriber throws during playback, the animation stops and the transition is finalized.
         ///     The transition's <see cref="Awaitable" /> reports the failure to the caller.
@@ -127,7 +122,6 @@ namespace UnityScreenNavigator
             _parentTransform = parentTransform;
             _rectTransform.FillParent(_parentTransform);
 
-            // Set order of rendering.
             _rectTransform.SetSiblingIndex(FindSiblingIndexForRenderingOrder());
 
             _canvasGroup.alpha = 0.0f;
@@ -175,11 +169,11 @@ namespace UnityScreenNavigator
             {
                 TransitionAnimationObject.DestroyRuntimeInstance(anim);
 
-                // If the page is already destroyed when the animation fails, there is no state left to apply,
-                // and accessing it would replace the exception of the animation.
+                // If the page has already been destroyed when the animation fails, there is no state left to apply.
+                // Accessing the page would mask the animation exception.
                 if (animationSucceeded || this != null)
                 {
-                    // Keep the alpha at the end of the animation if it succeeds.
+                    // Preserve the final alpha if the animation succeeds.
                     if (!animationSucceeded)
                         _canvasGroup.alpha = 1.0f;
 
@@ -242,8 +236,8 @@ namespace UnityScreenNavigator
             {
                 TransitionAnimationObject.DestroyRuntimeInstance(anim);
 
-                // If the page is already destroyed when the animation fails, there is no state left to apply,
-                // and accessing it would replace the exception of the animation.
+                // If the page has already been destroyed when the animation fails, there is no state left to apply.
+                // Accessing the page would mask the animation exception.
                 if (animationSucceeded || this != null)
                 {
                     _canvasGroup.alpha = 0.0f;
@@ -263,7 +257,7 @@ namespace UnityScreenNavigator
             }
             finally
             {
-                // Accessing the destroyed page would replace the exception of the lifecycle event.
+                // Accessing a destroyed page would mask the exception from the lifecycle event.
                 if (this != null)
                     gameObject.SetActive(false);
                 IsTransitioning = false;
@@ -298,7 +292,7 @@ namespace UnityScreenNavigator
             {
                 IsTransitioning = false;
                 TransitionAnimationType = null;
-                // Do not notify it as progress because the transition animation has not been played.
+                // Restore progress without notifying subscribers because the transition animation never played.
                 TransitionAnimationProgress = progress;
 
                 _canvasGroup.alpha = alpha;
@@ -362,7 +356,7 @@ namespace UnityScreenNavigator
             }
             catch (Exception exception) when (!animationSucceeded)
             {
-                // Log it here so that it does not replace the exception of the animation.
+                // Log the subscriber exception here so it does not mask the animation exception.
                 Debug.LogException(exception);
             }
         }

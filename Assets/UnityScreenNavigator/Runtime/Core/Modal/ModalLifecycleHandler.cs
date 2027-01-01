@@ -39,12 +39,12 @@ namespace UnityScreenNavigator
 
                 await AwaitableExtensions.WhenAll(operations.ToArray());
 
-                // The container cancels the transition, so do not create the backdrop.
-                // The transform remains if only the component of the container is destroyed, so do not check it instead.
+                // The container cancels the transition when destroyed, so skip backdrop creation.
+                // Do not check the transform because it survives if only the container component is destroyed.
                 if (_isContainerDestroyed())
                     return;
 
-                // Check it here so that the state of the exit modal is restored.
+                // Check the incoming modal here so the outgoing modal's state can be restored.
                 if (context.EnterModal == null)
                     throw new InvalidOperationException(
                         "Cannot push the modal because it was destroyed before the transition was committed.");

@@ -4,9 +4,6 @@ using Object = UnityEngine.Object;
 
 namespace UnityScreenNavigator
 {
-    /// <summary>
-    ///     Implementation of <see cref="IModalBackdropHandler" /> that generates a backdrop only for the first modal
-    /// </summary>
     internal sealed class OnlyFirstBackdropModalBackdropHandler : IModalBackdropHandler
     {
         private readonly ModalBackdrop _prefab;
@@ -19,7 +16,6 @@ namespace UnityScreenNavigator
 
         public void PrepareModalEnter(Modal modal, int modalIndex)
         {
-            // Generate a backdrop only for the first modal
             if (modalIndex != 0)
                 return;
 
@@ -30,7 +26,6 @@ namespace UnityScreenNavigator
 
         public Awaitable PlayModalEnter(Modal modal, int modalIndex, bool playAnimation)
         {
-            // The backdrop enters only with the first modal
             if (modalIndex != 0)
                 return AwaitableUtility.Completed();
 
@@ -47,7 +42,6 @@ namespace UnityScreenNavigator
 
         public Awaitable PlayModalExit(Modal modal, int modalIndex, bool playAnimation)
         {
-            // The backdrop exits only with the first modal
             if (modalIndex != 0)
                 return AwaitableUtility.Completed();
 
@@ -56,7 +50,6 @@ namespace UnityScreenNavigator
 
         public void AfterModalExit(Modal modal, int modalIndex, Modal partnerModal)
         {
-            // Remove the backdrop only with the first modal
             if (modalIndex != 0)
                 return;
 

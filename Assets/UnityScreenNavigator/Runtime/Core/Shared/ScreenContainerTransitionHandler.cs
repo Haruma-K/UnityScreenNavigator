@@ -70,7 +70,7 @@ namespace UnityScreenNavigator
         }
 
         /// <summary>
-        ///     Release the transition lock. Does nothing if not in transition, so it is safe to call as cleanup.
+        ///     Releases the transition lock. It is safe to call during cleanup because it does nothing outside a transition.
         /// </summary>
         public void End()
         {

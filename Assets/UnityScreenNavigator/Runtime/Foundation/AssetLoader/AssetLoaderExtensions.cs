@@ -8,8 +8,8 @@ namespace UnityScreenNavigator
     internal static class AssetLoaderExtensions
     {
         /// <summary>
-        ///     Loads the asset, but stops waiting as soon as it is canceled even if the loader ignores the cancellation.
-        ///     If the loader returns the handle after that, it is disposed because nobody receives it.
+        ///     Stops waiting as soon as cancellation is requested, even if the loader ignores the request.
+        ///     Any handle returned after cancellation is disposed of because the caller never receives it.
         ///     The result is always returned on the main thread, even if the loader finishes on another thread.
         /// </summary>
         internal static async Awaitable<AssetHandle<T>> LoadUntilCanceledAsync<T>(this IAssetLoader assetLoader,
@@ -67,9 +67,9 @@ namespace UnityScreenNavigator
         }
 
         /// <summary>
-        ///     Resumes the canceled operations synchronously, so update the state before calling this.
-        ///     The exceptions thrown by the callbacks that the asset loaders registered are logged
-        ///     so that they do not stop the remaining cleanup.
+        ///     Resumes canceled operations synchronously, so update the state before calling this method.
+        ///     Exceptions from cancellation callbacks registered by asset loaders are logged
+        ///     so that cleanup can continue.
         /// </summary>
         internal static void CancelAndLogException(this CancellationTokenSource cancellation)
         {
