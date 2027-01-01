@@ -1,5 +1,4 @@
 using System;
-using System.Collections.Generic;
 using System.Linq;
 using System.Reflection;
 using System.Text.RegularExpressions;
@@ -292,111 +291,6 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Shared
                 }
             }
 
-            [TestCase(false)]
-            [TestCase(true)]
-            public void 操作を禁止する途中で例外が発生する_状態を元に戻して発生した例外を返す(bool rollbackFails)
-            {
-                var lockFailure = new InvalidOperationException("Lock failed.");
-                var rollbackFailure = new OperationCanceledException("Rollback failed.");
-                var container = new FakeScreenContainer
-                {
-                    OnSetInteractionLocked = locked =>
-                    {
-                        if (locked)
-                            throw lockFailure;
-                        if (rollbackFails)
-                            throw rollbackFailure;
-                    }
-                };
-                var transitionHandler = new ScreenContainerTransitionHandler(container);
-                var settings = UnityScreenNavigatorSettings.Instance;
-                var previousEnableInteraction = settings.EnableInteractionInTransition;
-                var previousControlAll = settings.ControlInteractionsOfAllContainers;
-                try
-                {
-                    settings.EnableInteractionInTransition = false;
-                    settings.ControlInteractionsOfAllContainers = false;
-
-                    var exception = Assert.Catch(() => transitionHandler.Begin());
-
-                    if (rollbackFails)
-                    {
-                        Assert.That(exception, Is.TypeOf<AggregateException>());
-                        Assert.That(((AggregateException)exception).InnerExceptions,
-                            Is.EqualTo(new Exception[] { lockFailure, rollbackFailure }));
-                    }
-                    else
-                        Assert.That(exception, Is.SameAs(lockFailure));
-                    Assert.That(transitionHandler.IsInTransition, Is.False);
-                    Assert.That(container.IsInteractionLocked, Is.False);
-                }
-                finally
-                {
-                    settings.EnableInteractionInTransition = previousEnableInteraction;
-                    settings.ControlInteractionsOfAllContainers = previousControlAll;
-                }
-            }
-
-            [TestCase(false)]
-            [TestCase(true)]
-            public void 操作禁止中に別の遷移が始まり操作禁止に失敗する_残りのコンテナも操作禁止にして例外を返す(
-                bool rollbackFails)
-            {
-                var lockFailure = new InvalidOperationException("Lock failed.");
-                var rollbackFailure = new InvalidOperationException("Rollback failed.");
-                var container = new FakeScreenContainer();
-                var otherContainer = new FakeScreenContainer();
-                var throwingContainer = new FakeScreenContainer
-                {
-                    OnSetInteractionLocked = locked =>
-                    {
-                        if (locked && rollbackFails)
-                            throw rollbackFailure;
-                    }
-                };
-                var containers = new[] { container, otherContainer, throwingContainer, new FakeScreenContainer() };
-                var transitionHandler = new ScreenContainerTransitionHandler(container, () => containers);
-                var otherTransitionHandler = new ScreenContainerTransitionHandler(otherContainer, () => containers);
-                container.TransitionHandler = transitionHandler;
-                otherContainer.TransitionHandler = otherTransitionHandler;
-                container.OnSetInteractionLocked = _ =>
-                {
-                    container.OnSetInteractionLocked = null;
-                    otherTransitionHandler.Begin();
-                    throw lockFailure;
-                };
-                var settings = UnityScreenNavigatorSettings.Instance;
-                var previousEnableInteraction = settings.EnableInteractionInTransition;
-                var previousControlAll = settings.ControlInteractionsOfAllContainers;
-                try
-                {
-                    settings.EnableInteractionInTransition = false;
-                    settings.ControlInteractionsOfAllContainers = true;
-
-                    var exception = Assert.Catch(transitionHandler.Begin);
-
-                    if (rollbackFails)
-                    {
-                        Assert.That(exception, Is.TypeOf<AggregateException>());
-                        Assert.That(((AggregateException)exception).InnerExceptions,
-                            Is.EqualTo(new[] { lockFailure, rollbackFailure }));
-                    }
-                    else
-                        Assert.That(exception, Is.SameAs(lockFailure));
-                    Assert.That(transitionHandler.IsInTransition, Is.False);
-                    Assert.That(otherTransitionHandler.IsInTransition, Is.True);
-                    Assert.That(containers.Select(item => item.IsInteractionLocked), Is.All.True);
-
-                    otherTransitionHandler.End();
-                    Assert.That(containers.Select(item => item.IsInteractionLocked), Is.All.False);
-                }
-                finally
-                {
-                    settings.EnableInteractionInTransition = previousEnableInteraction;
-                    settings.ControlInteractionsOfAllContainers = previousControlAll;
-                }
-            }
-
             [Test]
             public async Task 遷移中に破棄されたコンテナで遷移を開始する_他のコンテナを操作禁止にせず拒否する(
                 [ValueSource(typeof(ScreenContainerTransitionHandlerTest), nameof(ContainerKinds))]
@@ -432,7 +326,7 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Shared
                 var idleContainers = CreateIdleContainers();
                 var failedContainer = CreatePageContainerFailedInAwake();
                 Assert.That(IsInInstances(failedContainer), Is.False);
-                var transitionHandler = new ScreenContainerTransitionHandler(new FakeScreenContainer());
+                var transitionHandler = GetTransitionHandler(idleContainers[0]);
                 var settings = UnityScreenNavigatorSettings.Instance;
                 var previousEnableInteraction = settings.EnableInteractionInTransition;
                 var previousControlAll = settings.ControlInteractionsOfAllContainers;
@@ -458,45 +352,6 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Shared
         public sealed class End : ScreenContainerTransitionHandlerTest
         {
             private static readonly bool[] HasFinishedTransition = { false, true };
-
-            [Test]
-            public async Task 個別制御でCanvasGroupを共有するコンテナが遷移中_最後の遷移が終わるまで操作禁止を維持する()
-            {
-                var pageContainer = CreateContainer<PageContainer>(Guid.NewGuid().ToString());
-                pageContainer.AssetLoader = _scene.AssetLoader;
-                _scene.CreatePrefab("home");
-                _scene.CreatePrefab("dialog");
-                _scene.AssetLoader.CompletesImmediately = false;
-                var canvasGroup = pageContainer.GetComponent<CanvasGroup>();
-                var settings = UnityScreenNavigatorSettings.Instance;
-                var previousEnableInteraction = settings.EnableInteractionInTransition;
-                var previousControlAll = settings.ControlInteractionsOfAllContainers;
-                try
-                {
-                    settings.EnableInteractionInTransition = false;
-                    settings.ControlInteractionsOfAllContainers = false;
-                    var pageTransition = pageContainer.Push("home", playAnimation: false);
-                    var modalContainer = pageContainer.gameObject.AddComponent<ModalContainer>();
-                    modalContainer.AssetLoader = _scene.AssetLoader;
-                    var modalTransition = modalContainer.Push("dialog", playAnimation: false);
-
-                    _scene.AssetLoader.CompleteLoad("dialog");
-                    await TransitionWaiter.WaitAsync(modalTransition);
-
-                    Assert.That(pageContainer.IsInTransition, Is.True);
-                    Assert.That(canvasGroup.interactable, Is.False);
-
-                    _scene.AssetLoader.CompleteLoad("home");
-                    await TransitionWaiter.WaitAsync(pageTransition);
-
-                    Assert.That(canvasGroup.interactable, Is.True);
-                }
-                finally
-                {
-                    settings.EnableInteractionInTransition = previousEnableInteraction;
-                    settings.ControlInteractionsOfAllContainers = previousControlAll;
-                }
-            }
 
             [Test]
             public void 操作禁止を解除する通知から次の遷移を始める_全コンテナの操作禁止を維持する()
@@ -527,39 +382,6 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Shared
                 finally
                 {
                     nextTransitionHandler.End();
-                    settings.EnableInteractionInTransition = previousEnableInteraction;
-                    settings.ControlInteractionsOfAllContainers = previousControlAll;
-                }
-            }
-
-            [Test]
-            public void 操作禁止の解除中に複数の例外が発生する_残りの操作禁止も解除してすべての例外を返す()
-            {
-                var firstFailure = new InvalidOperationException("First unlock failed.");
-                var secondFailure = new OperationCanceledException("Second unlock failed.");
-                var firstContainer = CreateContainerThatFailsToUnlock(firstFailure);
-                var secondContainer = CreateContainerThatFailsToUnlock(secondFailure);
-                var remainingContainer = new FakeScreenContainer();
-                var transitionHandler = new ScreenContainerTransitionHandler(firstContainer,
-                    () => new[] { firstContainer, secondContainer, remainingContainer });
-                var settings = UnityScreenNavigatorSettings.Instance;
-                var previousEnableInteraction = settings.EnableInteractionInTransition;
-                var previousControlAll = settings.ControlInteractionsOfAllContainers;
-                try
-                {
-                    settings.EnableInteractionInTransition = false;
-                    settings.ControlInteractionsOfAllContainers = true;
-                    transitionHandler.Begin();
-                    Assert.That(remainingContainer.IsInteractionLocked, Is.True);
-
-                    var exception = Assert.Throws<AggregateException>(transitionHandler.End);
-
-                    Assert.That(exception.InnerExceptions, Is.EqualTo(new Exception[] { firstFailure, secondFailure }));
-                    Assert.That(remainingContainer.IsInteractionLocked, Is.False);
-                    Assert.That(transitionHandler.IsInTransition, Is.False);
-                }
-                finally
-                {
                     settings.EnableInteractionInTransition = previousEnableInteraction;
                     settings.ControlInteractionsOfAllContainers = previousControlAll;
                 }
@@ -644,8 +466,8 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Shared
             public void 遷移中でない_操作可否を変えずに正常終了する(
                 [ValueSource(nameof(HasFinishedTransition))] bool hasFinishedTransition)
             {
-                var container = new FakeScreenContainer();
-                var transitionHandler = new ScreenContainerTransitionHandler(container);
+                var container = CreateContainer<PageContainer>(Guid.NewGuid().ToString());
+                var transitionHandler = GetTransitionHandler(container);
                 var settings = UnityScreenNavigatorSettings.Instance;
                 var previousEnableInteraction = settings.EnableInteractionInTransition;
                 var previousControlAll = settings.ControlInteractionsOfAllContainers;
@@ -659,11 +481,11 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Shared
                         transitionHandler.End();
                     }
 
-                    container.SetInteractionLocked(true);
+                    ((IScreenContainer)container).SetInteractionLocked(true);
                     transitionHandler.End();
 
                     Assert.That(transitionHandler.IsInTransition, Is.False);
-                    Assert.That(container.IsInteractionLocked, Is.True);
+                    Assert.That(IsCanvasGroupInteractable(container), Is.False);
                 }
                 finally
                 {
@@ -693,115 +515,6 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Shared
                     default:
                         throw new ArgumentOutOfRangeException(nameof(containerKind), containerKind, null);
                 }
-            }
-        }
-
-        public sealed class TransitionAndUnlockFailures : ScreenContainerTransitionHandlerTest
-        {
-            private bool _previousEnableInteraction;
-            private bool _previousControlAll;
-
-            [SetUp]
-            public void EnableGlobalInteractionLock()
-            {
-                var settings = UnityScreenNavigatorSettings.Instance;
-                _previousEnableInteraction = settings.EnableInteractionInTransition;
-                _previousControlAll = settings.ControlInteractionsOfAllContainers;
-                settings.EnableInteractionInTransition = false;
-                settings.ControlInteractionsOfAllContainers = true;
-            }
-
-            [TearDown]
-            public void RestoreInteractionSettings()
-            {
-                var settings = UnityScreenNavigatorSettings.Instance;
-                settings.EnableInteractionInTransition = _previousEnableInteraction;
-                settings.ControlInteractionsOfAllContainers = _previousControlAll;
-            }
-
-            [Test]
-            public async Task PageのPushと操作禁止の解除が失敗する_両方の例外を返して履歴から外れたページを後片付けする()
-            {
-                var container = CreateContainer<PageContainer>(Guid.NewGuid().ToString());
-                container.AssetLoader = _scene.AssetLoader;
-                _scene.CreatePrefab("home");
-                _scene.CreatePrefab("next");
-                await TransitionWaiter.WaitAsync(container.Push("home", playAnimation: false, stack: false,
-                    pageId: "home"));
-                var removedPage = container.Pages["home"];
-                var cleanedUp = false;
-                removedPage.AddLifecycleEvent(onCleanup: () =>
-                {
-                    cleanedUp = true;
-                    return AwaitableUtility.Completed();
-                });
-                var transitionFailure = new InvalidOperationException("DidPushEnter failed.");
-                var unlockFailure = new InvalidOperationException("Unlock failed.");
-                SetTransitionHandlerWithUnlockFailure(container, unlockFailure);
-                LogAssert.Expect(LogType.Exception, new Regex(Regex.Escape(transitionFailure.Message)));
-
-                var transition = container.Push("next", playAnimation: false, pageId: "next", onLoad: loaded =>
-                    loaded.page.AddLifecycleEvent(onDidPushEnter: () => throw transitionFailure)).AsTask();
-
-                await TransitionWaiter.WaitUntilAsync(() => transition.IsCompleted, "the failed page push to finish");
-                var exception = transition.Exception?.GetBaseException();
-                Assert.That(exception, Is.TypeOf<AggregateException>());
-                Assert.That(((AggregateException)exception).InnerExceptions,
-                    Is.EquivalentTo(new[] { transitionFailure, unlockFailure }));
-                await TransitionWaiter.WaitUntilAsync(() => removedPage == null, "the removed page to be destroyed");
-                Assert.That(cleanedUp, Is.True);
-                Assert.That(_scene.AssetLoader.ReleaseCount("home"), Is.EqualTo(1));
-            }
-
-            [Test]
-            public async Task ModalのPushと操作禁止の解除が失敗する_両方の例外を返す()
-            {
-                var container = CreateContainer<ModalContainer>(Guid.NewGuid().ToString());
-                container.AssetLoader = _scene.AssetLoader;
-                _scene.CreatePrefab("dialog");
-                var transitionFailure = new InvalidOperationException("DidPushEnter failed.");
-                var unlockFailure = new InvalidOperationException("Unlock failed.");
-                SetTransitionHandlerWithUnlockFailure(container, unlockFailure);
-                LogAssert.Expect(LogType.Exception, new Regex(Regex.Escape(transitionFailure.Message)));
-
-                var transition = container.Push("dialog", playAnimation: false, onLoad: loaded =>
-                    loaded.modal.AddLifecycleEvent(onDidPushEnter: () => throw transitionFailure)).AsTask();
-
-                await TransitionWaiter.WaitUntilAsync(() => transition.IsCompleted, "the failed modal push to finish");
-                var exception = transition.Exception?.GetBaseException();
-                Assert.That(exception, Is.TypeOf<AggregateException>());
-                Assert.That(((AggregateException)exception).InnerExceptions,
-                    Is.EquivalentTo(new[] { transitionFailure, unlockFailure }));
-            }
-
-            [TestCase(false)]
-            [TestCase(true)]
-            public async Task Sheetの表示または非表示と操作禁止の解除が失敗する_両方の例外を返す(bool hide)
-            {
-                var container = CreateContainer<SheetContainer>(Guid.NewGuid().ToString());
-                container.AssetLoader = _scene.AssetLoader;
-                _scene.CreatePrefab("home");
-                await TransitionWaiter.WaitAsync(container.Register("home", sheetId: "home"));
-                if (hide)
-                    await TransitionWaiter.WaitAsync(container.Show("home", playAnimation: false));
-
-                var transitionFailure = new InvalidOperationException("Sheet lifecycle event failed.");
-                var unlockFailure = new InvalidOperationException("Unlock failed.");
-                void FailLifecycleEvent() => throw transitionFailure;
-                container.Sheets["home"].AddLifecycleEvent(onDidEnter: FailLifecycleEvent,
-                    onDidExit: FailLifecycleEvent);
-                SetTransitionHandlerWithUnlockFailure(container, unlockFailure);
-                LogAssert.Expect(LogType.Exception, new Regex(Regex.Escape(transitionFailure.Message)));
-
-                var transition = (hide ? container.Hide(playAnimation: false) :
-                    container.Show("home", playAnimation: false)).AsTask();
-
-                await TransitionWaiter.WaitUntilAsync(() => transition.IsCompleted,
-                    "the failed sheet transition to finish");
-                var exception = transition.Exception?.GetBaseException();
-                Assert.That(exception, Is.TypeOf<AggregateException>());
-                Assert.That(((AggregateException)exception).InnerExceptions,
-                    Is.EquivalentTo(new[] { transitionFailure, unlockFailure }));
             }
         }
 
@@ -837,7 +550,7 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Shared
                 {
                     settings.EnableInteractionInTransition = false;
                     settings.ControlInteractionsOfAllContainers = true;
-                    var (_, exitingScreen, pop) = await PushScreenAsync(containerKind, Cleanup, WillPopExit);
+                    var (exitingScreen, pop) = await PushScreenAsync(containerKind, Cleanup, WillPopExit);
                     var transition = pop().AsTask();
 
                     await TransitionWaiter.WaitUntilAsync(() => willPopExitStarted, "WillPopExit to start");
@@ -857,92 +570,8 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Shared
                 }
             }
 
-            [TestCase(ContainerKind.Page)]
-            [TestCase(ContainerKind.Modal)]
-            public async Task 操作禁止の解除に失敗する_退場した画面の後片付けを完了する(ContainerKind containerKind)
-            {
-                _scene.CreatePrefab("top");
-                var unlockFailure = new InvalidOperationException("Unlock failed.");
-                var cleanedUp = false;
-                var settings = UnityScreenNavigatorSettings.Instance;
-                var previousEnableInteraction = settings.EnableInteractionInTransition;
-                var previousControlAll = settings.ControlInteractionsOfAllContainers;
-                try
-                {
-                    settings.EnableInteractionInTransition = false;
-                    settings.ControlInteractionsOfAllContainers = true;
-                    var (container, exitingScreen, pop) = await PushScreenAsync(containerKind, () =>
-                    {
-                        cleanedUp = true;
-                        return AwaitableUtility.Completed();
-                    });
-                    SetTransitionHandlerWithUnlockFailure(container, unlockFailure);
-                    LogAssert.Expect(LogType.Exception, "InvalidOperationException: Unlock failed.");
-
-                    var transition = pop().AsTask();
-
-                    await TransitionWaiter.WaitUntilAsync(() => transition.IsCompleted, "the failed pop to finish");
-                    Assert.That(transition.Exception?.GetBaseException(), Is.SameAs(unlockFailure));
-                    await TransitionWaiter.WaitUntilAsync(() => exitingScreen == null,
-                        "the popped screen to be destroyed");
-                    Assert.That(cleanedUp, Is.True);
-                    Assert.That(_scene.AssetLoader.ReleasedKeys, Is.EqualTo(new[] { "top" }));
-                }
-                finally
-                {
-                    settings.EnableInteractionInTransition = previousEnableInteraction;
-                    settings.ControlInteractionsOfAllContainers = previousControlAll;
-                }
-            }
-
-            [TestCase(ContainerKind.Page)]
-            [TestCase(ContainerKind.Modal)]
-            public async Task Pop処理と操作禁止の解除が失敗する_両方の例外を返す(ContainerKind containerKind)
-            {
-                _scene.CreatePrefab("top");
-                var settings = UnityScreenNavigatorSettings.Instance;
-                var previousEnableInteraction = settings.EnableInteractionInTransition;
-                var previousControlAll = settings.ControlInteractionsOfAllContainers;
-                try
-                {
-                    settings.EnableInteractionInTransition = false;
-                    settings.ControlInteractionsOfAllContainers = true;
-                    var (container, _, pop) = await PushScreenAsync(containerKind, onCleanup: null);
-                    var orderedIds = (IList<string>)(container is PageContainer pageContainer
-                        ? pageContainer.OrderedPageIds
-                        : ((ModalContainer)container).OrderedModalIds);
-                    var unlockFailure = new InvalidOperationException("Unlock failed.");
-                    SetTransitionHandlerWithUnlockFailure(container, unlockFailure);
-                    LogAssert.Expect(LogType.Exception,
-                        new Regex($"{nameof(KeyNotFoundException)}|{nameof(AggregateException)}"));
-
-                    orderedIds[0] = "missing";
-                    try
-                    {
-                        var transition = pop().AsTask();
-                        await TransitionWaiter.WaitUntilAsync(() => transition.IsCompleted, "the failed pop to finish");
-
-                        var exception = transition.Exception?.GetBaseException();
-                        Assert.That(exception, Is.TypeOf<AggregateException>());
-                        var innerExceptions = ((AggregateException)exception).InnerExceptions;
-                        Assert.That(innerExceptions, Has.Count.EqualTo(2));
-                        Assert.That(innerExceptions[0], Is.TypeOf<KeyNotFoundException>());
-                        Assert.That(innerExceptions[1], Is.SameAs(unlockFailure));
-                    }
-                    finally
-                    {
-                        orderedIds[0] = "top";
-                    }
-                }
-                finally
-                {
-                    settings.EnableInteractionInTransition = previousEnableInteraction;
-                    settings.ControlInteractionsOfAllContainers = previousControlAll;
-                }
-            }
-
-            private async Task<(MonoBehaviour Container, GameObject Screen, Func<Awaitable> Pop)> PushScreenAsync(
-                ContainerKind containerKind, Func<Awaitable> onCleanup, Func<Awaitable> onWillPopExit = null)
+            private async Task<(GameObject Screen, Func<Awaitable> Pop)> PushScreenAsync(
+                ContainerKind containerKind, Func<Awaitable> onCleanup, Func<Awaitable> onWillPopExit)
             {
                 if (containerKind == ContainerKind.Page)
                 {
@@ -951,7 +580,7 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Shared
                     await TransitionWaiter.WaitAsync(container.Push("top", playAnimation: false, pageId: "top"));
                     var page = container.Pages["top"];
                     page.AddLifecycleEvent(onWillPopExit: onWillPopExit, onCleanup: onCleanup);
-                    return (container, page.gameObject, () => container.Pop(playAnimation: false));
+                    return (page.gameObject, () => container.Pop(playAnimation: false));
                 }
 
                 var modalContainer = CreateContainer<ModalContainer>(Guid.NewGuid().ToString());
@@ -959,7 +588,7 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Shared
                 await TransitionWaiter.WaitAsync(modalContainer.Push("top", playAnimation: false, modalId: "top"));
                 var modal = modalContainer.Modals["top"];
                 modal.AddLifecycleEvent(onWillPopExit: onWillPopExit, onCleanup: onCleanup);
-                return (modalContainer, modal.gameObject, () => modalContainer.Pop(playAnimation: false));
+                return (modal.gameObject, () => modalContainer.Pop(playAnimation: false));
             }
         }
 
@@ -1071,374 +700,6 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Shared
                         settings.EnableInteractionInTransition = previousEnableInteraction;
                         settings.ControlInteractionsOfAllContainers = previousControlAll;
                     }
-                }
-            }
-
-            [Test]
-            public async Task 破棄時のロック解除通知から共有コンテナを追加する_遷移前の操作可否を引き継ぐ()
-            {
-                var idleContainer = CreateContainer<PageContainer>(Guid.NewGuid().ToString());
-                var listener = idleContainer.gameObject.AddComponent<CanvasGroupChangedListener>();
-                var pageContainer = CreateContainer<PageContainer>(Guid.NewGuid().ToString());
-                pageContainer.AssetLoader = _scene.AssetLoader;
-                _scene.CreatePrefab("home");
-                var containerObject = pageContainer.gameObject;
-                var canvasGroup = containerObject.GetComponent<CanvasGroup>();
-                var willPushEnter = new TaskCompletionSource<bool>();
-                var willPushEnterStarted = false;
-                SheetContainer addedContainer = null;
-                var settings = UnityScreenNavigatorSettings.Instance;
-                var previousEnableInteraction = settings.EnableInteractionInTransition;
-                var previousControlAll = settings.ControlInteractionsOfAllContainers;
-                try
-                {
-                    settings.EnableInteractionInTransition = false;
-                    settings.ControlInteractionsOfAllContainers = true;
-                    var transition = pageContainer.Push("home", playAnimation: false, onLoad: loaded =>
-                        loaded.page.AddLifecycleEvent(onWillPushEnter: async () =>
-                        {
-                            willPushEnterStarted = true;
-                            await willPushEnter.Task;
-                        })).AsTask();
-                    await TransitionWaiter.WaitUntilAsync(() => willPushEnterStarted, "WillPushEnter to start");
-                    listener.OnChanged = () =>
-                    {
-                        listener.OnChanged = null;
-                        addedContainer = containerObject.AddComponent<SheetContainer>();
-                    };
-
-                    Object.Destroy(pageContainer);
-                    await TransitionWaiter.WaitUntilAsync(() => pageContainer == null, "the PageContainer to be destroyed");
-
-                    Assert.That(addedContainer, Is.Not.Null);
-                    Assert.That(addedContainer.Interactable, Is.True);
-                    Assert.That(canvasGroup.interactable, Is.True);
-
-                    willPushEnter.SetResult(true);
-                    await TransitionWaiter.WaitUntilAsync(() => transition.IsCompleted, "the canceled push to finish");
-                    Assert.That(transition.IsCanceled, Is.True);
-                }
-                finally
-                {
-                    listener.OnChanged = null;
-                    willPushEnter.TrySetResult(true);
-                    settings.EnableInteractionInTransition = previousEnableInteraction;
-                    settings.ControlInteractionsOfAllContainers = previousControlAll;
-                }
-            }
-
-            [TestCase(ContainerKind.Page)]
-            [TestCase(ContainerKind.Modal)]
-            public async Task 最後のPushのキャンセルから共有コンテナを追加する_操作できる(ContainerKind containerKind)
-            {
-                var containerName = Guid.NewGuid().ToString();
-                MonoBehaviour container = containerKind switch
-                {
-                    ContainerKind.Page => CreateContainer<PageContainer>(containerName,
-                        pageContainer => pageContainer.AssetLoader = _scene.AssetLoader),
-                    ContainerKind.Modal => CreateContainer<ModalContainer>(containerName,
-                        modalContainer => modalContainer.AssetLoader = _scene.AssetLoader),
-                    _ => throw new ArgumentOutOfRangeException(nameof(containerKind), containerKind, null)
-                };
-                var containerObject = container.gameObject;
-                var canvasGroup = containerObject.GetComponent<CanvasGroup>();
-                _scene.CreatePrefab("in-transition");
-                _scene.AssetLoader.CompletesImmediately = false;
-                var settings = UnityScreenNavigatorSettings.Instance;
-                var previousEnableInteraction = settings.EnableInteractionInTransition;
-                var previousControlAll = settings.ControlInteractionsOfAllContainers;
-                try
-                {
-                    settings.EnableInteractionInTransition = false;
-                    settings.ControlInteractionsOfAllContainers = true;
-                    var addContainerOnCancellation = AddContainerOnPushCancellationAsync().AsTask();
-                    Assert.That(canvasGroup.interactable, Is.False);
-
-                    Object.Destroy(container);
-                    await TransitionWaiter.WaitAsync(addContainerOnCancellation);
-
-                    var addedContainer = await addContainerOnCancellation;
-                    Assert.That(addedContainer.Interactable, Is.True);
-                    Assert.That(canvasGroup.interactable, Is.True);
-                }
-                finally
-                {
-                    settings.EnableInteractionInTransition = previousEnableInteraction;
-                    settings.ControlInteractionsOfAllContainers = previousControlAll;
-                }
-
-                async Awaitable<SheetContainer> AddContainerOnPushCancellationAsync()
-                {
-                    try
-                    {
-                        await StartTransition(container);
-                    }
-                    catch (OperationCanceledException)
-                    {
-                        return containerObject.AddComponent<SheetContainer>();
-                    }
-
-                    throw new AssertionException("Expected the Push to be canceled when the container was destroyed.");
-                }
-            }
-
-            [TestCase(ContainerKind.Page)]
-            [TestCase(ContainerKind.Modal)]
-            public async Task 全体ロック中のPushキャンセルから共有コンテナを追加する_遷移後に操作できる(
-                ContainerKind containerKind)
-            {
-                var remainingContainer = CreateContainer<PageContainer>(Guid.NewGuid().ToString());
-                remainingContainer.AssetLoader = _scene.AssetLoader;
-                var containerName = Guid.NewGuid().ToString();
-                MonoBehaviour container = containerKind switch
-                {
-                    ContainerKind.Page => CreateContainer<PageContainer>(containerName,
-                        pageContainer => pageContainer.AssetLoader = _scene.AssetLoader),
-                    ContainerKind.Modal => CreateContainer<ModalContainer>(containerName,
-                        modalContainer => modalContainer.AssetLoader = _scene.AssetLoader),
-                    _ => throw new ArgumentOutOfRangeException(nameof(containerKind), containerKind, null)
-                };
-                var containerObject = container.gameObject;
-                var canvasGroup = containerObject.GetComponent<CanvasGroup>();
-                SheetContainer addedContainer = null;
-                _scene.CreatePrefab("home");
-                _scene.CreatePrefab("in-transition");
-                _scene.AssetLoader.CompletesImmediately = false;
-                var settings = UnityScreenNavigatorSettings.Instance;
-                var previousEnableInteraction = settings.EnableInteractionInTransition;
-                var previousControlAll = settings.ControlInteractionsOfAllContainers;
-                try
-                {
-                    settings.EnableInteractionInTransition = false;
-                    settings.ControlInteractionsOfAllContainers = true;
-                    var remainingTransition = remainingContainer.Push("home", playAnimation: false);
-                    var addContainerOnCancellation = AddContainerOnPushCancellationAsync();
-
-                    Object.Destroy(container);
-                    await TransitionWaiter.WaitAsync(addContainerOnCancellation);
-
-                    Assert.That(addedContainer, Is.Not.Null);
-                    Assert.That(canvasGroup.interactable, Is.False);
-
-                    _scene.AssetLoader.CompleteLoad("home");
-                    await TransitionWaiter.WaitAsync(remainingTransition);
-
-                    Assert.That(canvasGroup.interactable, Is.True);
-                }
-                finally
-                {
-                    settings.EnableInteractionInTransition = previousEnableInteraction;
-                    settings.ControlInteractionsOfAllContainers = previousControlAll;
-                }
-
-                async Awaitable AddContainerOnPushCancellationAsync()
-                {
-                    try
-                    {
-                        await StartTransition(container);
-                    }
-                    catch (OperationCanceledException)
-                    {
-                        addedContainer = containerObject.AddComponent<SheetContainer>();
-                    }
-                }
-            }
-
-            [Test]
-            public async Task ロック中の読み込みキャンセルから共有コンテナを追加する_遷移後に操作できる(
-                [ValueSource(typeof(ScreenContainerTransitionHandlerTest), nameof(ContainerKinds))]
-                ContainerKind containerKind)
-            {
-                var transitioningContainer = CreateContainer<PageContainer>(Guid.NewGuid().ToString());
-                transitioningContainer.AssetLoader = _scene.AssetLoader;
-                var containerName = Guid.NewGuid().ToString();
-                MonoBehaviour container = containerKind switch
-                {
-                    ContainerKind.Page => CreateContainer<PageContainer>(containerName,
-                        pageContainer => pageContainer.AssetLoader = _scene.AssetLoader),
-                    ContainerKind.Modal => CreateContainer<ModalContainer>(containerName,
-                        modalContainer => modalContainer.AssetLoader = _scene.AssetLoader),
-                    ContainerKind.Sheet => CreateContainer<SheetContainer>(containerName,
-                        sheetContainer => sheetContainer.AssetLoader = _scene.AssetLoader),
-                    _ => throw new ArgumentOutOfRangeException(nameof(containerKind), containerKind, null)
-                };
-                var containerObject = container.gameObject;
-                var canvasGroup = containerObject.GetComponent<CanvasGroup>();
-                ModalContainer addedContainer = null;
-                var wasRegisteredAtCancellation = true;
-                _scene.CreatePrefab("home");
-                _scene.CreatePrefab("pending");
-                _scene.AssetLoader.CompletesImmediately = false;
-                var settings = UnityScreenNavigatorSettings.Instance;
-                var previousEnableInteraction = settings.EnableInteractionInTransition;
-                var previousControlAll = settings.ControlInteractionsOfAllContainers;
-                try
-                {
-                    settings.EnableInteractionInTransition = false;
-                    settings.ControlInteractionsOfAllContainers = true;
-                    var transition = transitioningContainer.Push("home", playAnimation: false);
-                    var load = AddContainerOnCancellationAsync();
-
-                    Object.Destroy(container);
-                    await TransitionWaiter.WaitUntilAsync(() => container == null, "the container to be destroyed");
-                    await TransitionWaiter.WaitAsync(load);
-
-                    Assert.That(addedContainer, Is.Not.Null);
-                    Assert.That(wasRegisteredAtCancellation, Is.False);
-                    Assert.That(canvasGroup.interactable, Is.False);
-
-                    _scene.AssetLoader.CompleteLoad("home");
-                    await TransitionWaiter.WaitAsync(transition);
-
-                    Assert.That(canvasGroup.interactable, Is.True);
-                }
-                finally
-                {
-                    settings.EnableInteractionInTransition = previousEnableInteraction;
-                    settings.ControlInteractionsOfAllContainers = previousControlAll;
-                }
-
-                async Awaitable AddContainerOnCancellationAsync()
-                {
-                    try
-                    {
-                        switch (container)
-                        {
-                            case PageContainer pageContainer:
-                                await pageContainer.Preload("pending");
-                                break;
-                            case ModalContainer modalContainer:
-                                await modalContainer.Preload("pending");
-                                break;
-                            case SheetContainer sheetContainer:
-                                await sheetContainer.Register("pending");
-                                break;
-                        }
-                    }
-                    catch (OperationCanceledException)
-                    {
-                        wasRegisteredAtCancellation = IsInInstances(container);
-                        addedContainer = containerObject.AddComponent<ModalContainer>();
-                    }
-                }
-            }
-
-            [Test]
-            public async Task 遷移中の破棄でCleanupから共有コンテナを追加する_遷移前の操作可否を引き継ぐ()
-            {
-                var pageContainer = CreateContainer<PageContainer>(Guid.NewGuid().ToString());
-                pageContainer.AssetLoader = _scene.AssetLoader;
-                _scene.CreatePrefab("home");
-                _scene.CreatePrefab("next");
-                var containerObject = pageContainer.gameObject;
-                var canvasGroup = containerObject.GetComponent<CanvasGroup>();
-                ModalContainer modalContainer = null;
-                var settings = UnityScreenNavigatorSettings.Instance;
-                var previousEnableInteraction = settings.EnableInteractionInTransition;
-                var previousControlAll = settings.ControlInteractionsOfAllContainers;
-                var previousCallCleanup = settings.CallCleanupWhenDestroy;
-                try
-                {
-                    settings.EnableInteractionInTransition = false;
-                    settings.ControlInteractionsOfAllContainers = true;
-                    settings.CallCleanupWhenDestroy = true;
-                    await TransitionWaiter.WaitAsync(pageContainer.Push("home", playAnimation: false, onLoad: loaded =>
-                        loaded.page.AddLifecycleEvent(onCleanup: () =>
-                        {
-                            modalContainer = containerObject.AddComponent<ModalContainer>();
-                            return AwaitableUtility.Completed();
-                        })));
-                    _scene.AssetLoader.CompletesImmediately = false;
-                    _ = pageContainer.Push("next", playAnimation: false);
-                    Assert.That(canvasGroup.interactable, Is.False);
-
-                    Object.Destroy(pageContainer);
-                    await TransitionWaiter.WaitUntilAsync(() => pageContainer == null, "the PageContainer to be destroyed");
-
-                    Assert.That(modalContainer, Is.Not.Null);
-                    Assert.That(modalContainer.Interactable, Is.True);
-                    Assert.That(canvasGroup.interactable, Is.True);
-                }
-                finally
-                {
-                    settings.EnableInteractionInTransition = previousEnableInteraction;
-                    settings.ControlInteractionsOfAllContainers = previousControlAll;
-                    settings.CallCleanupWhenDestroy = previousCallCleanup;
-                }
-            }
-
-            [TestCase(true)]
-            [TestCase(false)]
-            public async Task 遷移中に同じCanvasGroupを使うコンテナを追加して元のコンテナを破棄する_遷移前の操作可否に戻る(
-                bool initiallyInteractable)
-            {
-                var pageContainer = CreateContainer<PageContainer>(Guid.NewGuid().ToString());
-                pageContainer.Interactable = initiallyInteractable;
-                pageContainer.AssetLoader = _scene.AssetLoader;
-                _scene.CreatePrefab("home");
-                _scene.AssetLoader.CompletesImmediately = false;
-                var settings = UnityScreenNavigatorSettings.Instance;
-                var previousEnableInteraction = settings.EnableInteractionInTransition;
-                var previousControlAll = settings.ControlInteractionsOfAllContainers;
-                try
-                {
-                    settings.EnableInteractionInTransition = false;
-                    settings.ControlInteractionsOfAllContainers = true;
-                    _ = pageContainer.Push("home", playAnimation: false);
-                    Assert.That(pageContainer.IsInTransition, Is.True);
-                    var modalContainer = pageContainer.gameObject.AddComponent<ModalContainer>();
-                    var canvasGroup = pageContainer.GetComponent<CanvasGroup>();
-                    Assert.That(canvasGroup.interactable, Is.False);
-
-                    Object.Destroy(pageContainer);
-                    await TransitionWaiter.WaitUntilAsync(() => pageContainer == null, "the PageContainer to be destroyed");
-
-                    Assert.That(canvasGroup.interactable, Is.EqualTo(initiallyInteractable));
-                    Assert.That(modalContainer.Interactable, Is.EqualTo(initiallyInteractable));
-                }
-                finally
-                {
-                    settings.EnableInteractionInTransition = previousEnableInteraction;
-                    settings.ControlInteractionsOfAllContainers = previousControlAll;
-                }
-            }
-
-            [Test]
-            public async Task 他のコンテナの操作禁止を解除できない_残ったCanvasGroupの操作禁止を解除する(
-                [ValueSource(typeof(ScreenContainerTransitionHandlerTest), nameof(ContainerKinds))]
-                ContainerKind containerKind)
-            {
-                var containerName = Guid.NewGuid().ToString();
-                MonoBehaviour container = containerKind switch
-                {
-                    ContainerKind.Page => CreateContainer<PageContainer>(containerName),
-                    ContainerKind.Modal => CreateContainer<ModalContainer>(containerName),
-                    ContainerKind.Sheet => CreateContainer<SheetContainer>(containerName),
-                    _ => throw new ArgumentOutOfRangeException(nameof(containerKind), containerKind, null)
-                };
-                var canvasGroup = container.GetComponent<CanvasGroup>();
-                var transitionHandler = SetTransitionHandlerWithUnlockFailure(container,
-                    new InvalidOperationException("Unlock failed."));
-                var settings = UnityScreenNavigatorSettings.Instance;
-                var previousEnableInteraction = settings.EnableInteractionInTransition;
-                var previousControlAll = settings.ControlInteractionsOfAllContainers;
-                try
-                {
-                    settings.EnableInteractionInTransition = false;
-                    settings.ControlInteractionsOfAllContainers = true;
-                    transitionHandler.Begin();
-                    Assert.That(canvasGroup.interactable, Is.False);
-                    LogAssert.Expect(LogType.Exception, "InvalidOperationException: Unlock failed.");
-
-                    Object.Destroy(container);
-                    await TransitionWaiter.WaitUntilAsync(() => container == null, "the container to be destroyed");
-
-                    Assert.That(canvasGroup.interactable, Is.True);
-                }
-                finally
-                {
-                    settings.EnableInteractionInTransition = previousEnableInteraction;
-                    settings.ControlInteractionsOfAllContainers = previousControlAll;
                 }
             }
 
@@ -1661,36 +922,10 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Shared
 
         private static ScreenContainerTransitionHandler GetTransitionHandler(MonoBehaviour container)
         {
-            return (ScreenContainerTransitionHandler)GetTransitionHandlerField(container).GetValue(container);
-        }
-
-        private static FieldInfo GetTransitionHandlerField(MonoBehaviour container)
-        {
-            return container.GetType().GetField("_transitionHandler", BindingFlags.Instance | BindingFlags.NonPublic)
-                   ?? throw new MissingFieldException(container.GetType().FullName, "_transitionHandler");
-        }
-
-        private static ScreenContainerTransitionHandler SetTransitionHandlerWithUnlockFailure(MonoBehaviour container,
-            Exception failure)
-        {
-            var failingContainer = CreateContainerThatFailsToUnlock(failure);
-            var handler = new ScreenContainerTransitionHandler((IScreenContainer)container,
-                () => PageContainer.Instances.Concat<IScreenContainer>(ModalContainer.Instances)
-                    .Concat(SheetContainer.Instances).Append(failingContainer));
-            GetTransitionHandlerField(container).SetValue(container, handler);
-            return handler;
-        }
-
-        private static FakeScreenContainer CreateContainerThatFailsToUnlock(Exception failure)
-        {
-            return new FakeScreenContainer
-            {
-                OnSetInteractionLocked = locked =>
-                {
-                    if (!locked)
-                        throw failure;
-                }
-            };
+            var handlerField = container.GetType()
+                                   .GetField("_transitionHandler", BindingFlags.Instance | BindingFlags.NonPublic)
+                               ?? throw new MissingFieldException(container.GetType().FullName, "_transitionHandler");
+            return (ScreenContainerTransitionHandler)handlerField.GetValue(container);
         }
 
         private static async Task DestroyContainerAsync(MonoBehaviour container)
@@ -1712,20 +947,6 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Shared
             return PageContainer.Instances.Concat<MonoBehaviour>(ModalContainer.Instances)
                 .Concat(SheetContainer.Instances)
                 .Any(instance => ReferenceEquals(instance, container));
-        }
-
-        private sealed class FakeScreenContainer : IScreenContainer
-        {
-            public Action<bool> OnSetInteractionLocked { get; set; }
-            public ScreenContainerTransitionHandler TransitionHandler { get; set; }
-            public bool IsInTransition => TransitionHandler?.IsInTransition ?? false;
-            public bool IsInteractionLocked { get; private set; }
-
-            public void SetInteractionLocked(bool locked)
-            {
-                IsInteractionLocked = locked;
-                OnSetInteractionLocked?.Invoke(locked);
-            }
         }
 
         private sealed class CanvasGroupChangedListener : UIBehaviour

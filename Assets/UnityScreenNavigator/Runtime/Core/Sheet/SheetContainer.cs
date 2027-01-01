@@ -83,12 +83,6 @@ namespace UnityScreenNavigator
             }
         }
 
-        internal bool LocksCanvasGroup(CanvasGroup canvasGroup) =>
-            _isInteractionLocked && _canvasGroup == canvasGroup;
-
-        internal bool UsesCanvasGroup(CanvasGroup canvasGroup) =>
-            !IsDestroyed && _canvasGroup == canvasGroup;
-
         void IScreenContainer.SetInteractionLocked(bool locked)
         {
             _isInteractionLocked = locked;
@@ -98,8 +92,7 @@ namespace UnityScreenNavigator
         private void UpdateCanvasGroupInteractable()
         {
             if (_canvasGroup != null)
-                _canvasGroup.interactable = _interactable && !_isInteractionLocked &&
-                                            !ScreenContainerTransitionHandler.IsCanvasGroupInteractionLocked(_canvasGroup);
+                _canvasGroup.interactable = _interactable && !_isInteractionLocked;
         }
 
         private void Awake()
@@ -107,28 +100,18 @@ namespace UnityScreenNavigator
             _callbackReceivers.AddRange(GetComponents<ISheetContainerCallbackReceiver>());
 
             _canvasGroup = gameObject.GetOrAddComponent<CanvasGroup>();
-            _interactable = ScreenContainerTransitionHandler.GetInitialInteractable(_canvasGroup);
+            _interactable = _canvasGroup.interactable;
             _lifecycleHandler = new SheetLifecycleHandler(
                 _callbackReceivers,
                 () => IsDestroyed,
                 IsRegistered);
 
             if (!string.IsNullOrWhiteSpace(_name)) Registry.AddName(_name, this);
-            try
-            {
-                _transitionHandler = new ScreenContainerTransitionHandler(this);
+            _transitionHandler = new ScreenContainerTransitionHandler(this);
 
-                // The lock callback can finish a transition and start another one.
-                Registry.AddInstance(this);
-                _transitionHandler.InitializeInteractionLock();
-            }
-            catch
-            {
-                Registry.RemoveInstance(this);
-                Registry.RemoveName(_name, this);
-                Registry.RemoveFromTransformCache(this);
-                throw;
-            }
+            // The lock callback can finish a transition and start another one.
+            Registry.AddInstance(this);
+            _transitionHandler.InitializeInteractionLock();
         }
 
         private void OnDestroy()
@@ -149,23 +132,14 @@ namespace UnityScreenNavigator
             {
                 Registry.RemoveInstance(this);
 
-                ScreenContainerTransitionHandler.PreserveInteractableOnDestroy(_canvasGroup,
-                    _isInteractionLocked ? _interactable : null, () =>
-                    {
-                        CancelLoads(canceledRegistrations);
+                CancelLoads(canceledRegistrations);
 
-                        try
-                        {
-                            // The transition handler is null if Awake failed before creating it.
-                            _transitionHandler?.End();
-                        }
-                        finally
-                        {
-                            if (_isInteractionLocked &&
-                                !ScreenContainerTransitionHandler.HasRegisteredContainerUsingCanvasGroup(_canvasGroup))
-                                ((IScreenContainer)this).SetInteractionLocked(false);
-                        }
-                    });
+                // The transition handler is null if Awake failed before creating it.
+                _transitionHandler?.End();
+
+                // Restore the CanvasGroup when only the container component is destroyed.
+                if (_isInteractionLocked)
+                    ((IScreenContainer)this).SetInteractionLocked(false);
             }
         }
 
@@ -408,7 +382,9 @@ namespace UnityScreenNavigator
 
         private async Awaitable ShowAsync(string sheetId, bool playAnimation)
         {
-            ThrowIfCannotShow(sheetId);
+            if (ActiveSheetId != null && ActiveSheetId == sheetId)
+                throw new InvalidOperationException(
+                    "Cannot transition because the sheet is already active.");
 
             var context = SheetShowContext.Create(sheetId, ActiveSheetId, _sheets);
 
@@ -445,7 +421,7 @@ namespace UnityScreenNavigator
                 if (!IsDestroyed && context.ExitSheetId != null)
                     removedDestroyedExitSheet = RemoveDestroyedSheet(context.ExitSheetId, context.ExitSheet);
 
-                _transitionHandler.End(transitionExceptions);
+                _transitionHandler.End();
             }
 
             if (IsDestroyed)
@@ -461,23 +437,8 @@ namespace UnityScreenNavigator
             ScreenTransitionExceptionHandler.ThrowFlattenedExceptions(transitionExceptions);
         }
 
-        private void ThrowIfCannotShow(string sheetId)
-        {
-            if (IsInTransition)
-                throw new InvalidOperationException(
-                    "Cannot transition because the screen is already in transition.");
-
-            if (ActiveSheetId != null && ActiveSheetId == sheetId)
-                throw new InvalidOperationException(
-                    "Cannot transition because the sheet is already active.");
-        }
-
         private async Awaitable HideAsync(bool playAnimation)
         {
-            if (IsInTransition)
-                throw new InvalidOperationException(
-                    "Cannot transition because the screen is already in transition.");
-
             if (ActiveSheetId == null)
                 throw new InvalidOperationException(
                     "Cannot transition because there is no active sheets.");
@@ -501,7 +462,7 @@ namespace UnityScreenNavigator
             }
             finally
             {
-                _transitionHandler.End(transitionExceptions);
+                _transitionHandler.End();
             }
 
             if (IsDestroyed)
