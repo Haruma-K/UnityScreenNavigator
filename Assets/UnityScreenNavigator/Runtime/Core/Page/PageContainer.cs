@@ -46,7 +46,7 @@ namespace UnityScreenNavigator
         private bool IsDestroyed => _isDestroyed || this == null;
 
         private ResourcePreloader ResourcePreloader =>
-            _resourcePreloader ??= ResourcePreloader.CreateForContainer(this, () => IsDestroyed);
+            _resourcePreloader ??= new ResourcePreloader(() => IsDestroyed);
 
         /// <summary>
         ///     Defaults to the asset loader from <see cref="UnityScreenNavigatorSettings" />.
@@ -327,8 +327,6 @@ namespace UnityScreenNavigator
             {
                 // Hide the page now because it is not destroyed until Cleanup finishes.
                 context.EnterPage.CancelEnter();
-                if (context.EnterPage == null)
-                    _loadedPageOwner.Hide(context.EnterPage);
 
                 _loadedPageOwner.CleanupAndReleaseAsync(context.EnterPage, () => IsDestroyed).Forget();
                 throw;

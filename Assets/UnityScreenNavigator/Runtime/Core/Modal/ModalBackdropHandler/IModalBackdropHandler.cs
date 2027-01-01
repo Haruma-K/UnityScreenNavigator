@@ -30,10 +30,5 @@ namespace UnityScreenNavigator
         ///     The modal directly below <paramref name="modal" />, or null if <paramref name="modal" /> is at the bottom.
         /// </param>
         void AfterModalExit(Modal modal, int modalIndex, Modal partnerModal);
-
-        /// <summary>
-        ///     Destroys all the remaining backdrops when the container is destroyed.
-        /// </summary>
-        void DestroyAllBackdrops();
     }
 }

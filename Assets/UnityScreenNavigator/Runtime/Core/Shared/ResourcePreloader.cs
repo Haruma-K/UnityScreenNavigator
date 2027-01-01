@@ -18,13 +18,6 @@ namespace UnityScreenNavigator
             _isDestroyed = isDestroyed;
         }
 
-        internal static ResourcePreloader CreateForContainer(MonoBehaviour container, Func<bool> isDestroyed)
-        {
-            var preloader = new ResourcePreloader(isDestroyed);
-            MonoBehaviourDestroyedEventDispatcher.WatchBeforeAwake(container, preloader.ReleaseCompletedPreloadedResources);
-            return preloader;
-        }
-
         // Resolve the container's loader after registering the request and inside the preload's exception handling.
         internal Awaitable Preload(string resourceKey, Func<IAssetLoader> getAssetLoader)
         {
@@ -98,17 +91,6 @@ namespace UnityScreenNavigator
             _preloadedResources.Clear();
 
             foreach (var preloadedResource in preloadedResources)
-                preloadedResource.DisposeAndLogException();
-        }
-
-        private void ReleaseCompletedPreloadedResources()
-        {
-            // Pending loads already release their handles when they finish after destruction.
-            var completedResources = _preloadedResources.Where(resource => resource.Value.AssetHandle != null).ToArray();
-            foreach (var (resourceKey, _) in completedResources)
-                _preloadedResources.Remove(resourceKey);
-
-            foreach (var (_, preloadedResource) in completedResources)
                 preloadedResource.DisposeAndLogException();
         }
 

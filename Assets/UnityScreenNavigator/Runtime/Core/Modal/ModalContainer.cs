@@ -34,8 +34,6 @@ namespace UnityScreenNavigator
 
         private IAssetLoader _assetLoader;
 
-        private IModalBackdropHandler _backdropHandler;
-
         private CanvasGroup _canvasGroup;
         private bool _interactable;
         private bool _isInteractionLocked;
@@ -49,7 +47,7 @@ namespace UnityScreenNavigator
         private bool IsDestroyed => _isDestroyed || this == null;
 
         private ResourcePreloader ResourcePreloader =>
-            _resourcePreloader ??= ResourcePreloader.CreateForContainer(this, () => IsDestroyed);
+            _resourcePreloader ??= new ResourcePreloader(() => IsDestroyed);
 
         /// <summary>
         ///     Defaults to the asset loader from <see cref="UnityScreenNavigatorSettings" />.
@@ -80,10 +78,10 @@ namespace UnityScreenNavigator
 
             _canvasGroup = gameObject.GetOrAddComponent<CanvasGroup>();
             _interactable = _canvasGroup.interactable;
-            _backdropHandler = ModalBackdropHandlerFactory.Create(_backdropStrategy, backdropPrefab);
+            var backdropHandler = ModalBackdropHandlerFactory.Create(_backdropStrategy, backdropPrefab);
             _lifecycleHandler = new ModalLifecycleHandler(
                 _callbackReceivers,
-                _backdropHandler,
+                backdropHandler,
                 () => IsDestroyed);
 
             if (!string.IsNullOrWhiteSpace(_name)) Registry.AddName(_name, this);
@@ -101,10 +99,6 @@ namespace UnityScreenNavigator
             try
             {
                 _loadedModalOwner.ReleaseAllInHistoryOrder(_orderedModalIds.Select(modalId => _modals[modalId]));
-
-                // Backdrops remain in the scene if only the container component is destroyed.
-                // The backdrop handler is null if Awake failed before creating it.
-                _backdropHandler?.DestroyAllBackdrops();
 
                 _modals.Clear();
                 _orderedModalIds.Clear();
@@ -324,8 +318,6 @@ namespace UnityScreenNavigator
             {
                 // Hide the modal now because it is not destroyed until Cleanup finishes.
                 context.EnterModal.CancelEnter();
-                if (context.EnterModal == null)
-                    _loadedModalOwner.Hide(context.EnterModal);
 
                 _loadedModalOwner.CleanupAndReleaseAsync(context.EnterModal, () => IsDestroyed).Forget();
                 throw;

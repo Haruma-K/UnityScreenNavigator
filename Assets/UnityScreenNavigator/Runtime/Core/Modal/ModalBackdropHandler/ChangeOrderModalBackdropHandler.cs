@@ -81,13 +81,5 @@ namespace UnityScreenNavigator
             if (_changeTiming == ChangeTiming.AfterAnimation)
                 _instance.PlaceDirectlyBehind(partnerModal);
         }
-
-        public void DestroyAllBackdrops()
-        {
-            if (_instance != null)
-                Object.Destroy(_instance.gameObject);
-
-            _instance = null;
-        }
     }
 }

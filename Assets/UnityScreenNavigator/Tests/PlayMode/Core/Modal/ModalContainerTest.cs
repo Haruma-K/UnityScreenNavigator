@@ -793,34 +793,6 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Modal
             }
 
             [Test]
-            public async Task WillPushEnterの待機中にコンテナのコンポーネントだけを破棄する_モーダルと背景を残さずキャンセルを返す()
-            {
-                var container = CreateContainer();
-                await PushModalsAsync(container, "home");
-                RegisterModal("details");
-                var containerTransform = container.transform;
-                var willPushEnter = new TaskCompletionSource<bool>();
-                var transition = container.Push("details", playAnimation: false,
-                    onLoad: loaded => loaded.modal.AddLifecycleEvent(
-                        new RecordingModalLifecycleEvent(new List<string>(), "details")
-                        {
-                            WillPushEnterCompletion = willPushEnter.Task
-                        }));
-                Object.Destroy(container);
-                await TransitionWaiter.WaitUntilAsync(() => container == null, "the container to be destroyed");
-
-                willPushEnter.SetResult(true);
-                var (exception, _) = await WaitForExceptionAsync(container, transition);
-
-                Assert.That(exception, Is.InstanceOf<OperationCanceledException>());
-                Assert.That(exception.InnerException, Is.Null);
-                await TransitionWaiter.WaitUntilAsync(() => containerTransform.childCount == 0,
-                    "all the modals and backdrops to be destroyed");
-                Assert.That(_scene.AssetLoader.ReleasedKeys, Is.EquivalentTo(new[] { "home", "details" }));
-                LogAssert.NoUnexpectedReceived();
-            }
-
-            [Test]
             public async Task コンテナの破棄による後始末の中でWillPushEnterが完了する_遷移を確定せずキャンセルを返す()
             {
                 var container = CreateContainer();
@@ -1819,27 +1791,6 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Modal
                 LogAssert.NoUnexpectedReceived();
             }
 
-            // Unity does not call OnDestroy of a container that has never been active, so the load is not canceled there.
-            [Test]
-            public async Task 一度もアクティブになっていないコンテナをロード中に破棄する_届いたアセットを解放してキャンセルを返す()
-            {
-                var containerObject = new GameObject("ModalContainer", typeof(RectTransform));
-                containerObject.SetActive(false);
-                var container = containerObject.AddComponent<ModalContainer>();
-                container.AssetLoader = _scene.AssetLoader;
-                RegisterModal("home");
-                _scene.AssetLoader.CompletesImmediately = false;
-                var preload = container.Preload("home").AsTask();
-
-                await DestroyContainerAsync(container);
-                _scene.AssetLoader.CompleteLoad("home");
-                await TransitionWaiter.WaitUntilAsync(() => preload.IsCompleted, "the preload to be canceled");
-
-                Assert.That(preload.IsCanceled, Is.True);
-                Assert.That(_scene.AssetLoader.ReleaseCount("home"), Is.EqualTo(1));
-                LogAssert.NoUnexpectedReceived();
-            }
-
             [Test]
             public async Task コンテナが破棄済み_ロードを始めずキャンセルを返す()
             {
@@ -2009,23 +1960,6 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Modal
         public sealed class OnDestroy : ModalContainerTest
         {
             private static readonly bool[] CleanupSettings = { false, true };
-
-            [Test]
-            public async Task 先読み完了後に一度も有効にせず破棄する_先読みしたアセットを解放する()
-            {
-                var container = _scene.CreateContainer<ModalContainer>(c => c.AssetLoader = _scene.AssetLoader,
-                    activate: false);
-                _scene.CreatePrefab("dialog");
-                await TransitionWaiter.WaitAsync(container.Preload("dialog"));
-                Assert.That(container.IsPreloaded("dialog"), Is.True);
-                Assert.That(_scene.AssetLoader.ReleaseCount("dialog"), Is.Zero);
-
-                Object.Destroy(container.gameObject);
-                await TransitionWaiter.WaitUntilAsync(() => container == null, "the inactive container to be destroyed");
-                await Awaitable.NextFrameAsync();
-
-                Assert.That(_scene.AssetLoader.ReleaseCount("dialog"), Is.EqualTo(1));
-            }
 
             [Test]
             public async Task モーダルを保持している_設定に従って後始末しアセットと背景を解放する(

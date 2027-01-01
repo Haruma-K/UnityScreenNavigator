@@ -45,8 +45,7 @@ namespace UnityScreenNavigator
 
                 throwIfCanceledBeforeTracking?.Invoke();
 
-                var destroyedEventDispatcher = instance.GetOrAddComponent<MonoBehaviourDestroyedEventDispatcher>();
-                _loadedScreens.Add(screen, new LoadedScreen(screen, instance, assetHandle, destroyedEventDispatcher));
+                _loadedScreens.Add(screen, new LoadedScreen(screen, assetHandle));
                 return screen;
             }
             catch
@@ -63,12 +62,6 @@ namespace UnityScreenNavigator
             _loadedScreens[screen].NeedsCleanup = true;
         }
 
-        internal void Hide(TScreen screen)
-        {
-            if (_loadedScreens.TryGetValue(screen, out var loadedScreen) && loadedScreen.GameObject != null)
-                loadedScreen.GameObject.SetActive(false);
-        }
-
         /// <summary>
         ///     Runs Cleanup on each screen in order and destroys each screen after its Cleanup finishes.
         ///     Exceptions are logged so that the remaining screens are always released.
@@ -81,11 +74,9 @@ namespace UnityScreenNavigator
 
         internal async Awaitable CleanupAndReleaseAsync(TScreen screen, Func<bool> isContainerDestroyed)
         {
-            // Another failure path may already be waiting for this screen's Cleanup.
-            if (!_loadedScreens.TryGetValue(screen, out var loadedScreen) || loadedScreen.IsReleasing)
+            if (!_loadedScreens.TryGetValue(screen, out var loadedScreen))
                 return;
 
-            loadedScreen.IsReleasing = true;
             if (loadedScreen.NeedsCleanup)
             {
                 loadedScreen.NeedsCleanup = false;
@@ -156,30 +147,21 @@ namespace UnityScreenNavigator
 
         private static void DestroyAndReleaseAsset(LoadedScreen loadedScreen)
         {
-            // Unity only calls OnDestroy on GameObjects that have previously been active.
-            loadedScreen.DestroyedEventDispatcher.Dispatch();
-
-            if (loadedScreen.GameObject != null)
-                Object.Destroy(loadedScreen.GameObject);
+            if (loadedScreen.Screen != null)
+                Object.Destroy(loadedScreen.Screen.gameObject);
             loadedScreen.AssetHandle.DisposeAndLogException();
         }
 
         private sealed class LoadedScreen
         {
-            internal LoadedScreen(TScreen screen, GameObject gameObject, AssetHandle<GameObject> assetHandle,
-                MonoBehaviourDestroyedEventDispatcher destroyedEventDispatcher)
+            internal LoadedScreen(TScreen screen, AssetHandle<GameObject> assetHandle)
             {
                 Screen = screen;
-                GameObject = gameObject;
                 AssetHandle = assetHandle;
-                DestroyedEventDispatcher = destroyedEventDispatcher;
             }
 
             internal TScreen Screen { get; }
-            internal GameObject GameObject { get; }
             internal AssetHandle<GameObject> AssetHandle { get; }
-            internal MonoBehaviourDestroyedEventDispatcher DestroyedEventDispatcher { get; }
-            internal bool IsReleasing { get; set; }
 
             /// <summary>
             ///     True from the start of initialization until the start of Cleanup.

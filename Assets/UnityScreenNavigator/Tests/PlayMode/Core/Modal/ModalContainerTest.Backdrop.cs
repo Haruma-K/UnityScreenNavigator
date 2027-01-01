@@ -653,40 +653,6 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Modal
                 Assert.That(ActiveChildNames(container), Is.EqualTo(new[] { "backdrop", "next" }));
             }
 
-            [Test]
-            public async Task コンテナのコンポーネントだけを破棄する_全モーダルと背景を破棄する(
-                [ValueSource(nameof(AllStrategies))] ModalBackdropStrategy strategy)
-            {
-                var container = CreateContainerWithStrategy(strategy);
-                await PushModalsAsync(container, "home", "details");
-                var containerTransform = container.transform;
-
-                Object.Destroy(container);
-
-                await TransitionWaiter.WaitUntilAsync(() => containerTransform.childCount == 0,
-                    "all the modals and backdrops to be destroyed");
-            }
-
-            [Test]
-            public async Task 背景の準備中にコンテナだけを即時破棄する_Pushをキャンセルしモーダルと背景を残さない(
-                [ValueSource(nameof(AllStrategies))] ModalBackdropStrategy strategy)
-            {
-                var prefabObject = new GameObject("Backdrop Destroying Container", typeof(RectTransform));
-                prefabObject.transform.SetParent(_scene.Canvas.transform, false);
-                var prefab = prefabObject.AddComponent<BackdropDestroyingContainer>();
-                var container = CreateContainerWithStrategy(strategy, prefab);
-                var containerTransform = container.transform;
-                RegisterModal("home");
-
-                var push = container.Push("home", playAnimation: false).AsTask();
-
-                await TransitionWaiter.WaitUntilAsync(() => push.IsCompleted, "the push to be canceled");
-                Assert.That(push.IsCanceled, Is.True);
-                await TransitionWaiter.WaitUntilAsync(() => containerTransform.childCount == 0,
-                    "the modal and backdrop to be destroyed");
-                Assert.That(_scene.AssetLoader.ReleaseCount("home"), Is.EqualTo(1));
-            }
-
             private async Task<(RuntimeModal exitedModal, TaskCompletionSource<bool> cleanup)>
                 PopModalWithPendingCleanupAsync(ModalContainer container)
             {
@@ -781,14 +747,6 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Modal
                 {
                     if (FailsInSetup)
                         throw new InvalidOperationException("OnSetup failed.");
-                }
-            }
-
-            private sealed class BackdropDestroyingContainer : ModalBackdrop
-            {
-                protected override void OnSetup(RectTransform parentTransform, int modalIndex)
-                {
-                    Object.DestroyImmediate(parentTransform.GetComponent<ModalContainer>());
                 }
             }
         }

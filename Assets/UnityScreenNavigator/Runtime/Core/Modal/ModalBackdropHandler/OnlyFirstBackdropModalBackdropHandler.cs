@@ -55,13 +55,5 @@ namespace UnityScreenNavigator
             Object.Destroy(_instance.gameObject);
             _instance = null;
         }
-
-        public void DestroyAllBackdrops()
-        {
-            if (_instance != null)
-                Object.Destroy(_instance.gameObject);
-
-            _instance = null;
-        }
     }
 }
