@@ -7,7 +7,9 @@ using System.Threading.Tasks;
 using NUnit.Framework;
 using UnityEngine;
 using UnityEngine.EventSystems;
+using UnityEngine.SceneManagement;
 using UnityEngine.TestTools;
+using UnityScreenNavigator.Tests.PlayMode.Core.Sheet;
 using Object = UnityEngine.Object;
 
 namespace UnityScreenNavigator.Tests.PlayMode.Core.Shared
@@ -135,6 +137,51 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Shared
 
         public sealed class Begin : ScreenContainerTransitionHandlerTest
         {
+            [Test]
+            public void 別のコンテナのOnCanvasGroupChangedが例外を投げる_遷移終了時に全コンテナの操作禁止を解除する()
+            {
+                const string failureMessage = "CanvasGroup change notification failed.";
+                var listeningContainer = CreateContainer<PageContainer>(Guid.NewGuid().ToString());
+                var transitioningContainer = CreateContainer<PageContainer>(Guid.NewGuid().ToString());
+                var transitionHandler = GetTransitionHandler(transitioningContainer);
+                var listener = listeningContainer.gameObject.AddComponent<CanvasGroupChangedListener>();
+                listener.OnChanged = () => throw new InvalidOperationException(failureMessage);
+                var settings = UnityScreenNavigatorSettings.Instance;
+                var previousEnableInteraction = settings.EnableInteractionInTransition;
+                var previousControlAll = settings.ControlInteractionsOfAllContainers;
+                try
+                {
+                    settings.EnableInteractionInTransition = false;
+                    settings.ControlInteractionsOfAllContainers = true;
+
+                    LogAssert.Expect(LogType.Exception, $"InvalidOperationException: {failureMessage}");
+                    transitionHandler.Begin();
+
+                    Assert.That(IsCanvasGroupInteractable(listeningContainer), Is.False);
+                    Assert.That(IsCanvasGroupInteractable(transitioningContainer), Is.False);
+
+                    LogAssert.Expect(LogType.Exception, $"InvalidOperationException: {failureMessage}");
+                    transitionHandler.End();
+
+                    Assert.That(IsCanvasGroupInteractable(listeningContainer), Is.True);
+                    Assert.That(IsCanvasGroupInteractable(transitioningContainer), Is.True);
+                    LogAssert.NoUnexpectedReceived();
+                }
+                finally
+                {
+                    listener.OnChanged = null;
+                    try
+                    {
+                        transitionHandler.End();
+                    }
+                    finally
+                    {
+                        settings.EnableInteractionInTransition = previousEnableInteraction;
+                        settings.ControlInteractionsOfAllContainers = previousControlAll;
+                    }
+                }
+            }
+
             [Test]
             public void 操作を禁止する通知から遷移を終了する_全コンテナの操作禁止を解除する()
             {
@@ -919,6 +966,115 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Shared
         public sealed class OnDestroy : ScreenContainerTransitionHandlerTest
         {
             [Test]
+            public async Task WillPushEnterの待機中にシーンをアンロードする_残るコンテナの操作禁止を解除する()
+            {
+                const string resourceKey = "home";
+                var survivingContainer = CreateContainer<PageContainer>(Guid.NewGuid().ToString());
+                _scene.CreatePrefab(resourceKey);
+                var willPushEnter = new TaskCompletionSource<bool>();
+                var willPushEnterStarted = false;
+                var settings = UnityScreenNavigatorSettings.Instance;
+                var previousEnableInteraction = settings.EnableInteractionInTransition;
+                var previousControlAll = settings.ControlInteractionsOfAllContainers;
+                var subScene = SceneManager.CreateScene("WillPushEnter Sub Scene");
+                try
+                {
+                    settings.EnableInteractionInTransition = false;
+                    settings.ControlInteractionsOfAllContainers = true;
+                    var unloadedContainer = CreatePageContainerInScene(subScene);
+                    var transition = unloadedContainer.Push(resourceKey, playAnimation: false, onLoad: loaded =>
+                        loaded.page.AddLifecycleEvent(onWillPushEnter: async () =>
+                        {
+                            willPushEnterStarted = true;
+                            await willPushEnter.Task;
+                        })).AsTask();
+                    await TransitionWaiter.WaitUntilAsync(() => willPushEnterStarted, "WillPushEnter to start");
+                    Assert.That(IsCanvasGroupInteractable(survivingContainer), Is.False);
+
+                    await SceneManager.UnloadSceneAsync(subScene);
+
+                    Assert.That(IsCanvasGroupInteractable(survivingContainer), Is.True);
+                    Assert.That(_scene.AssetLoader.ReleaseCount(resourceKey), Is.EqualTo(1));
+
+                    willPushEnter.SetResult(true);
+                    await TransitionWaiter.WaitUntilAsync(() => transition.IsCompleted, "the canceled push to finish");
+                    Assert.That(transition.IsCanceled, Is.True);
+                    LogAssert.NoUnexpectedReceived();
+                }
+                finally
+                {
+                    try
+                    {
+                        if (subScene.IsValid() && subScene.isLoaded)
+                            await SceneManager.UnloadSceneAsync(subScene);
+                    }
+                    finally
+                    {
+                        willPushEnter.TrySetResult(true);
+                        settings.EnableInteractionInTransition = previousEnableInteraction;
+                        settings.ControlInteractionsOfAllContainers = previousControlAll;
+                    }
+                }
+            }
+
+            [Test]
+            public async Task 入場アニメーションの再生中にシーンをアンロードする_残るコンテナの操作禁止を解除する()
+            {
+                const string resourceKey = "home";
+                var survivingContainer = CreateContainer<PageContainer>(Guid.NewGuid().ToString());
+                _scene.CreatePrefab(resourceKey);
+                ControlledSheetAnimation enterAnimation = null;
+                var animationProgress = 0f;
+                var settings = UnityScreenNavigatorSettings.Instance;
+                var previousEnableInteraction = settings.EnableInteractionInTransition;
+                var previousControlAll = settings.ControlInteractionsOfAllContainers;
+                var subScene = SceneManager.CreateScene("Animation Sub Scene");
+                try
+                {
+                    settings.EnableInteractionInTransition = false;
+                    settings.ControlInteractionsOfAllContainers = true;
+                    var unloadedContainer = CreatePageContainerInScene(subScene);
+                    var transition = unloadedContainer.Push(resourceKey, playAnimation: true, onLoad: loaded =>
+                    {
+                        var page = loaded.page;
+                        enterAnimation = page.gameObject.AddComponent<ControlledSheetAnimation>();
+                        page.AnimationContainer.PushEnterAnimations.Add(new PageTransitionAnimationContainer.TransitionAnimation
+                        {
+                            AssetType = AnimationAssetType.MonoBehaviour,
+                            AnimationBehaviour = enterAnimation
+                        });
+                        page.TransitionAnimationProgressChanged += progress => animationProgress = progress;
+                    }).AsTask();
+                    await TransitionWaiter.WaitUntilAsync(() => animationProgress > 0f, "the enter animation to advance");
+                    Assert.That(IsCanvasGroupInteractable(survivingContainer), Is.False);
+
+                    await SceneManager.UnloadSceneAsync(subScene);
+
+                    Assert.That(IsCanvasGroupInteractable(survivingContainer), Is.True);
+                    Assert.That(_scene.AssetLoader.ReleaseCount(resourceKey), Is.EqualTo(1));
+
+                    enterAnimation.CompleteOnNextUpdate();
+                    await TransitionWaiter.WaitUntilAsync(() => transition.IsCompleted, "the canceled push to finish");
+                    Assert.That(transition.IsCanceled, Is.True);
+                    LogAssert.NoUnexpectedReceived();
+                }
+                finally
+                {
+                    try
+                    {
+                        if (subScene.IsValid() && subScene.isLoaded)
+                            await SceneManager.UnloadSceneAsync(subScene);
+                    }
+                    finally
+                    {
+                        enterAnimation?.CompleteOnNextUpdate();
+                        settings.EnableInteractionInTransition = previousEnableInteraction;
+                        settings.ControlInteractionsOfAllContainers = previousControlAll;
+                    }
+                }
+            }
+
+            [Test]
             public async Task 破棄時のロック解除通知から共有コンテナを追加する_遷移前の操作可否を引き継ぐ()
             {
                 var idleContainer = CreateContainer<PageContainer>(Guid.NewGuid().ToString());
@@ -1411,6 +1567,16 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Shared
                 await DestroyContainerAsync(container);
 
                 LogAssert.NoUnexpectedReceived();
+            }
+
+            private PageContainer CreatePageContainerInScene(Scene scene)
+            {
+                var container = CreateContainer<PageContainer>(Guid.NewGuid().ToString(),
+                    pageContainer => pageContainer.AssetLoader = _scene.AssetLoader);
+                var canvas = new GameObject("Sub Scene Canvas", typeof(RectTransform), typeof(Canvas));
+                container.transform.SetParent(canvas.transform, false);
+                SceneManager.MoveGameObjectToScene(canvas, scene);
+                return container;
             }
         }
 
