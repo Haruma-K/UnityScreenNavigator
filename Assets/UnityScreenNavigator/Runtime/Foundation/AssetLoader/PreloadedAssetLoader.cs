@@ -7,7 +7,7 @@ using Object = UnityEngine.Object;
 namespace UnityScreenNavigator
 {
     /// <summary>
-    ///     <see cref="IAssetLoader" /> that allows you to register preloaded assets.
+    ///     Allows you to register preloaded assets.
     /// </summary>
     public sealed class PreloadedAssetLoader : IAssetLoader
     {
@@ -23,15 +23,14 @@ namespace UnityScreenNavigator
             if (!PreloadedObjects.TryGetValue(key, out var obj) || !(obj is T asset) || asset == null)
                 throw new InvalidOperationException($"Requested asset（Key: {key}）was not found.");
 
-            // The registered objects are not owned by this class, so nothing is done on Dispose.
+            // Dispose does nothing because the loader does not own the registered objects.
             return new AssetHandle<T>(asset);
         }
 
         /// <summary>
-        ///     Add a object to <see cref="PreloadedObjects" />. The asset name is used as the key.
-        ///     If you want to set your own key, add item to <see cref="PreloadedObjects" /> directly.
+        ///     The asset name is used as the key.
+        ///     To use a custom key, add the asset directly to <see cref="PreloadedObjects" />.
         /// </summary>
-        /// <param name="obj"></param>
         public void AddObject(Object obj)
         {
             PreloadedObjects.Add(obj.name, obj);

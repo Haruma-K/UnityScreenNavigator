@@ -8,7 +8,7 @@ namespace UnityScreenNavigator
 {
     internal sealed class ResourcePreloader
     {
-        // The key is the resource key. This includes the resources that are still being loaded.
+        // Entries are indexed by resource key and include loads in progress.
         private readonly Dictionary<string, PreloadedResource> _preloadedResources = new();
 
         private readonly Func<bool> _isDestroyed;
@@ -40,7 +40,7 @@ namespace UnityScreenNavigator
                 throw new InvalidOperationException(
                     $"The resource with key \"{resourceKey}\" has already been preloaded.");
 
-            // Add it before the load because the asset loader may finish immediately or access the container.
+            // Register the request first because the loader may finish immediately or access the container.
             var preloadedResource = new PreloadedResource();
             _preloadedResources.Add(resourceKey, preloadedResource);
 
@@ -61,7 +61,7 @@ namespace UnityScreenNavigator
             }
             catch when (preloadedResource.LoadCancellation.IsCancellationRequested)
             {
-                // It has already been removed, and another preload may be using the same key.
+                // The canceled request has already been removed, and another preload may be using the same key.
                 throw CreatePreloadCanceledException();
             }
             catch
@@ -130,7 +130,7 @@ namespace UnityScreenNavigator
             public AssetHandle<GameObject> AssetHandle { get; set; }
 
             /// <summary>
-            ///     Resumes the preload synchronously if it is still being loaded, so remove this from the container first.
+            ///     Remove this entry from the container first because Dispose resumes the preload synchronously if pending.
             /// </summary>
             public void Dispose()
             {

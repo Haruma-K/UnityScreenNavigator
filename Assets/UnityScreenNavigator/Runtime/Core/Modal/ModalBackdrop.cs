@@ -42,8 +42,7 @@ namespace UnityScreenNavigator
         }
 
         /// <summary>
-        ///     Creates the backdrop from the prefab so that it is drawn just behind the modal.
-        ///     If it fails, nothing remains in the scene.
+        ///     If creation fails, no backdrop is left in the scene.
         /// </summary>
         internal static ModalBackdrop CreateDirectlyBehind(ModalBackdrop prefab, Modal modal, int modalIndex)
         {
@@ -80,7 +79,7 @@ namespace UnityScreenNavigator
         }
 
         /// <summary>
-        ///     Move the backdrop so that it is drawn just behind the modal, regardless of the other children of the container.
+        ///     Places the backdrop directly behind the modal regardless of the other children in the container.
         /// </summary>
         internal void PlaceDirectlyBehind(Modal modal)
         {
@@ -118,11 +117,11 @@ namespace UnityScreenNavigator
             {
                 TransitionAnimationObject.DestroyRuntimeInstance(anim);
 
-                // If the backdrop is already destroyed when the animation fails, there is no state left to apply,
-                // and accessing it would replace the exception of the animation.
+                // If the backdrop has already been destroyed when the animation fails, there is no state left to apply.
+                // Accessing the backdrop would mask the animation exception.
                 if (animationSucceeded || this != null)
                 {
-                    // Keep the alpha at the end of the animation if it succeeds.
+                    // Preserve the final alpha if the animation succeeds.
                     if (!animationSucceeded)
                         _canvasGroup.alpha = 1;
 
@@ -157,8 +156,8 @@ namespace UnityScreenNavigator
             {
                 TransitionAnimationObject.DestroyRuntimeInstance(anim);
 
-                // If the backdrop is already destroyed when the animation fails, there is no state left to apply,
-                // and accessing it would replace the exception of the animation.
+                // If the backdrop has already been destroyed when the animation fails, there is no state left to apply.
+                // Accessing the backdrop would mask the animation exception.
                 if (animationSucceeded || this != null)
                 {
                     _canvasGroup.alpha = 0;

@@ -48,9 +48,9 @@ namespace UnityScreenNavigator
 
                 await AwaitableExtensions.WhenAll(operations.ToArray());
 
-                // Check it here so that the state of the exit sheet is restored.
-                // If the container is also destroyed, the container cancels the transition instead.
-                // If the enter sheet was unregistered, the transition proceeds and finishes without an active sheet.
+                // Check the incoming sheet here so the outgoing sheet's state can be restored.
+                // If the container has also been destroyed, it cancels the transition instead.
+                // If the incoming sheet was unregistered, the transition proceeds and finishes without an active sheet.
                 if (!_isContainerDestroyed()
                     && context.EnterSheet == null
                     && _isRegistered(context.SheetId, context.EnterSheet))
@@ -170,8 +170,8 @@ namespace UnityScreenNavigator
         }
 
         /// <summary>
-        ///     Executes the operation of the sheet only if the sheet is registered.
-        ///     If the sheet is unregistered during the operation, the exception thrown after that is ignored.
+        ///     Runs the operation only if the sheet is registered.
+        ///     If the sheet is unregistered during the operation, any exception the operation then throws is ignored.
         /// </summary>
         private async Awaitable ExecuteIfRegistered(string sheetId, Sheet sheet, Func<Sheet, Awaitable> execute)
         {
@@ -185,7 +185,7 @@ namespace UnityScreenNavigator
             catch (Exception) when (!_isRegistered(sheetId, sheet))
             {
                 // The unregistered sheet is destroyed later, so whether the operation fails depends on when it resumes.
-                // Ignore the exception so that the result of the transition does not depend on it.
+                // Ignore the exception so the timing does not affect the outcome of the transition.
             }
         }
 

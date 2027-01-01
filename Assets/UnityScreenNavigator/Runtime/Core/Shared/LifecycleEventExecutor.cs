@@ -10,8 +10,7 @@ namespace UnityScreenNavigator
     internal static class LifecycleEventExecutor
     {
         /// <summary>
-        ///     Executes all the lifecycle events in parallel and waits for them to finish.
-        ///     If any of them fail, the exceptions are thrown after all the started ones have finished.
+        ///     Waits for all lifecycle events to finish before returning or throwing any exceptions.
         /// </summary>
         internal static async Awaitable ExecuteInParallel<TLifecycleEvent>(
             IEnumerable<TLifecycleEvent> lifecycleEvents, Func<TLifecycleEvent, Awaitable> execute)
@@ -21,8 +20,7 @@ namespace UnityScreenNavigator
         }
 
         /// <summary>
-        ///     Executes all the lifecycle events in parallel, waits for them to finish,
-        ///     and returns their exceptions in the order of the lifecycle events.
+        ///     Waits for all lifecycle events to finish and returns exceptions in the original event order.
         /// </summary>
         internal static async Awaitable<IReadOnlyList<Exception>> ExecuteInParallelAndCollectExceptions<TLifecycleEvent>(
             IEnumerable<TLifecycleEvent> lifecycleEvents, Func<TLifecycleEvent, Awaitable> execute)

@@ -36,12 +36,12 @@ namespace UnityScreenNavigator
 
                 await AwaitableExtensions.WhenAll(operations.ToArray());
 
-                // If the container is destroyed, the container cancels the transition.
-                // The transform remains if only the component of the container is destroyed.
+                // The container cancels the transition when destroyed.
+                // The transform survives if only the container component is destroyed.
                 if (_isContainerDestroyed())
                     return;
 
-                // Check it here so that the state of the exit page is restored.
+                // Check the incoming page here so the outgoing page's state can be restored.
                 if (context.EnterPage == null)
                     throw new InvalidOperationException(
                         "Cannot push the page because it was destroyed before the transition was committed.");
@@ -129,8 +129,7 @@ namespace UnityScreenNavigator
 
         private Awaitable<IReadOnlyList<Exception>> PopAndCollectExceptions(PagePopContext context, bool playAnimation)
         {
-            // When popping multiple pages at once, only play the animation for
-            // the first page exiting (currently visible) and the page that is coming in.
+            // When popping multiple pages, animate only the currently visible page and the incoming page.
             var operations = new List<Func<Awaitable>>
             {
                 () => context.ExitPage.Exit(false, playAnimation, context.EnterPage)

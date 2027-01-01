@@ -2,9 +2,6 @@
 
 namespace UnityScreenNavigator
 {
-    /// <summary>
-    ///     Base class for transition animation with ScriptableObject.
-    /// </summary>
     public abstract class TransitionAnimationObject : ScriptableObject, ITransitionAnimation
     {
         public RectTransform RectTransform { get; private set; }

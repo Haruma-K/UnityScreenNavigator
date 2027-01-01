@@ -5,8 +5,7 @@ using Object = UnityEngine.Object;
 namespace UnityScreenNavigator
 {
     /// <summary>
-    ///     Implementation of <see cref="IModalBackdropHandler" /> that changes the drawing order of a single backdrop and
-    ///     reuses it
+    ///     Reuses a single backdrop by changing its position in the drawing order.
     /// </summary>
     internal sealed class ChangeOrderModalBackdropHandler : IModalBackdropHandler
     {
@@ -29,21 +28,18 @@ namespace UnityScreenNavigator
 
         public void PrepareModalEnter(Modal modal, int modalIndex)
         {
-            // If it is the first modal, generate a new backdrop
             if (modalIndex == 0)
             {
                 _instance = ModalBackdrop.CreateDirectlyBehind(_prefab, modal, modalIndex);
                 return;
             }
 
-            // For the second and subsequent modals, change the drawing order of the backdrop
             if (_changeTiming == ChangeTiming.BeforeAnimation)
                 _instance.PlaceDirectlyBehind(modal);
         }
 
         public Awaitable PlayModalEnter(Modal modal, int modalIndex, bool playAnimation)
         {
-            // The backdrop enters only with the first modal
             if (modalIndex != 0)
                 return AwaitableUtility.Completed();
 
@@ -52,25 +48,22 @@ namespace UnityScreenNavigator
 
         public void AfterModalEnter(Modal modal, int modalIndex)
         {
-            // For the second and subsequent modals, change the drawing order of the backdrop
             if (_changeTiming == ChangeTiming.AfterAnimation)
                 _instance.PlaceDirectlyBehind(modal);
         }
 
         public void PrepareModalExit(Modal modal, int modalIndex, Modal partnerModal)
         {
-            // The first modal has no modal below it to move the backdrop to
+            // At the bottom of the stack, there is no modal to move the backdrop to.
             if (modalIndex == 0)
                 return;
 
-            // For the second and subsequent modals, change the drawing order of the backdrop
             if (_changeTiming == ChangeTiming.BeforeAnimation)
                 _instance.PlaceDirectlyBehind(partnerModal);
         }
 
         public Awaitable PlayModalExit(Modal modal, int modalIndex, bool playAnimation)
         {
-            // The backdrop exits only with the first modal
             if (modalIndex != 0)
                 return AwaitableUtility.Completed();
 
@@ -79,7 +72,6 @@ namespace UnityScreenNavigator
 
         public void AfterModalExit(Modal modal, int modalIndex, Modal partnerModal)
         {
-            // If it is the first modal, remove the backdrop
             if (modalIndex == 0)
             {
                 Object.Destroy(_instance.gameObject);
@@ -87,7 +79,6 @@ namespace UnityScreenNavigator
                 return;
             }
 
-            // For the second and subsequent modals, change the drawing order of the backdrop
             if (_changeTiming == ChangeTiming.AfterAnimation)
                 _instance.PlaceDirectlyBehind(partnerModal);
         }

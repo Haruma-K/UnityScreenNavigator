@@ -3,9 +3,6 @@ using UnityEngine;
 
 namespace UnityScreenNavigator
 {
-    /// <summary>
-    ///     Implementation of <see cref="IModalBackdropHandler" /> that generates a backdrop for each modal
-    /// </summary>
     internal sealed class GeneratePerModalModalBackdropHandler : IModalBackdropHandler
     {
         private readonly Dictionary<Modal, ModalBackdrop> _backdropsByModal = new();

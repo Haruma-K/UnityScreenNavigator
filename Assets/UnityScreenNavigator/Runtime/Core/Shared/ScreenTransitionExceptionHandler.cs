@@ -25,8 +25,8 @@ namespace UnityScreenNavigator
         }
 
         /// <summary>
-        ///     Creates the only exception that is passed to the caller when the container is destroyed during the transition.
-        ///     If the transition failed, the flattened failure is set to <see cref="Exception.InnerException" />.
+        ///     If the container is destroyed during a transition, the caller receives only this exception.
+        ///     If the transition failed, <see cref="Exception.InnerException" /> holds the flattened exception.
         /// </summary>
         internal static OperationCanceledException CreateContainerDestroyedExceptionFromTransitionExceptions(
             IReadOnlyList<Exception> transitionExceptions)

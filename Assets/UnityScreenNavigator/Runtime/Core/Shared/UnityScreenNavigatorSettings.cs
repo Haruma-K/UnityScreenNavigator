@@ -215,11 +215,9 @@ namespace UnityScreenNavigator
 
             if (string.IsNullOrEmpty(assetPath))
             {
-                // Return if canceled.
                 return;
             }
 
-            // Create folders if needed.
             var folderPath = Path.GetDirectoryName(assetPath);
             if (!string.IsNullOrEmpty(folderPath) && !Directory.Exists(folderPath))
             {

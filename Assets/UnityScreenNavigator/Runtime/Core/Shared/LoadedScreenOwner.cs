@@ -21,8 +21,8 @@ namespace UnityScreenNavigator
         }
 
         /// <summary>
-        ///     Takes ownership of the asset handle and instantiates and tracks the screen.
-        ///     If it fails, nothing remains in the scene and the asset is released.
+        ///     Takes ownership of the asset handle.
+        ///     If creation or tracking fails, nothing instantiated by this method remains in the scene and the asset is released.
         /// </summary>
         internal TScreen InstantiateAndTrack(
             AssetHandle<GameObject> assetHandle,
@@ -70,8 +70,8 @@ namespace UnityScreenNavigator
         }
 
         /// <summary>
-        ///     Executes Cleanup of the screens in order, and destroys each screen after its Cleanup finishes.
-        ///     The exceptions are logged so that the remaining screens are always released.
+        ///     Runs Cleanup on each screen in order and destroys each screen after its Cleanup finishes.
+        ///     Exceptions are logged so that the remaining screens are always released.
         /// </summary>
         internal async Awaitable CleanupAndReleaseAsync(IReadOnlyList<TScreen> screens, Func<bool> isContainerDestroyed)
         {
@@ -95,7 +95,7 @@ namespace UnityScreenNavigator
                 }
                 catch (OperationCanceledException) when (isContainerDestroyed())
                 {
-                    // The cancellation by the destruction of the container also happens when the scene is unloaded normally.
+                    // Cancellation when the container is destroyed is expected during normal scene unloads.
                 }
                 catch (Exception exception)
                 {
@@ -109,13 +109,12 @@ namespace UnityScreenNavigator
         }
 
         /// <summary>
-        ///     Processes the screens in history order first, followed by the remaining screens.
+        ///     Processes the history in stack order before releasing the remaining screens.
         ///     For each screen, starts Cleanup if needed, then destroys the screen and releases its asset
         ///     without waiting for Cleanup to finish.
         /// </summary>
         internal void ReleaseAllInHistoryOrder(IEnumerable<TScreen> screensInHistory)
         {
-            // Release the screens in the history first, in the order they are stacked.
             var loadedScreensInHistory = screensInHistory.Select(screen => _loadedScreens[screen]).ToArray();
             var remainingLoadedScreens = _loadedScreens.Values.Except(loadedScreensInHistory);
 
@@ -183,7 +182,7 @@ namespace UnityScreenNavigator
             internal bool IsReleasing { get; set; }
 
             /// <summary>
-            ///     True from the start of the initialization until the start of Cleanup.
+            ///     True from the start of initialization until the start of Cleanup.
             /// </summary>
             internal bool NeedsCleanup { get; set; }
         }

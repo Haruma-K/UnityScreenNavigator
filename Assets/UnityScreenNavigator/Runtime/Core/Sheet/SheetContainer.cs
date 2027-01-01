@@ -21,10 +21,10 @@ namespace UnityScreenNavigator
         private readonly LoadedScreenOwner<Sheet> _loadedSheetOwner =
             new("sheet", sheet => sheet.BeforeRelease());
 
-        // The key is SheetId. It is reserved from the start of the registration, before the sheet is loaded.
+        // The key is the sheet ID, which is reserved when registration starts, before the sheet loads.
         private readonly Dictionary<string, SheetRegistration> _registrationsInProgress = new();
 
-        // SheetIds that share a resource key, sorted in the order they are registered. The last one is shown by the key.
+        // Sheet IDs for each resource key in registration order. ShowByResourceKey uses the last ID.
         private readonly Dictionary<string, List<string>> _sheetNameToIds = new();
         private readonly Dictionary<string, Sheet> _sheets = new();
 
@@ -42,8 +42,7 @@ namespace UnityScreenNavigator
         private bool IsDestroyed => _isDestroyed || this == null;
 
         /// <summary>
-        ///     By default, <see cref="IAssetLoader" /> in <see cref="UnityScreenNavigatorSettings" /> is used.
-        ///     If this property is set, it is used instead.
+        ///     Defaults to the asset loader from <see cref="UnityScreenNavigatorSettings" />.
         /// </summary>
         public IAssetLoader AssetLoader
         {
@@ -64,9 +63,6 @@ namespace UnityScreenNavigator
             }
         }
 
-        /// <summary>
-        ///     True if in transition.
-        /// </summary>
         public bool IsInTransition => _transitionHandler.IsInTransition;
 
         /// <summary>
@@ -142,8 +138,8 @@ namespace UnityScreenNavigator
 
             try
             {
-                // Keep the registered IDs, unlike UnregisterAll, so that Show after this fails
-                // because the container is destroyed, not because the ID is unknown.
+                // UnregisterAll clears the IDs. Keep them here so Show reports that the container was destroyed
+                // instead of treating a registered ID as unknown.
                 _loadedSheetOwner.ReleaseAllAfterStartingCleanup();
 
                 Registry.RemoveName(_name, this);
@@ -160,7 +156,7 @@ namespace UnityScreenNavigator
 
                         try
                         {
-                            // Null if Awake failed before creating it.
+                            // The transition handler is null if Awake failed before creating it.
                             _transitionHandler?.End();
                         }
                         finally
@@ -174,95 +170,56 @@ namespace UnityScreenNavigator
         }
 
         /// <summary>
-        ///     Get the <see cref="SheetContainer" /> that manages the sheet to which <see cref="transform" /> belongs.
+        ///     Looks for a <see cref="SheetContainer" /> on <paramref name="transform" /> or one of its ancestors.
         /// </summary>
-        /// <param name="transform"></param>
-        /// <param name="useCache">Use the previous result for the <see cref="transform" />.</param>
-        /// <returns></returns>
+        /// <param name="useCache">Use the cached result for <paramref name="transform" /> if available.</param>
         public static SheetContainer Of(Transform transform, bool useCache = true)
         {
             return Registry.Of(transform, useCache);
         }
 
         /// <summary>
-        ///     Get the <see cref="SheetContainer" /> that manages the sheet to which <see cref="rectTransform" /> belongs.
+        ///     Looks for a <see cref="SheetContainer" /> on <paramref name="rectTransform" /> or one of its ancestors.
         /// </summary>
-        /// <param name="rectTransform"></param>
-        /// <param name="useCache">Use the previous result for the <see cref="rectTransform" />.</param>
-        /// <returns></returns>
+        /// <param name="useCache">Use the cached result for <paramref name="rectTransform" /> if available.</param>
         public static SheetContainer Of(RectTransform rectTransform, bool useCache = true)
         {
             return Registry.Of(rectTransform, useCache);
         }
 
-        /// <summary>
-        ///     Find the <see cref="SheetContainer" /> of <see cref="containerName" />.
-        /// </summary>
-        /// <param name="containerName"></param>
-        /// <returns></returns>
         public static SheetContainer Find(string containerName)
         {
             return Registry.Find(containerName);
         }
 
-        /// <summary>
-        ///     Add a callback receiver.
-        /// </summary>
-        /// <param name="callbackReceiver"></param>
         public void AddCallbackReceiver(ISheetContainerCallbackReceiver callbackReceiver)
         {
             _callbackReceivers.Add(callbackReceiver);
         }
 
-        /// <summary>
-        ///     Remove a callback receiver.
-        /// </summary>
-        /// <param name="callbackReceiver"></param>
         public void RemoveCallbackReceiver(ISheetContainerCallbackReceiver callbackReceiver)
         {
             _callbackReceivers.Remove(callbackReceiver);
         }
 
-        /// <summary>
-        ///     Show a sheet.
-        /// </summary>
-        /// <param name="resourceKey"></param>
-        /// <param name="playAnimation"></param>
-        /// <returns></returns>
         public Awaitable ShowByResourceKey(string resourceKey, bool playAnimation)
         {
             return ShowByResourceKeyAsync(resourceKey, playAnimation)
                 .LogContainerOperationExceptionsAndRethrow(() => IsDestroyed);
         }
 
-        /// <summary>
-        ///     Show a sheet.
-        /// </summary>
-        /// <param name="sheetId"></param>
-        /// <param name="playAnimation"></param>
-        /// <returns></returns>
         public Awaitable Show(string sheetId, bool playAnimation)
         {
             return ShowAsync(sheetId, playAnimation)
                 .LogContainerOperationExceptionsAndRethrow(() => IsDestroyed);
         }
 
-        /// <summary>
-        ///     Hide a sheet.
-        /// </summary>
-        /// <param name="playAnimation"></param>
         public Awaitable Hide(bool playAnimation)
         {
             return HideAsync(playAnimation)
                 .LogContainerOperationExceptionsAndRethrow(() => IsDestroyed);
         }
 
-        /// <summary>
-        ///     Register a sheet.
-        /// </summary>
-        /// <param name="resourceKey"></param>
-        /// <param name="onLoad"></param>
-        /// <param name="sheetId"></param>
         /// <returns>The ID of the registered sheet.</returns>
         /// <exception cref="ArgumentNullException"></exception>
         public Awaitable<string> Register(string resourceKey,
@@ -272,13 +229,6 @@ namespace UnityScreenNavigator
                 .LogContainerOperationExceptionsAndRethrow(() => IsDestroyed);
         }
 
-        /// <summary>
-        ///     Register a sheet.
-        /// </summary>
-        /// <param name="sheetType"></param>
-        /// <param name="resourceKey"></param>
-        /// <param name="onLoad"></param>
-        /// <param name="sheetId"></param>
         /// <returns>The ID of the registered sheet.</returns>
         /// <exception cref="ArgumentNullException"></exception>
         public Awaitable<string> Register(Type sheetType, string resourceKey,
@@ -288,12 +238,6 @@ namespace UnityScreenNavigator
                 .LogContainerOperationExceptionsAndRethrow(() => IsDestroyed);
         }
 
-        /// <summary>
-        ///     Register a sheet.
-        /// </summary>
-        /// <param name="resourceKey"></param>
-        /// <param name="onLoad"></param>
-        /// <param name="sheetId"></param>
         /// <returns>The ID of the registered sheet.</returns>
         /// <exception cref="ArgumentNullException"></exception>
         public Awaitable<string> Register<TSheet>(string resourceKey,
@@ -311,7 +255,6 @@ namespace UnityScreenNavigator
             if (resourceKey == null)
                 throw new ArgumentNullException(nameof(resourceKey));
 
-            // If the user explicitly specifies sheetId, use it, otherwise generate it
             sheetId ??= Guid.NewGuid().ToString();
 
             if (_sheets.ContainsKey(sheetId) || _registrationsInProgress.ContainsKey(sheetId))
@@ -334,12 +277,12 @@ namespace UnityScreenNavigator
             }
             catch (Exception exception) when (IsDestroyed || registration.IsCanceled)
             {
-                // If it is already a cancellation, there is no failure to add.
+                // If the exception represents cancellation, there is no failure to report.
                 throw CreateRegistrationCanceledException(exception is OperationCanceledException ? null : exception);
             }
             finally
             {
-                // If canceled, it has already been removed and another registration may be using the same ID.
+                // Canceled registrations have already been removed, and another registration may be using the same ID.
                 if (!registration.IsCanceled)
                 {
                     _registrationsInProgress.Remove(sheetId);
@@ -394,7 +337,7 @@ namespace UnityScreenNavigator
 
         private void DiscardSheet(Sheet sheet)
         {
-            // Hide it now because it is not destroyed until Cleanup finishes.
+            // Hide the sheet now because it is not destroyed until Cleanup finishes.
             _loadedSheetOwner.Hide(sheet);
             _loadedSheetOwner.CleanupAndReleaseAsync(sheet, () => IsDestroyed).Forget();
         }
@@ -426,7 +369,7 @@ namespace UnityScreenNavigator
             if (_registrationsInProgress.Remove(sheetId, out var registration))
             {
                 registration.IsCanceled = true;
-                // A shown sheet has already finished loading.
+                // A sheet has already finished loading by the time it is shown.
                 registration.LoadCancellation.Dispose();
             }
 
@@ -575,12 +518,11 @@ namespace UnityScreenNavigator
         }
 
         /// <summary>
-        ///     Destroy and release all sheets.
-        ///     The registrations in progress are canceled.
+        ///     Destroys and releases all sheets and cancels pending registrations.
         /// </summary>
         public void UnregisterAll()
         {
-            // Clear them first because Cleanup may register a sheet with the same ID.
+            // Clear the registrations first because Cleanup may register a sheet with the same ID.
             _sheets.Clear();
             _sheetNameToIds.Clear();
             ActiveSheetId = null;
@@ -615,7 +557,7 @@ namespace UnityScreenNavigator
 
         /// <summary>
         ///     Loads the sheet and adds it to <see cref="_loadedSheetOwner" />.
-        ///     If it fails, nothing remains in the scene and the asset is released.
+        ///     On failure, nothing instantiated by this method remains in the scene and the asset is released.
         /// </summary>
         private async Awaitable<Sheet> LoadSheetAsync(
             Type sheetType,
@@ -628,7 +570,7 @@ namespace UnityScreenNavigator
             var assetHandle = await AssetLoader.LoadUntilCanceledAsync<GameObject>(resourceKey,
                 registration.LoadCancellation.Token);
 
-            // The load may finish after the registration is canceled but before its load is canceled.
+            // Registration is canceled first, so the load may finish before it too is canceled.
             if (IsDestroyed || registration.IsCanceled)
             {
                 var cancellationException = CreateRegistrationCanceledException();
@@ -636,7 +578,7 @@ namespace UnityScreenNavigator
                 throw cancellationException;
             }
 
-            // Awake of the sheet may cancel the registration.
+            // The sheet's Awake method may cancel the registration.
             return _loadedSheetOwner.InstantiateAndTrack(assetHandle, sheetType, resourceKey,
                 throwIfCanceledBeforeTracking: () => ThrowIfRegistrationCanceled(registration));
         }
