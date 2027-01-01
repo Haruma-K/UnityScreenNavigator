@@ -265,7 +265,6 @@ namespace UnityScreenNavigator
             _transitionHandler.Begin();
 
             var transitionExceptions = new List<Exception>();
-            var destroyedModals = new List<Modal>();
             try
             {
                 modalId ??= Guid.NewGuid().ToString();
@@ -279,15 +278,8 @@ namespace UnityScreenNavigator
 
                 if (!IsDestroyed)
                 {
-                    if (context.EnterModal != null)
-                    {
-                        _modals.Add(context.ModalId, context.EnterModal);
-                        _orderedModalIds.Add(context.ModalId);
-                    }
-                    else
-                    {
-                        destroyedModals.Add(context.EnterModal);
-                    }
+                    _modals.Add(context.ModalId, context.EnterModal);
+                    _orderedModalIds.Add(context.ModalId);
                 }
             }
             catch (Exception exception)
@@ -296,16 +288,6 @@ namespace UnityScreenNavigator
             }
             finally
             {
-                try
-                {
-                    if (!IsDestroyed)
-                        RemoveDestroyedModals(destroyedModals);
-                }
-                catch (Exception exception)
-                {
-                    transitionExceptions.Add(exception);
-                }
-
                 _transitionHandler.End();
             }
 
@@ -313,32 +295,8 @@ namespace UnityScreenNavigator
                 throw ScreenTransitionExceptionHandler.CreateContainerDestroyedExceptionFromTransitionExceptions(
                     transitionExceptions);
 
-            _loadedModalOwner.CleanupAndReleaseAsync(destroyedModals, () => IsDestroyed).Forget();
-
             ScreenTransitionExceptionHandler.ThrowFlattenedExceptions(transitionExceptions);
-        }
-
-        private void RemoveDestroyedModals(List<Modal> destroyedModals)
-        {
-            for (var i = _orderedModalIds.Count - 1; i >= 0; i--)
-            {
-                var modalId = _orderedModalIds[i];
-                var modal = _modals[modalId];
-                if (modal != null)
-                    continue;
-
-                _modals.Remove(modalId);
-                _orderedModalIds.RemoveAt(i);
-                destroyedModals.Add(modal);
-            }
-
-            if (destroyedModals.Count > 0)
-            {
-                var activeModal = _orderedModalIds.Count > 0 ? _modals[_orderedModalIds.Last()] : null;
-                _backdropHandler.RemoveDestroyedModals(destroyedModals, activeModal);
-                if (activeModal != null)
-                    activeModal.RestoreInteraction();
-            }
+            ThrowIfModalDestroyedExternally();
         }
 
         /// <summary>
@@ -434,6 +392,7 @@ namespace UnityScreenNavigator
             _loadedModalOwner.CleanupAndReleaseAsync(removedModals, () => IsDestroyed).Forget();
 
             ScreenTransitionExceptionHandler.ThrowFlattenedExceptions(transitionExceptions);
+            ThrowIfModalDestroyedExternally();
         }
 
         private void ThrowIfContainerDestroyed()
@@ -446,6 +405,14 @@ namespace UnityScreenNavigator
         {
             _modals.Remove(modalId);
             _orderedModalIds.Remove(modalId);
+        }
+
+        private void ThrowIfModalDestroyedExternally()
+        {
+            foreach (var (modalId, modal) in _modals)
+                if (modal == null)
+                    throw new InvalidOperationException(
+                        $"The modal with id '{modalId}' was destroyed outside the container.");
         }
 
         /// <summary>

@@ -44,11 +44,6 @@ namespace UnityScreenNavigator
                 if (_isContainerDestroyed())
                     return;
 
-                // Check the incoming modal here so the outgoing modal's state can be restored.
-                if (context.EnterModal == null)
-                    throw new InvalidOperationException(
-                        "Cannot push the modal because it was destroyed before the transition was committed.");
-
                 _backdropHandler.PrepareModalEnter(context.EnterModal, context.EnterModalIndex);
             }
             catch
