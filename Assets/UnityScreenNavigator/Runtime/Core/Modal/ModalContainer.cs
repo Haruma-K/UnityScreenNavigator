@@ -79,7 +79,7 @@ namespace UnityScreenNavigator
                 : UnityScreenNavigatorSettings.Instance.ModalBackdropPrefab;
 
             _canvasGroup = gameObject.GetOrAddComponent<CanvasGroup>();
-            _interactable = ScreenContainerTransitionHandler.GetInitialInteractable(_canvasGroup);
+            _interactable = _canvasGroup.interactable;
             _backdropHandler = ModalBackdropHandlerFactory.Create(_backdropStrategy, backdropPrefab);
             _lifecycleHandler = new ModalLifecycleHandler(
                 _callbackReceivers,
@@ -87,21 +87,11 @@ namespace UnityScreenNavigator
                 () => IsDestroyed);
 
             if (!string.IsNullOrWhiteSpace(_name)) Registry.AddName(_name, this);
-            try
-            {
-                _transitionHandler = new ScreenContainerTransitionHandler(this);
+            _transitionHandler = new ScreenContainerTransitionHandler(this);
 
-                // The lock callback can finish a transition and start another one.
-                Registry.AddInstance(this);
-                _transitionHandler.InitializeInteractionLock();
-            }
-            catch
-            {
-                Registry.RemoveInstance(this);
-                Registry.RemoveName(_name, this);
-                Registry.RemoveFromTransformCache(this);
-                throw;
-            }
+            // The lock callback can finish a transition and start another one.
+            Registry.AddInstance(this);
+            _transitionHandler.InitializeInteractionLock();
         }
 
         private void OnDestroy()
@@ -126,25 +116,16 @@ namespace UnityScreenNavigator
             {
                 Registry.RemoveInstance(this);
 
-                ScreenContainerTransitionHandler.PreserveInteractableOnDestroy(_canvasGroup,
-                    _isInteractionLocked ? _interactable : null, () =>
-                    {
-                        // Release preloaded resources after the modals because a modal's Cleanup may call ReleasePreloaded.
-                        ResourcePreloader.ReleaseAllPreloadedResources();
-                        _destroyCancellation.CancelAndLogException();
+                // Release preloaded resources after the modals because a modal's Cleanup may call ReleasePreloaded.
+                ResourcePreloader.ReleaseAllPreloadedResources();
+                _destroyCancellation.CancelAndLogException();
 
-                        try
-                        {
-                            // The transition handler is null if Awake failed before creating it.
-                            _transitionHandler?.End();
-                        }
-                        finally
-                        {
-                            if (_isInteractionLocked &&
-                                !ScreenContainerTransitionHandler.HasRegisteredContainerUsingCanvasGroup(_canvasGroup))
-                                ((IScreenContainer)this).SetInteractionLocked(false);
-                        }
-                    });
+                // The transition handler is null if Awake failed before creating it.
+                _transitionHandler?.End();
+
+                // Restore the CanvasGroup when only the container component is destroyed.
+                if (_isInteractionLocked)
+                    ((IScreenContainer)this).SetInteractionLocked(false);
             }
         }
 
@@ -163,12 +144,6 @@ namespace UnityScreenNavigator
             }
         }
 
-        internal bool LocksCanvasGroup(CanvasGroup canvasGroup) =>
-            _isInteractionLocked && _canvasGroup == canvasGroup;
-
-        internal bool UsesCanvasGroup(CanvasGroup canvasGroup) =>
-            !IsDestroyed && _canvasGroup == canvasGroup;
-
         void IScreenContainer.SetInteractionLocked(bool locked)
         {
             _isInteractionLocked = locked;
@@ -178,8 +153,7 @@ namespace UnityScreenNavigator
         private void UpdateCanvasGroupInteractable()
         {
             if (_canvasGroup != null)
-                _canvasGroup.interactable = _interactable && !_isInteractionLocked &&
-                                            !ScreenContainerTransitionHandler.IsCanvasGroupInteractionLocked(_canvasGroup);
+                _canvasGroup.interactable = _interactable && !_isInteractionLocked;
         }
 
         /// <summary>
@@ -285,10 +259,6 @@ namespace UnityScreenNavigator
             if (resourceKey == null)
                 throw new ArgumentNullException(nameof(resourceKey));
 
-            if (IsInTransition)
-                throw new InvalidOperationException(
-                    "Cannot transition because the screen is already in transition.");
-
             if (modalId != null && _modals.ContainsKey(modalId))
                 throw new ArgumentException($"The modal with id '{modalId}' already exists.", nameof(modalId));
 
@@ -336,7 +306,7 @@ namespace UnityScreenNavigator
                     transitionExceptions.Add(exception);
                 }
 
-                _transitionHandler.End(transitionExceptions);
+                _transitionHandler.End();
             }
 
             if (IsDestroyed)
@@ -424,10 +394,6 @@ namespace UnityScreenNavigator
                 throw new ArgumentOutOfRangeException(nameof(popCount), popCount,
                     "Cannot transition because the modal count is less than the pop count.");
 
-            if (IsInTransition)
-                throw new InvalidOperationException(
-                    "Cannot transition because the screen is already in transition.");
-
             _transitionHandler.Begin();
 
             var transitionExceptions = new List<Exception>();
@@ -457,7 +423,7 @@ namespace UnityScreenNavigator
             }
             finally
             {
-                _transitionHandler.End(transitionExceptions);
+                _transitionHandler.End();
             }
 
             if (IsDestroyed)
