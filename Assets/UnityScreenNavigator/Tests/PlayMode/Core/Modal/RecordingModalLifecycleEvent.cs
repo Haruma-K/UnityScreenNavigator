@@ -16,24 +16,17 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Modal
             _listenerName = listenerName;
         }
 
-        public Task InitializeCompletion { get; set; } = Task.CompletedTask;
-        public Task WillPushEnterCompletion { get; set; } = Task.CompletedTask;
-        public Task WillPushExitCompletion { get; set; } = Task.CompletedTask;
-        public Task WillPopEnterCompletion { get; set; } = Task.CompletedTask;
-        public Task WillPopExitCompletion { get; set; } = Task.CompletedTask;
-        public Task CleanupCompletion { get; set; } = Task.CompletedTask;
-
         /// <summary>
         ///     The recorded event, such as "home.WillPushEnter", that throws an exception.
         /// </summary>
         public string FailingEvent { get; set; }
 
-        public Awaitable InitializeAsync() => RecordAsync("Initialize", InitializeCompletion);
-        public Awaitable WillPushEnterAsync() => RecordAsync("WillPushEnter", WillPushEnterCompletion);
-        public Awaitable WillPushExitAsync() => RecordAsync("WillPushExit", WillPushExitCompletion);
-        public Awaitable WillPopEnterAsync() => RecordAsync("WillPopEnter", WillPopEnterCompletion);
-        public Awaitable WillPopExitAsync() => RecordAsync("WillPopExit", WillPopExitCompletion);
-        public Awaitable CleanupAsync() => RecordAsync("Cleanup", CleanupCompletion);
+        public Awaitable InitializeAsync() => RecordAsync("Initialize", Task.CompletedTask);
+        public Awaitable WillPushEnterAsync() => RecordAsync("WillPushEnter", Task.CompletedTask);
+        public Awaitable WillPushExitAsync() => RecordAsync("WillPushExit", Task.CompletedTask);
+        public Awaitable WillPopEnterAsync() => RecordAsync("WillPopEnter", Task.CompletedTask);
+        public Awaitable WillPopExitAsync() => RecordAsync("WillPopExit", Task.CompletedTask);
+        public Awaitable CleanupAsync() => RecordAsync("Cleanup", Task.CompletedTask);
         public void DidPushEnter() => Record(nameof(DidPushEnter));
         public void DidPushExit() => Record(nameof(DidPushExit));
         public void DidPopEnter() => Record(nameof(DidPopEnter));

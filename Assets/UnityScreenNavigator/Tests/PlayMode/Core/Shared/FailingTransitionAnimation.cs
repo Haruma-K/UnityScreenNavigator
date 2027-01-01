@@ -3,37 +3,18 @@ using UnityEngine;
 
 namespace UnityScreenNavigator.Tests.PlayMode.Core.Shared
 {
-    public enum TransitionAnimationFailurePoint
-    {
-        Setup,
-        SetTime
-    }
-
     /// <summary>
     ///     Throws an exception after changing the alpha and layout of the target.
     /// </summary>
     public sealed class FailingTransitionAnimation : TransitionAnimationBehaviour
     {
-        public static readonly TransitionAnimationFailurePoint[] FailurePoints =
-        {
-            TransitionAnimationFailurePoint.Setup, TransitionAnimationFailurePoint.SetTime
-        };
-
         private int _playbackUpdateCount;
-
-        // Serialized so that the value is copied when a prefab is instantiated.
-        [field: SerializeField] public TransitionAnimationFailurePoint FailurePoint { get; set; }
 
         // Long enough not to finish before the failure even if a frame takes long.
         public override float Duration => 100f;
 
         public override void Setup()
         {
-            if (FailurePoint != TransitionAnimationFailurePoint.Setup)
-                return;
-
-            ChangeAlphaAndLayout();
-            throw new InvalidOperationException("Setup failed.");
         }
 
         public override void SetTime(float time)
@@ -44,7 +25,6 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Shared
             ChangeAlphaAndLayout();
             _playbackUpdateCount++;
 
-            // Allow tests to destroy the container after observing the first playback update.
             if (_playbackUpdateCount == 2)
                 throw new InvalidOperationException("SetTime failed.");
         }

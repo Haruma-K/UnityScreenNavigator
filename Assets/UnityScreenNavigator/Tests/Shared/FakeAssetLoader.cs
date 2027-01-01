@@ -19,11 +19,6 @@ namespace UnityScreenNavigator.Tests.Shared
         /// </summary>
         public bool CompletesImmediately { get; set; } = true;
 
-        /// <summary>
-        ///     If true, the pending loads keep waiting even if they are canceled.
-        /// </summary>
-        public bool IgnoresCancellation { get; set; }
-
         internal bool CompletesDuringCancellation { get; set; }
 
         public void Register(string key, GameObject prefab)
@@ -48,7 +43,7 @@ namespace UnityScreenNavigator.Tests.Shared
             _loadCounts[key] = LoadCount(key) + 1;
 
             if (!CompletesImmediately)
-                await WaitForCompletionAsync(key, IgnoresCancellation ? CancellationToken.None : cancellationToken);
+                await WaitForCompletionAsync(key, cancellationToken);
 
             if (!(_prefabs.GetValueOrDefault(key) is T asset))
                 throw new InvalidOperationException($"No {typeof(T).Name} prefab registered for '{key}'.");

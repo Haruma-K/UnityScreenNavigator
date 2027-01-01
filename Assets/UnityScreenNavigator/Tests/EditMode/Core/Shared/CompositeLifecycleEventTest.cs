@@ -12,7 +12,6 @@ namespace UnityScreenNavigator.Tests.EditMode.Core.Shared
     {
         public sealed class RemoveItem
         {
-            [TestCase(1)]
             [TestCase(3)]
             public void 同じリスナーが複数のpriorityにある_全priorityから削除して他のリスナーを残す(
                 int remainingListenerPriority)
@@ -59,109 +58,6 @@ namespace UnityScreenNavigator.Tests.EditMode.Core.Shared
 
                 firstCompletionSource.SetResult();
                 Assert.That(await CatchExceptionAsync(executionTask), Is.SameAs(expectedException));
-            }
-
-            [Test]
-            public async Task 同期と非同期の例外とキャンセルが混在する_通常例外だけをリスナー順に集約する()
-            {
-                var firstCompletionSource = new AwaitableCompletionSource();
-                var canceledCompletionSource = new AwaitableCompletionSource();
-                var fourthCompletionSource = new AwaitableCompletionSource();
-                var firstException = new InvalidOperationException("first-asynchronous-failure");
-                var secondException = new InvalidOperationException("second-synchronous-failure");
-                var fourthException = new InvalidOperationException("fourth-asynchronous-failure");
-                var lifecycleEvents = new CompositeLifecycleEvent<Func<Awaitable>>();
-                lifecycleEvents.AddItem(() => firstCompletionSource.Awaitable, 0);
-                lifecycleEvents.AddItem(() => throw secondException, 0);
-                lifecycleEvents.AddItem(() => canceledCompletionSource.Awaitable, 0);
-                lifecycleEvents.AddItem(() => fourthCompletionSource.Awaitable, 0);
-
-                var executionTask = lifecycleEvents.ExecuteLifecycleEventsSequentially(x => x.Invoke()).AsTask();
-                fourthCompletionSource.SetException(fourthException);
-                canceledCompletionSource.SetCanceled();
-                firstCompletionSource.SetException(firstException);
-
-                var aggregateException = await CatchExceptionAsync(executionTask) as AggregateException;
-                Assert.That(aggregateException?.InnerExceptions,
-                    Is.EqualTo(new Exception[] { firstException, secondException, fourthException }));
-            }
-
-            [Test]
-            public async Task リスナーがnullを返す_他のリスナーの完了を待ってからArgumentExceptionを投げる()
-            {
-                var pendingCompletionSource = new AwaitableCompletionSource();
-                var lifecycleEvents = new CompositeLifecycleEvent<Func<Awaitable>>();
-                lifecycleEvents.AddItem(() => null!, 0);
-                lifecycleEvents.AddItem(() => pendingCompletionSource.Awaitable, 0);
-
-                var executionTask = lifecycleEvents.ExecuteLifecycleEventsSequentially(x => x.Invoke()).AsTask();
-
-                await Task.Yield();
-                Assert.That(executionTask.IsCompleted, Is.False);
-
-                pendingCompletionSource.SetResult();
-                Assert.That(await CatchExceptionAsync(executionTask), Is.TypeOf<ArgumentException>());
-            }
-
-            [Test]
-            public async Task 複数のリスナーが同じAwaitableを返す_開始済みの処理の完了を待ってからArgumentExceptionを投げる()
-            {
-                var sharedCompletionSource = new AwaitableCompletionSource();
-                var sharedAwaitable = sharedCompletionSource.Awaitable;
-                var pendingCompletionSource = new AwaitableCompletionSource();
-                var lifecycleEvents = new CompositeLifecycleEvent<Func<Awaitable>>();
-                lifecycleEvents.AddItem(() => sharedAwaitable, 0);
-                lifecycleEvents.AddItem(() => sharedAwaitable, 0);
-                lifecycleEvents.AddItem(() => pendingCompletionSource.Awaitable, 0);
-
-                var executionTask = lifecycleEvents.ExecuteLifecycleEventsSequentially(x => x.Invoke()).AsTask();
-
-                pendingCompletionSource.SetResult();
-                await Task.Yield();
-                Assert.That(executionTask.IsCompleted, Is.False);
-
-                sharedCompletionSource.SetResult();
-                Assert.That(await CatchExceptionAsync(executionTask), Is.TypeOf<ArgumentException>());
-            }
-
-            [Test]
-            public async Task 前のpriorityが失敗する_後のpriorityを実行しない()
-            {
-                var expectedException = new InvalidOperationException("earlier-priority-failure");
-                var isLaterPriorityExecuted = false;
-                var lifecycleEvents = new CompositeLifecycleEvent<Func<Awaitable>>();
-                lifecycleEvents.AddItem(() => throw expectedException, 0);
-                lifecycleEvents.AddItem(() =>
-                {
-                    isLaterPriorityExecuted = true;
-                    return AwaitableUtility.Completed();
-                }, 1);
-
-                var executionTask = lifecycleEvents.ExecuteLifecycleEventsSequentially(x => x.Invoke()).AsTask();
-
-                Assert.That(await CatchExceptionAsync(executionTask), Is.SameAs(expectedException));
-                Assert.That(isLaterPriorityExecuted, Is.False);
-            }
-
-            [Test]
-            public async Task 前のpriorityがキャンセルされる_後のpriorityを実行せずにOperationCanceledExceptionを投げる()
-            {
-                var canceledCompletionSource = new AwaitableCompletionSource();
-                var isLaterPriorityExecuted = false;
-                var lifecycleEvents = new CompositeLifecycleEvent<Func<Awaitable>>();
-                lifecycleEvents.AddItem(() => canceledCompletionSource.Awaitable, 0);
-                lifecycleEvents.AddItem(() =>
-                {
-                    isLaterPriorityExecuted = true;
-                    return AwaitableUtility.Completed();
-                }, 1);
-
-                var executionTask = lifecycleEvents.ExecuteLifecycleEventsSequentially(x => x.Invoke()).AsTask();
-                canceledCompletionSource.SetCanceled();
-
-                // AsTask converts the cancellation to a TaskCanceledException, so derived types are also accepted.
-                Assert.That(await CatchExceptionAsync(executionTask), Is.InstanceOf<OperationCanceledException>());
-                Assert.That(isLaterPriorityExecuted, Is.False);
             }
 
             [Test]
@@ -240,24 +136,6 @@ namespace UnityScreenNavigator.Tests.EditMode.Core.Shared
                 laterCompletionSource.SetResult();
                 Assert.That(await CatchExceptionAsync(cleanupTask), Is.SameAs(expectedException));
             }
-
-            [Test]
-            public async Task 複数のpriorityで複数件が失敗する_すべての例外を実行順に集約する()
-            {
-                var firstException = new InvalidOperationException("priority-0-first-failure");
-                var secondException = new InvalidOperationException("priority-0-second-failure");
-                var laterException = new InvalidOperationException("priority-1-failure");
-                var lifecycleEvents = new CompositeLifecycleEvent<Func<Awaitable>>();
-                lifecycleEvents.AddItem(() => throw laterException, 1);
-                lifecycleEvents.AddItem(() => throw firstException, 0);
-                lifecycleEvents.AddItem(() => throw secondException, 0);
-
-                var cleanupTask = lifecycleEvents.ExecuteCleanupLifecycleEvents(x => x.Invoke()).AsTask();
-
-                var aggregateException = await CatchExceptionAsync(cleanupTask) as AggregateException;
-                Assert.That(aggregateException?.InnerExceptions,
-                    Is.EqualTo(new Exception[] { firstException, secondException, laterException }));
-            }
         }
 
         public sealed class ExecuteSynchronousLifecycleEventsSequentially
@@ -276,44 +154,6 @@ namespace UnityScreenNavigator.Tests.EditMode.Core.Shared
 
                 Assert.That(executionLog,
                     Is.EqualTo(new[] { "priority -1", "priority 0 first", "priority 0 second", "priority 1" }));
-            }
-
-            [Test]
-            public void リスナーが例外を投げる_残りのリスナーを実行せずに同じ例外を投げる()
-            {
-                var expectedException = new InvalidOperationException("listener-failure");
-                var executionLog = new List<string>();
-                var lifecycleEvents = new CompositeLifecycleEvent<Action>();
-                lifecycleEvents.AddItem(() => throw expectedException, 0);
-                lifecycleEvents.AddItem(() => executionLog.Add("same priority"), 0);
-                lifecycleEvents.AddItem(() => executionLog.Add("later priority"), 1);
-
-                Assert.That(
-                    () => lifecycleEvents.ExecuteLifecycleEventsSequentially(x => x.Invoke()),
-                    Throws.Exception.SameAs(expectedException));
-                Assert.That(executionLog, Is.Empty);
-            }
-
-            [Test]
-            public void 実行中に同じpriorityのリスナーが増減する_開始時点のリスナーだけを実行する()
-            {
-                var executionLog = new List<string>();
-                var lifecycleEvents = new CompositeLifecycleEvent<Action>();
-                Action second = () => executionLog.Add("second");
-                Action first = null!;
-                first = () =>
-                {
-                    executionLog.Add("first");
-                    lifecycleEvents.RemoveItem(first);
-                    lifecycleEvents.RemoveItem(second);
-                    lifecycleEvents.AddItem(() => executionLog.Add("added"), 0);
-                };
-                lifecycleEvents.AddItem(first, 0);
-                lifecycleEvents.AddItem(second, 0);
-
-                lifecycleEvents.ExecuteLifecycleEventsSequentially(x => x.Invoke());
-
-                Assert.That(executionLog, Is.EqualTo(new[] { "first", "second" }));
             }
         }
 

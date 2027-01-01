@@ -16,8 +16,6 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Sheet
             _listenerName = listenerName;
         }
 
-        public Task InitializeCompletion { get; set; } = Task.CompletedTask;
-        public Task WillEnterCompletion { get; set; } = Task.CompletedTask;
         public Task WillExitCompletion { get; set; } = Task.CompletedTask;
         public Task CleanupCompletion { get; set; } = Task.CompletedTask;
 
@@ -26,8 +24,8 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Sheet
         /// </summary>
         public string FailingEvent { get; set; }
 
-        public Awaitable InitializeAsync() => RecordAsync("Initialize", InitializeCompletion);
-        public Awaitable WillEnterAsync() => RecordAsync("WillEnter", WillEnterCompletion);
+        public Awaitable InitializeAsync() => RecordAsync("Initialize", Task.CompletedTask);
+        public Awaitable WillEnterAsync() => RecordAsync("WillEnter", Task.CompletedTask);
         public Awaitable WillExitAsync() => RecordAsync("WillExit", WillExitCompletion);
         public Awaitable CleanupAsync() => RecordAsync("Cleanup", CleanupCompletion);
         public void DidEnter() => Record(nameof(DidEnter));
