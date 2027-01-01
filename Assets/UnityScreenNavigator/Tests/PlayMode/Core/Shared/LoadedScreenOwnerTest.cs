@@ -170,6 +170,7 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Shared
                 var release = owner.CleanupAndReleaseAsync(page, () => isDestroyed);
                 try
                 {
+                    Assert.That(cleanupCalls, Is.EqualTo(1));
                     isDestroyed = true;
                     WithCleanupOnDestroy(() => owner.ReleaseAllInHistoryOrder(new[] { page }));
                     Assert.That(releases, Is.EqualTo(1));

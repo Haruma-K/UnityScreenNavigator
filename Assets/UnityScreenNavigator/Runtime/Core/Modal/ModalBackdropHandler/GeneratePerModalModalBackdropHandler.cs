@@ -42,14 +42,5 @@ namespace UnityScreenNavigator
             _backdropsByModal.Remove(modal);
             Object.Destroy(backdrop.gameObject);
         }
-
-        public void DestroyAllBackdrops()
-        {
-            foreach (var backdrop in _backdropsByModal.Values)
-                if (backdrop != null)
-                    Object.Destroy(backdrop.gameObject);
-
-            _backdropsByModal.Clear();
-        }
     }
 }

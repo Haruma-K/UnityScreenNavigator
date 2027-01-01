@@ -2101,22 +2101,6 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Sheet
             private static readonly bool[] CleanupSettings = { false, true };
 
             [Test]
-            public async Task 登録完了後に一度も有効にせず破棄する_登録したシートのアセットを解放する()
-            {
-                var container = _scene.CreateContainer<SheetContainer>(c => c.AssetLoader = _scene.AssetLoader,
-                    activate: false);
-                _scene.CreatePrefab("home");
-                await TransitionWaiter.WaitAsync(container.Register("home", sheetId: "home"));
-                Assert.That(container.Sheets.ContainsKey("home"), Is.True);
-                Assert.That(_scene.AssetLoader.ReleaseCount("home"), Is.Zero);
-
-                await DestroyContainerAsync(container);
-                await Awaitable.NextFrameAsync();
-
-                Assert.That(_scene.AssetLoader.ReleaseCount("home"), Is.EqualTo(1));
-            }
-
-            [Test]
             public async Task シートを保持している_設定に従って後始末し全アセットを解放する(
                 [ValueSource(nameof(CleanupSettings))] bool callCleanup)
             {

@@ -35,7 +35,6 @@ namespace UnityScreenNavigator
         private bool _interactable;
         private bool _isInteractionLocked;
         private bool _isDestroyed;
-        private bool _isWatchingForDestructionBeforeAwake;
         private SheetLifecycleHandler _lifecycleHandler;
         private ScreenContainerTransitionHandler _transitionHandler;
         public static IReadOnlyList<SheetContainer> Instances => Registry.Instances;
@@ -115,10 +114,6 @@ namespace UnityScreenNavigator
 
         private void OnDestroy()
         {
-            // The watcher can also report destruction if Awake and OnDestroy occur in the same frame.
-            if (_isDestroyed)
-                return;
-
             _isDestroyed = true;
             _sheets.Clear();
             _sheetNameToIds.Clear();
@@ -238,12 +233,6 @@ namespace UnityScreenNavigator
             if (_sheets.ContainsKey(sheetId) || _registeringSheetIds.Contains(sheetId))
                 throw new ArgumentException($"The sheet with id '{sheetId}' already exists.", nameof(sheetId));
 
-            if (!IsDestroyed && !didAwake && !_isWatchingForDestructionBeforeAwake)
-            {
-                _isWatchingForDestructionBeforeAwake = true;
-                MonoBehaviourDestroyedEventDispatcher.WatchBeforeAwake(this, OnDestroy);
-            }
-
             _registeringSheetIds.Add(sheetId);
             try
             {
@@ -285,8 +274,6 @@ namespace UnityScreenNavigator
             catch
             {
                 RemoveFromRegisteredSheets(context);
-                // Hide the sheet now because it is not destroyed until Cleanup finishes.
-                _loadedSheetOwner.Hide(context.Sheet);
                 _loadedSheetOwner.CleanupAndReleaseAsync(context.Sheet, () => IsDestroyed).Forget();
                 throw;
             }
