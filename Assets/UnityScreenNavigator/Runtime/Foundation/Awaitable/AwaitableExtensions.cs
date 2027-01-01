@@ -31,33 +31,6 @@ namespace UnityScreenNavigator
             return WaitForAll(inputAwaitables);
         }
 
-        // Unity discards exceptions from unawaited Awaitables, so log the exception before rethrowing it.
-        internal static async Awaitable LogExceptionsAndRethrow(this Awaitable operation)
-        {
-            try
-            {
-                await operation;
-            }
-            catch (Exception exception)
-            {
-                Debug.LogException(exception);
-                throw;
-            }
-        }
-
-        internal static async Awaitable<T> LogExceptionsAndRethrow<T>(this Awaitable<T> operation)
-        {
-            try
-            {
-                return await operation;
-            }
-            catch (Exception exception)
-            {
-                Debug.LogException(exception);
-                throw;
-            }
-        }
-
         /// <summary>
         ///     Unity discards exceptions if no one awaits the <see cref="Awaitable" />, so log them before rethrowing.
         ///     Cancellation due to container destruction is expected during normal scene unloads and is not logged.
@@ -102,8 +75,8 @@ namespace UnityScreenNavigator
             }
         }
 
-        // Both Forget overloads consume their input. The callback may run inline or on the completion thread.
-        internal static void Forget(this Awaitable awaitable, Action<Exception>? onException = null)
+        // Forget consumes its input.
+        internal static void Forget(this Awaitable awaitable)
         {
             if (awaitable == null)
                 throw new ArgumentNullException(nameof(awaitable));
@@ -121,30 +94,7 @@ namespace UnityScreenNavigator
                 }
                 catch (Exception exception)
                 {
-                    ReportException(exception, onException);
-                }
-            }
-        }
-
-        internal static void Forget<T>(this Awaitable<T> awaitable, Action<Exception>? onException = null)
-        {
-            if (awaitable == null)
-                throw new ArgumentNullException(nameof(awaitable));
-
-            ObserveCompletion();
-
-            async void ObserveCompletion()
-            {
-                try
-                {
-                    await awaitable;
-                }
-                catch (OperationCanceledException)
-                {
-                }
-                catch (Exception exception)
-                {
-                    ReportException(exception, onException);
+                    Debug.LogException(exception);
                 }
             }
         }
@@ -204,30 +154,67 @@ namespace UnityScreenNavigator
             }
         }
 
+        /// <summary>
+        ///     Returns the exception that <see cref="WhenAll" /> would throw for the collected exceptions.
+        ///     If there are no exceptions, it returns <c>null</c>.
+        /// </summary>
+        internal static Exception? CombineExceptions(IReadOnlyList<Exception> exceptions)
+        {
+            if (exceptions == null)
+                return null;
+
+            Exception? firstFault = null;
+            OperationCanceledException? firstCancellation = null;
+            List<Exception>? faults = null;
+            for (var index = 0; index < exceptions.Count; index++)
+            {
+                var exception = exceptions[index];
+                if (exception is OperationCanceledException cancellation)
+                {
+                    firstCancellation ??= cancellation;
+                }
+                else if (firstFault == null)
+                {
+                    firstFault = exception;
+                }
+                else
+                {
+                    faults ??= new List<Exception> { firstFault };
+                    faults.Add(exception);
+                }
+            }
+
+            if (faults != null)
+                return new AggregateException(faults);
+
+            return firstFault ?? firstCancellation;
+        }
+
+        /// <summary>
+        ///     Throws the collected exceptions by the same rules as <see cref="WhenAll" />.
+        /// </summary>
+        internal static void ThrowCollectedExceptions(IReadOnlyList<Exception> exceptions)
+        {
+            var exception = CombineExceptions(exceptions);
+            if (exception != null)
+                ExceptionDispatchInfo.Capture(exception).Throw();
+        }
+
         private static async Awaitable WaitForAll(Awaitable[] awaitables)
         {
             var observedCompletions = new Awaitable<Exception?>[awaitables.Length];
             for (var index = 0; index < awaitables.Length; index++)
                 observedCompletions[index] = ObserveException(awaitables[index]);
 
-            var faults = new List<Exception>();
-            OperationCanceledException? firstCancellation = null;
+            var exceptions = new List<Exception>();
             foreach (var observedCompletion in observedCompletions)
             {
                 var observedException = await observedCompletion;
-                if (observedException is OperationCanceledException cancellation)
-                    firstCancellation ??= cancellation;
-                else if (observedException != null)
-                    faults.Add(observedException);
+                if (observedException != null)
+                    exceptions.Add(observedException);
             }
 
-            if (faults.Count > 1)
-                throw new AggregateException(faults);
-
-            if (faults.Count == 1)
-                ExceptionDispatchInfo.Capture(faults[0]).Throw();
-            else if (firstCancellation != null)
-                ExceptionDispatchInfo.Capture(firstCancellation).Throw();
+            ThrowCollectedExceptions(exceptions);
         }
 
         private static async Awaitable<Exception?> ObserveException(Awaitable awaitable)
@@ -240,24 +227,6 @@ namespace UnityScreenNavigator
             catch (Exception exception)
             {
                 return exception;
-            }
-        }
-
-        private static void ReportException(Exception exception, Action<Exception>? onException)
-        {
-            if (onException == null)
-            {
-                Debug.LogException(exception);
-                return;
-            }
-
-            try
-            {
-                onException(exception);
-            }
-            catch (Exception callbackException)
-            {
-                Debug.LogException(callbackException);
             }
         }
     }

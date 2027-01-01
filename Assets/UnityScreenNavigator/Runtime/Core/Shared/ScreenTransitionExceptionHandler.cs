@@ -9,12 +9,12 @@ namespace UnityScreenNavigator
     internal static class ScreenTransitionExceptionHandler
     {
         /// <summary>
-        ///     Throws the exception returned by <see cref="LifecycleEventExecutor.CombineExceptions" />,
+        ///     Throws the exception returned by <see cref="AwaitableExtensions.CombineExceptions" />,
         ///     flattening it if it is an <see cref="AggregateException" />.
         /// </summary>
         internal static void ThrowFlattenedExceptions(IReadOnlyList<Exception> exceptions)
         {
-            var exception = LifecycleEventExecutor.CombineExceptions(exceptions);
+            var exception = AwaitableExtensions.CombineExceptions(exceptions);
             if (exception == null)
                 return;
 
