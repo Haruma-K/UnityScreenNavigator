@@ -35,6 +35,7 @@ namespace UnityScreenNavigator
         private bool _interactable;
         private bool _isInteractionLocked;
         private bool _isDestroyed;
+        private bool _isUnregisteringSheets;
         private SheetLifecycleHandler _lifecycleHandler;
         private ScreenContainerTransitionHandler _transitionHandler;
         public static IReadOnlyList<SheetContainer> Instances => Registry.Instances;
@@ -315,6 +316,8 @@ namespace UnityScreenNavigator
             if (IsDestroyed)
                 throw new InvalidOperationException("Cannot transition because the container has been destroyed.");
 
+            ThrowIfUnregisteringSheets();
+
             if (!_sheetNameToIds.TryGetValue(resourceKey, out var sheetIds))
                 throw new ArgumentException($"The sheet with resource key '{resourceKey}' is not registered.",
                     nameof(resourceKey));
@@ -327,6 +330,8 @@ namespace UnityScreenNavigator
         {
             if (IsDestroyed)
                 throw new InvalidOperationException("Cannot transition because the container has been destroyed.");
+
+            ThrowIfUnregisteringSheets();
 
             if (_registeringSheetIds.Contains(sheetId))
                 throw new InvalidOperationException(
@@ -371,6 +376,8 @@ namespace UnityScreenNavigator
         {
             if (IsDestroyed)
                 throw new InvalidOperationException("Cannot transition because the container has been destroyed.");
+
+            ThrowIfUnregisteringSheets();
 
             if (ActiveSheetId == null)
                 throw new InvalidOperationException(
@@ -419,10 +426,12 @@ namespace UnityScreenNavigator
         }
 
         /// <summary>
-        ///     Destroys and releases all sheets.
+        ///     Waits for Cleanup on registered sheets before destroying and releasing them.
         /// </summary>
-        /// <exception cref="InvalidOperationException">A transition or registration is in progress.</exception>
-        public void UnregisterAll()
+        /// <exception cref="InvalidOperationException">
+        ///     A transition, registration, or unregistration is in progress.
+        /// </exception>
+        public Awaitable UnregisterAll()
         {
             if (_transitionHandler?.IsInTransition == true)
                 throw new InvalidOperationException("Cannot unregister sheets while a transition is in progress.");
@@ -430,11 +439,37 @@ namespace UnityScreenNavigator
             if (_registeringSheetIds.Count > 0)
                 throw new InvalidOperationException("Cannot unregister sheets while a registration is in progress.");
 
-            // Clear the registrations first because Cleanup may register a sheet with the same ID.
-            _sheets.Clear();
-            _sheetNameToIds.Clear();
-            ActiveSheetId = null;
-            _loadedSheetOwner.ReleaseAllAfterStartingCleanup();
+            ThrowIfUnregisteringSheets();
+
+            return UnregisterAllAsync().LogContainerOperationExceptionsAndRethrow(() => IsDestroyed);
+        }
+
+        private async Awaitable UnregisterAllAsync()
+        {
+            _isUnregisteringSheets = true;
+            try
+            {
+                var registeredSheets = _sheets.Values.ToArray();
+
+                // Clear the registrations first because Cleanup may register a sheet with the same ID.
+                _sheets.Clear();
+                _sheetNameToIds.Clear();
+                ActiveSheetId = null;
+
+                // Failed registrations have already started Cleanup.
+                _loadedSheetOwner.ReleaseAllExcept(registeredSheets);
+                await _loadedSheetOwner.CleanupAllAndReleaseAsync(registeredSheets, () => IsDestroyed);
+            }
+            finally
+            {
+                _isUnregisteringSheets = false;
+            }
+        }
+
+        private void ThrowIfUnregisteringSheets()
+        {
+            if (_isUnregisteringSheets)
+                throw new InvalidOperationException("Sheets are being unregistered.");
         }
 
         /// <summary>

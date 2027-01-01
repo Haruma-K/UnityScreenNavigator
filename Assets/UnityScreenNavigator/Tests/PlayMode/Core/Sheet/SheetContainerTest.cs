@@ -1405,7 +1405,7 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Sheet
                 var willEnter = HoldWillEnter(container.Sheets["home"]);
                 var transition = container.Show("home", playAnimation: false);
 
-                Assert.Throws<InvalidOperationException>(container.UnregisterAll);
+                Assert.Throws<InvalidOperationException>(() => container.UnregisterAll());
 
                 willEnter.SetResult(true);
                 await TransitionWaiter.WaitAsync(transition);
@@ -1849,7 +1849,7 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Sheet
                 home.AddLifecycleEvent(onWillExit: () => willExit.Awaitable);
                 var transition = container.Hide(playAnimation: false);
 
-                Assert.Throws<InvalidOperationException>(container.UnregisterAll);
+                Assert.Throws<InvalidOperationException>(() => container.UnregisterAll());
 
                 willExit.SetResult();
                 await TransitionWaiter.WaitAsync(transition);
@@ -1973,7 +1973,7 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Sheet
         public sealed class UnregisterAll : SheetContainerTest
         {
             [Test]
-            public async Task 表示中と非表示のシートがある_後始末の完了を待たずに全シートを解放して登録情報を消す()
+            public async Task Cleanupを保留している_完了を待ってから全シートを解放する()
             {
                 var container = CreateContainer();
                 await RegisterSheetsAsync(container, "home", "details");
@@ -1983,37 +1983,43 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Sheet
                 var homeObject = home.gameObject;
                 var detailsObject = details.gameObject;
                 var eventLog = new List<string>();
-                home.AddLifecycleEvent(new RecordingSheetLifecycleEvent(eventLog, "home"));
-                details.AddLifecycleEvent(new RecordingSheetLifecycleEvent(eventLog, "details"));
                 var cleanup = new TaskCompletionSource<bool>();
-                var releasesAtCleanup = -1;
-                details.AddLifecycleEvent(onCleanup: async () =>
+                home.AddLifecycleEvent(new RecordingSheetLifecycleEvent(eventLog, "home"));
+                details.AddLifecycleEvent(new RecordingSheetLifecycleEvent(eventLog, "details")
                 {
-                    releasesAtCleanup = _scene.AssetLoader.ReleasedKeys.Count;
-                    await cleanup.Task;
+                    CleanupCompletion = cleanup.Task
                 });
                 var settings = UnityScreenNavigatorSettings.Instance;
                 var previousCallCleanup = settings.CallCleanupWhenDestroy;
                 try
                 {
-                    settings.CallCleanupWhenDestroy = true;
-                    container.UnregisterAll();
+                    settings.CallCleanupWhenDestroy = false;
+                    var unregistration = container.UnregisterAll().AsTask();
+                    await Awaitable.NextFrameAsync();
 
-                    Assert.That(eventLog, Is.EquivalentTo(new[] { "home.Cleanup", "details.Cleanup" }));
-                    Assert.That(releasesAtCleanup, Is.Zero);
-                    Assert.That(_scene.AssetLoader.ReleasedKeys, Is.EquivalentTo(new[] { "home", "details" }));
+                    Assert.That(eventLog, Does.Contain("details.Cleanup"));
+                    Assert.That(unregistration.IsCompleted, Is.False);
+                    Assert.That(_scene.AssetLoader.ReleasedKeys, Is.Empty);
                     Assert.That(container.Sheets, Is.Empty);
                     Assert.That(container.ActiveSheetId, Is.Null);
                     Assert.That(container.ActiveSheet, Is.Null);
-                    Assert.That(home != null && details != null, Is.True);
-                    await TransitionWaiter.WaitUntilAsync(() => homeObject == null && detailsObject == null,
-                        "both unregistered sheet GameObjects to be destroyed");
+                    Assert.That(homeObject != null && detailsObject != null, Is.True);
+
+                    cleanup.SetResult(true);
+                    await TransitionWaiter.WaitAsync(unregistration);
                 }
                 finally
                 {
                     settings.CallCleanupWhenDestroy = previousCallCleanup;
-                    cleanup.SetResult(true);
+                    cleanup.TrySetResult(true);
                 }
+
+                Assert.That(eventLog, Is.EquivalentTo(new[] { "home.Cleanup", "details.Cleanup" }));
+                Assert.That(_scene.AssetLoader.ReleasedKeys, Is.EquivalentTo(new[] { "home", "details" }));
+                await TransitionWaiter.WaitUntilAsync(() => homeObject == null && detailsObject == null,
+                    "both unregistered sheet GameObjects to be destroyed");
+                await TransitionWaiter.WaitForFailureAsync<ArgumentException>(
+                    () => container.ShowByResourceKey("home", playAnimation: false));
             }
 
             [Test]
@@ -2029,34 +2035,50 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Sheet
                         return AwaitableUtility.Completed();
                     });
 
-                var settings = UnityScreenNavigatorSettings.Instance;
-                var previousCallCleanup = settings.CallCleanupWhenDestroy;
-                try
-                {
-                    settings.CallCleanupWhenDestroy = true;
-                    container.UnregisterAll();
-                }
-                finally
-                {
-                    settings.CallCleanupWhenDestroy = previousCallCleanup;
-                }
+                var unregistration = container.UnregisterAll().AsTask();
 
                 Assert.That(releasesAtCleanupStart, Is.EqualTo(new[] { 0, 0 }));
+                Assert.That(unregistration.IsCompleted, Is.True);
+                await TransitionWaiter.WaitAsync(unregistration);
                 Assert.That(_scene.AssetLoader.ReleasedKeys, Is.EquivalentTo(new[] { "first", "second" }));
             }
 
             [Test]
-            public async Task 全シートを解放した後に同じIDで登録する_新しいシートを表示できる()
+            public async Task 登録解除中_同じIDで再登録できて表示切替と登録解除は拒否される()
             {
                 var container = CreateContainer();
                 await RegisterSheetsAsync(container, "home");
                 var oldHome = container.Sheets["home"];
-                await TransitionWaiter.WaitAsync(container.Show("home", playAnimation: false));
+                var cleanup = new AwaitableCompletionSource();
+                oldHome.AddLifecycleEvent(onCleanup: async () =>
+                {
+                    await container.Register("home", sheetId: "home");
+                    await cleanup.Awaitable;
+                });
 
-                container.UnregisterAll();
-                await TransitionWaiter.WaitAsync(container.Register("home", sheetId: "home"));
+                var unregistration = container.UnregisterAll().AsTask();
+                try
+                {
+                    Assert.That(unregistration.IsCompleted, Is.False);
+                    Assert.That(container.Sheets["home"], Is.Not.SameAs(oldHome));
+                    Assert.That(container.IsInTransition, Is.False);
+                    Assert.Throws<InvalidOperationException>(() => container.UnregisterAll());
+
+                    const string rejection = "InvalidOperationException: Sheets are being unregistered.";
+                    LogAssert.Expect(LogType.Exception, rejection);
+                    await WaitForExceptionAsync(container, container.Show("home", playAnimation: false));
+                    LogAssert.Expect(LogType.Exception, rejection);
+                    await WaitForExceptionAsync(container, container.ShowByResourceKey("missing", playAnimation: false));
+                    LogAssert.Expect(LogType.Exception, rejection);
+                    await WaitForExceptionAsync(container, container.Hide(playAnimation: false));
+                }
+                finally
+                {
+                    cleanup.SetResult();
+                }
+
+                await TransitionWaiter.WaitAsync(unregistration);
                 await TransitionWaiter.WaitAsync(container.ShowByResourceKey("home", playAnimation: false));
-
                 Assert.That(container.ActiveSheetId, Is.EqualTo("home"));
                 Assert.That(container.ActiveSheet, Is.Not.SameAs(oldHome));
                 Assert.That(container.ActiveSheet.gameObject.activeInHierarchy, Is.True);
@@ -2076,24 +2098,15 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Sheet
                     {
                         FailingEvent = $"{sheetId}.Cleanup"
                     });
-                var settings = UnityScreenNavigatorSettings.Instance;
-                var previousCallCleanup = settings.CallCleanupWhenDestroy;
-                try
-                {
-                    settings.CallCleanupWhenDestroy = true;
-                    LogAssert.Expect(LogType.Exception, "InvalidOperationException: home.Cleanup failed.");
-                    LogAssert.Expect(LogType.Exception, "InvalidOperationException: details.Cleanup failed.");
-                    container.UnregisterAll();
-                }
-                finally
-                {
-                    settings.CallCleanupWhenDestroy = previousCallCleanup;
-                }
+                LogAssert.Expect(LogType.Exception, "InvalidOperationException: home.Cleanup failed.");
+                LogAssert.Expect(LogType.Exception, "InvalidOperationException: details.Cleanup failed.");
+
+                await TransitionWaiter.WaitAsync(container.UnregisterAll());
 
                 Assert.That(eventLog, Is.EquivalentTo(new[] { "home.Cleanup", "details.Cleanup" }));
+                Assert.That(_scene.AssetLoader.ReleasedKeys, Is.EquivalentTo(new[] { "home", "details" }));
                 await TransitionWaiter.WaitUntilAsync(() => homeObject == null && detailsObject == null,
                     "both unregistered sheet GameObjects to be destroyed");
-                Assert.That(_scene.AssetLoader.ReleasedKeys, Is.EquivalentTo(new[] { "home", "details" }));
             }
 
             [Test]
@@ -2104,7 +2117,7 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Sheet
                 _scene.AssetLoader.CompletesImmediately = false;
                 var registration = container.Register("home", sheetId: "home").AsTask();
 
-                Assert.Throws<InvalidOperationException>(container.UnregisterAll);
+                Assert.Throws<InvalidOperationException>(() => container.UnregisterAll());
 
                 _scene.AssetLoader.CompleteLoad("home");
                 await TransitionWaiter.WaitAsync(registration);
@@ -2129,14 +2142,63 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Sheet
                     });
                 }));
 
-                container.UnregisterAll();
-                Assert.That(_scene.AssetLoader.ReleaseCount("home"), Is.EqualTo(1));
-                await TransitionWaiter.WaitUntilAsync(() => homeObject == null, "the failed sheet to be destroyed");
+                var unregistration = container.UnregisterAll();
+                try
+                {
+                    Assert.That(_scene.AssetLoader.ReleaseCount("home"), Is.EqualTo(1));
+                    await TransitionWaiter.WaitAsync(unregistration);
+                    await TransitionWaiter.WaitUntilAsync(() => homeObject == null, "the failed sheet to be destroyed");
+                }
+                finally
+                {
+                    cleanup.SetResult(true);
+                }
 
-                cleanup.SetResult(true);
                 await Awaitable.NextFrameAsync();
                 await Awaitable.NextFrameAsync();
                 Assert.That(_scene.AssetLoader.ReleaseCount("home"), Is.EqualTo(1));
+            }
+
+            [Test]
+            public async Task 全シートのCleanupの待機中にコンテナを破棄する_各アセットを一度だけ解放する()
+            {
+                var container = CreateContainer();
+                await RegisterSheetsAsync(container, "home", "details");
+                var homeObject = container.Sheets["home"].gameObject;
+                var detailsObject = container.Sheets["details"].gameObject;
+                var cleanup = new TaskCompletionSource<bool>();
+                var eventLog = new List<string>();
+                foreach (var (sheetId, sheet) in container.Sheets)
+                    sheet.AddLifecycleEvent(new RecordingSheetLifecycleEvent(eventLog, sheetId)
+                    {
+                        CleanupCompletion = cleanup.Task
+                    });
+
+                var settings = UnityScreenNavigatorSettings.Instance;
+                var previousCallCleanup = settings.CallCleanupWhenDestroy;
+                try
+                {
+                    settings.CallCleanupWhenDestroy = false;
+                    var unregistration = container.UnregisterAll().AsTask();
+                    Assert.That(eventLog, Is.EquivalentTo(new[] { "home.Cleanup", "details.Cleanup" }));
+
+                    await DestroyContainerAsync(container, destroysOnlyComponent: true);
+                    Assert.That(_scene.AssetLoader.ReleasedKeys, Is.EquivalentTo(new[] { "home", "details" }));
+
+                    cleanup.SetCanceled();
+                    await TransitionWaiter.WaitAsync(unregistration);
+                }
+                finally
+                {
+                    settings.CallCleanupWhenDestroy = previousCallCleanup;
+                    cleanup.TrySetResult(true);
+                }
+
+                Assert.That(eventLog, Is.EquivalentTo(new[] { "home.Cleanup", "details.Cleanup" }));
+                Assert.That(_scene.AssetLoader.ReleasedKeys, Is.EquivalentTo(new[] { "home", "details" }));
+                await TransitionWaiter.WaitUntilAsync(() => homeObject == null && detailsObject == null,
+                    "both unregistered sheet GameObjects to be destroyed");
+                LogAssert.NoUnexpectedReceived();
             }
         }
 
