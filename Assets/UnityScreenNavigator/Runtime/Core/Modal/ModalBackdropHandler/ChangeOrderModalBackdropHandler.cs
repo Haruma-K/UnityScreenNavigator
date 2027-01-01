@@ -1,4 +1,3 @@
-using System.Collections.Generic;
 using UnityEngine;
 using Object = UnityEngine.Object;
 
@@ -81,14 +80,6 @@ namespace UnityScreenNavigator
 
             if (_changeTiming == ChangeTiming.AfterAnimation)
                 _instance.PlaceDirectlyBehind(partnerModal);
-        }
-
-        public void RemoveDestroyedModals(IReadOnlyList<Modal> destroyedModals, Modal activeModal)
-        {
-            if (activeModal == null)
-                DestroyAllBackdrops();
-            else if (_instance != null)
-                _instance.PlaceDirectlyBehind(activeModal);
         }
 
         public void DestroyAllBackdrops()

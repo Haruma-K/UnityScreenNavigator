@@ -40,11 +40,6 @@ namespace UnityScreenNavigator
                 // The transform survives if only the container component is destroyed.
                 if (_isContainerDestroyed())
                     return;
-
-                // Check the incoming page here so the outgoing page's state can be restored.
-                if (context.EnterPage == null)
-                    throw new InvalidOperationException(
-                        "Cannot push the page because it was destroyed before the transition was committed.");
             }
             catch
             {

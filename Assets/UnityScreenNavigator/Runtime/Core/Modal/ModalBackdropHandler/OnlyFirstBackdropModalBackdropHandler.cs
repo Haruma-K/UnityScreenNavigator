@@ -1,4 +1,3 @@
-using System.Collections.Generic;
 using UnityEngine;
 using Object = UnityEngine.Object;
 
@@ -55,12 +54,6 @@ namespace UnityScreenNavigator
 
             Object.Destroy(_instance.gameObject);
             _instance = null;
-        }
-
-        public void RemoveDestroyedModals(IReadOnlyList<Modal> destroyedModals, Modal activeModal)
-        {
-            if (activeModal == null)
-                DestroyAllBackdrops();
         }
 
         public void DestroyAllBackdrops()
