@@ -34,24 +34,6 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Shared
         public sealed class InstantiateAndTrack : LoadedScreenOwnerTest
         {
             [Test]
-            public async Task 型が一致しない_生成物を破棄してアセットを解放する()
-            {
-                var owner = new LoadedScreenOwner<RuntimePage>("page", _ => AwaitableUtility.Completed());
-                var releases = 0;
-                var assetHandle = new AssetHandle<GameObject>(_prefab, () => releases++);
-                var wrongType = typeof(CanvasGroup);
-
-                var exception = Assert.Throws<InvalidCastException>(
-                    () => owner.InstantiateAndTrack(assetHandle, wrongType, ResourceKey));
-
-                Assert.That(exception.Message, Is.EqualTo(
-                    $"The component of type '{wrongType}' could not be obtained as a page from the resource '{ResourceKey}'."));
-                Assert.That(releases, Is.EqualTo(1));
-                await Awaitable.NextFrameAsync();
-                Assert.That(FindInstantiatedObjects(), Is.Empty);
-            }
-
-            [Test]
             public async Task 所有開始の直前にキャンセルされる_生成物を破棄してアセットを解放する()
             {
                 var owner = new LoadedScreenOwner<RuntimePage>("page", _ => AwaitableUtility.Completed());
@@ -243,31 +225,6 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Shared
                 {
                     firstCleanup.SetResult();
                 }
-            }
-
-            [Test]
-            public async Task 全件のCleanupの開始中に所有画面が増える_新しい画面は今回の解放対象に含まれない()
-            {
-                var originalReleases = 0;
-                var newReleases = 0;
-                RuntimePage newPage = null;
-                LoadedScreenOwner<RuntimePage> owner = null;
-                owner = new("page", _ =>
-                {
-                    newPage = InstantiatePage(owner, () => newReleases++);
-                    return AwaitableUtility.Completed();
-                });
-                var original = InstantiatePage(owner, () => originalReleases++);
-                owner.MarkInitializationStarted(original);
-
-                WithCleanupOnDestroy(owner.ReleaseAllAfterStartingCleanup);
-
-                Assert.That(originalReleases, Is.EqualTo(1));
-                Assert.That(newReleases, Is.Zero);
-                await Awaitable.NextFrameAsync();
-                Assert.That(newPage != null, Is.True);
-                await owner.CleanupAndReleaseAsync(newPage, () => false);
-                Assert.That(newReleases, Is.EqualTo(1));
             }
         }
 

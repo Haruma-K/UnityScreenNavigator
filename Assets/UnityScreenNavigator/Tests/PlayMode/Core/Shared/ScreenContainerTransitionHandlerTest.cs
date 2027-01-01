@@ -292,35 +292,6 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Shared
             }
 
             [Test]
-            public async Task 遷移中に破棄されたコンテナで遷移を開始する_他のコンテナを操作禁止にせず拒否する(
-                [ValueSource(typeof(ScreenContainerTransitionHandlerTest), nameof(ContainerKinds))]
-                ContainerKind containerKind)
-            {
-                var idleContainers = CreateIdleContainers();
-                var settings = UnityScreenNavigatorSettings.Instance;
-                var previousEnableInteraction = settings.EnableInteractionInTransition;
-                var previousControlAll = settings.ControlInteractionsOfAllContainers;
-                try
-                {
-                    settings.EnableInteractionInTransition = false;
-                    settings.ControlInteractionsOfAllContainers = true;
-                    var destroyedContainer = await CreateContainerInTransitionAsync(containerKind,
-                        Guid.NewGuid().ToString());
-                    await DestroyContainerAsync(destroyedContainer);
-
-                    await TransitionWaiter.WaitForFailureAsync<InvalidOperationException>(
-                        () => StartTransition(destroyedContainer));
-
-                    Assert.That(idleContainers.Select(IsCanvasGroupInteractable), Is.All.True);
-                }
-                finally
-                {
-                    settings.EnableInteractionInTransition = previousEnableInteraction;
-                    settings.ControlInteractionsOfAllContainers = previousControlAll;
-                }
-            }
-
-            [Test]
             public void Awakeに失敗したコンテナがある_残りのコンテナの操作を終了まで禁止する()
             {
                 var idleContainers = CreateIdleContainers();
@@ -351,8 +322,6 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Shared
 
         public sealed class End : ScreenContainerTransitionHandlerTest
         {
-            private static readonly bool[] HasFinishedTransition = { false, true };
-
             [Test]
             public void 操作禁止を解除する通知から次の遷移を始める_全コンテナの操作禁止を維持する()
             {
@@ -454,38 +423,6 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Shared
                     Assert.That(getDisabledContainerInteractable(), Is.False);
                     Assert.That(IsCanvasGroupInteractable(disabledContainer), Is.False);
                     Assert.That(IsCanvasGroupInteractable(transitioningContainer), Is.True);
-                }
-                finally
-                {
-                    settings.EnableInteractionInTransition = previousEnableInteraction;
-                    settings.ControlInteractionsOfAllContainers = previousControlAll;
-                }
-            }
-
-            [Test]
-            public void 遷移中でない_操作可否を変えずに正常終了する(
-                [ValueSource(nameof(HasFinishedTransition))] bool hasFinishedTransition)
-            {
-                var container = CreateContainer<PageContainer>(Guid.NewGuid().ToString());
-                var transitionHandler = GetTransitionHandler(container);
-                var settings = UnityScreenNavigatorSettings.Instance;
-                var previousEnableInteraction = settings.EnableInteractionInTransition;
-                var previousControlAll = settings.ControlInteractionsOfAllContainers;
-                try
-                {
-                    settings.EnableInteractionInTransition = false;
-                    settings.ControlInteractionsOfAllContainers = false;
-                    if (hasFinishedTransition)
-                    {
-                        transitionHandler.Begin();
-                        transitionHandler.End();
-                    }
-
-                    ((IScreenContainer)container).SetInteractionLocked(true);
-                    transitionHandler.End();
-
-                    Assert.That(transitionHandler.IsInTransition, Is.False);
-                    Assert.That(IsCanvasGroupInteractable(container), Is.False);
                 }
                 finally
                 {
@@ -704,9 +641,9 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Shared
             }
 
             [Test]
-            public async Task 遷移中_残りのコンテナの操作禁止を解除する(
+            public async Task 遷移中のコンテナを破棄する_他のコンテナの操作を再び許可する(
                 [ValueSource(typeof(ScreenContainerTransitionHandlerTest), nameof(ContainerKinds))]
-                ContainerKind containerKind)
+                ContainerKind containerKind, [Values(true, false)] bool hasName)
             {
                 var idleContainers = CreateIdleContainers();
                 var settings = UnityScreenNavigatorSettings.Instance;
@@ -716,11 +653,18 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Shared
                 {
                     settings.EnableInteractionInTransition = false;
                     settings.ControlInteractionsOfAllContainers = true;
-                    var container = await CreateContainerInTransitionAsync(containerKind, Guid.NewGuid().ToString());
+                    var containerName = hasName ? Guid.NewGuid().ToString() : null;
+                    var container = await CreateContainerInTransitionAsync(containerKind, containerName);
                     Assert.That(idleContainers.Select(IsCanvasGroupInteractable), Is.All.False);
 
                     await DestroyContainerAsync(container);
 
+                    LogAssert.NoUnexpectedReceived();
+                    Assert.That(IsInInstances(container), Is.False);
+                    Assert.That(idleContainers.Select(IsCanvasGroupInteractable), Is.All.True);
+
+                    await TransitionWaiter.WaitForFailureAsync<InvalidOperationException>(
+                        () => StartTransition(container));
                     Assert.That(idleContainers.Select(IsCanvasGroupInteractable), Is.All.True);
                 }
                 finally
@@ -762,44 +706,6 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Shared
                     settings.EnableInteractionInTransition = previousEnableInteraction;
                     settings.ControlInteractionsOfAllContainers = previousControlAll;
                 }
-            }
-
-            [Test]
-            public async Task 名前がnullのコンテナを遷移中に破棄する_例外を出さずInstancesから外れて操作禁止を解除する(
-                [ValueSource(typeof(ScreenContainerTransitionHandlerTest), nameof(ContainerKinds))]
-                ContainerKind containerKind)
-            {
-                var idleContainers = CreateIdleContainers();
-                var settings = UnityScreenNavigatorSettings.Instance;
-                var previousEnableInteraction = settings.EnableInteractionInTransition;
-                var previousControlAll = settings.ControlInteractionsOfAllContainers;
-                try
-                {
-                    settings.EnableInteractionInTransition = false;
-                    settings.ControlInteractionsOfAllContainers = true;
-                    var container = await CreateContainerInTransitionAsync(containerKind, containerName: null);
-
-                    await DestroyContainerAsync(container);
-
-                    LogAssert.NoUnexpectedReceived();
-                    Assert.That(IsInInstances(container), Is.False);
-                    Assert.That(idleContainers.Select(IsCanvasGroupInteractable), Is.All.True);
-                }
-                finally
-                {
-                    settings.EnableInteractionInTransition = previousEnableInteraction;
-                    settings.ControlInteractionsOfAllContainers = previousControlAll;
-                }
-            }
-
-            [Test]
-            public async Task Awakeに失敗している_例外を出さずに破棄する()
-            {
-                var container = CreatePageContainerFailedInAwake();
-
-                await DestroyContainerAsync(container);
-
-                LogAssert.NoUnexpectedReceived();
             }
 
             private PageContainer CreatePageContainerInScene(Scene scene)

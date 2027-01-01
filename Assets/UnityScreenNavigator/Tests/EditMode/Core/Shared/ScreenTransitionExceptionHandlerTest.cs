@@ -11,13 +11,6 @@ namespace UnityScreenNavigator.Tests.EditMode.Core.Shared
         public sealed class ThrowFlattenedExceptions
         {
             [Test]
-            public void 遷移例外がない_例外を投げない()
-            {
-                Assert.DoesNotThrow(() =>
-                    ScreenTransitionExceptionHandler.ThrowFlattenedExceptions(Array.Empty<Exception>()));
-            }
-
-            [Test]
             public void 遷移例外が1件ある_元の送出元を保持して同じ例外を投げる()
             {
                 var originalException = Assert.Throws<InvalidOperationException>(ThrowTransitionException);

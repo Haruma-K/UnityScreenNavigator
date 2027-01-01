@@ -59,18 +59,6 @@ namespace UnityScreenNavigator.Tests.EditMode.Core.Shared
         [TestCase(nameof(UnityScreenNavigator.Page))]
         [TestCase(nameof(UnityScreenNavigator.Modal))]
         [TestCase(nameof(UnityScreenNavigator.Sheet))]
-        public void オブジェクト型のアニメーションを判定する_元のインスタンスだけが残る(string screenType)
-        {
-            var animation = CreateAnimation();
-            var transition = CreateTransition(screenType, animation);
-
-            Assert.That(transition.IsValid(null), Is.True);
-            Assert.That(FindAnimationInstances(), Is.EqualTo(new[] { animation }));
-        }
-
-        [TestCase(nameof(UnityScreenNavigator.Page))]
-        [TestCase(nameof(UnityScreenNavigator.Modal))]
-        [TestCase(nameof(UnityScreenNavigator.Sheet))]
         public void オブジェクト型のアニメーションが未設定_無効と判定する(string screenType)
         {
             var transition = CreateTransition(screenType, null);
@@ -86,6 +74,9 @@ namespace UnityScreenNavigator.Tests.EditMode.Core.Shared
         {
             var animation = CreateAnimation();
             var transition = CreateTransition(screenType, animation);
+
+            Assert.That(transition.IsValid(null), Is.True);
+            Assert.That(FindAnimationInstances(), Is.EqualTo(new[] { animation }));
 
             var clone = transition.GetAnimation();
 

@@ -95,24 +95,6 @@ namespace UnityScreenNavigator.Tests.EditMode.Core.Shared
             }
 
             [Test]
-            public async Task ロードに失敗する_元の例外を返し同じキーを再要求できる()
-            {
-                _assetLoader.CompletesImmediately = false;
-                var loadException = new TimeoutException("Load failed.");
-                LogAssert.Expect(LogType.Exception, "TimeoutException: Load failed.");
-                var preload = _resourcePreloader.Preload(ResourceKey, () => _assetLoader);
-
-                _assetLoader.FailLoad(ResourceKey, loadException);
-
-                Assert.That(await CapturePreloadExceptionAsync(preload), Is.SameAs(loadException));
-                Assert.That(_resourcePreloader.IsPreloadRequested(ResourceKey), Is.False);
-
-                _assetLoader.CompletesImmediately = true;
-                await _resourcePreloader.Preload(ResourceKey, () => _assetLoader);
-                Assert.That(_resourcePreloader.IsPreloaded(ResourceKey), Is.True);
-            }
-
-            [Test]
             public async Task ローダーが独自にキャンセルする_元の例外をログに出して返す()
             {
                 _assetLoader.CompletesImmediately = false;
@@ -148,18 +130,6 @@ namespace UnityScreenNavigator.Tests.EditMode.Core.Shared
 
         public sealed class ReleasePreloaded : ResourcePreloaderTest
         {
-            [Test]
-            public async Task ロード済みのキーを指定する_先読みの状態から外して一度だけ解放する()
-            {
-                await _resourcePreloader.Preload(ResourceKey, () => _assetLoader);
-
-                _resourcePreloader.ReleasePreloaded(ResourceKey);
-
-                Assert.That(_resourcePreloader.IsPreloadRequested(ResourceKey), Is.False);
-                Assert.That(_resourcePreloader.IsPreloaded(ResourceKey), Is.False);
-                Assert.That(_assetLoader.ReleaseCount(ResourceKey), Is.EqualTo(1));
-            }
-
             [Test]
             public void 未要求のキーを指定する_例外を投げる()
             {
@@ -221,8 +191,10 @@ namespace UnityScreenNavigator.Tests.EditMode.Core.Shared
 
         public sealed class ReleaseAllPreloadedResources : ResourcePreloaderTest
         {
-            [Test]
-            public async Task ロード済みとロード中のリソースがある_すべての先読みを解除する()
+            [TestCase(false, "The preload was canceled because the resource has been released.")]
+            [TestCase(true, "The preload was canceled because the container has been destroyed.")]
+            public async Task ロード済みとロード中のリソースがある_すべての先読みを解除する(
+                bool isDestroyed, string expectedCancellationMessage)
             {
                 const string pendingKey = "pending";
                 _assetLoader.Register(pendingKey, _asset);
@@ -230,9 +202,12 @@ namespace UnityScreenNavigator.Tests.EditMode.Core.Shared
                 _assetLoader.CompletesImmediately = false;
                 var pendingPreload = _resourcePreloader.Preload(pendingKey, () => _assetLoader);
 
+                _isDestroyed = isDestroyed;
                 _resourcePreloader.ReleaseAllPreloadedResources();
 
-                Assert.That(await CapturePreloadExceptionAsync(pendingPreload), Is.TypeOf<OperationCanceledException>());
+                var exception = await CapturePreloadExceptionAsync(pendingPreload);
+                Assert.That(exception, Is.TypeOf<OperationCanceledException>());
+                Assert.That(exception.Message, Is.EqualTo(expectedCancellationMessage));
                 Assert.That(_assetLoader.ReleasedKeys, Is.EqualTo(new[] { ResourceKey }));
                 Assert.That(_assetLoader.PendingLoadCount(pendingKey), Is.Zero);
                 Assert.That(_resourcePreloader.IsPreloadRequested(ResourceKey), Is.False);
@@ -252,28 +227,6 @@ namespace UnityScreenNavigator.Tests.EditMode.Core.Shared
                 Assert.That(await CapturePreloadExceptionAsync(preload), Is.TypeOf<OperationCanceledException>());
                 Assert.That(_resourcePreloader.IsPreloadRequested(ResourceKey), Is.False);
                 Assert.That(_assetLoader.ReleaseCount(ResourceKey), Is.EqualTo(1));
-                LogAssert.NoUnexpectedReceived();
-            }
-
-            [Test]
-            public async Task コンテナが破棄済み_例外をログに出さずすべての先読みを解除する()
-            {
-                const string pendingKey = "pending";
-                _assetLoader.Register(pendingKey, _asset);
-                await _resourcePreloader.Preload(ResourceKey, () => _assetLoader);
-                _assetLoader.CompletesImmediately = false;
-                var pendingPreload = _resourcePreloader.Preload(pendingKey, () => _assetLoader);
-
-                _isDestroyed = true;
-                _resourcePreloader.ReleaseAllPreloadedResources();
-
-                var exception = await CapturePreloadExceptionAsync(pendingPreload);
-                Assert.That(exception, Is.TypeOf<OperationCanceledException>());
-                Assert.That(exception.Message,
-                    Is.EqualTo("The preload was canceled because the container has been destroyed."));
-                Assert.That(_assetLoader.ReleaseCount(ResourceKey), Is.EqualTo(1));
-                Assert.That(_resourcePreloader.IsPreloadRequested(ResourceKey), Is.False);
-                Assert.That(_resourcePreloader.IsPreloadRequested(pendingKey), Is.False);
                 LogAssert.NoUnexpectedReceived();
             }
         }

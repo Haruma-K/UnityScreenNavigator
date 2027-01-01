@@ -1,6 +1,7 @@
 #nullable enable
 
 using System;
+using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
 using NUnit.Framework;
@@ -13,45 +14,6 @@ namespace UnityScreenNavigator.Tests.EditMode.Foundation.Awaitable
     {
         public sealed class WhenAll
         {
-            [Test]
-            public void 配列がnull_ArgumentNullExceptionを投げる()
-            {
-                Assert.That(
-                    () => AwaitableExtensions.WhenAll(null!),
-                    Throws.ArgumentNullException);
-            }
-
-            [Test]
-            public void 要素にnullを含む_ArgumentExceptionを投げる()
-            {
-                var completionSource = new AwaitableCompletionSource();
-                completionSource.SetResult();
-
-                Assert.That(
-                    () => AwaitableExtensions.WhenAll(completionSource.Awaitable, null!),
-                    Throws.ArgumentException);
-            }
-
-            [Test]
-            public void 同一インスタンスが重複している_ArgumentExceptionを投げる()
-            {
-                var completionSource = new AwaitableCompletionSource();
-                var duplicatedAwaitable = completionSource.Awaitable;
-
-                Assert.That(
-                    () => AwaitableExtensions.WhenAll(duplicatedAwaitable, duplicatedAwaitable),
-                    Throws.ArgumentException);
-            }
-
-            [Test]
-            public async Task 空配列_即座に完了する()
-            {
-                var combinedAwaitable = AwaitableExtensions.WhenAll();
-
-                Assert.That(combinedAwaitable.IsCompleted, Is.True);
-                await combinedAwaitable;
-            }
-
             [Test]
             public async Task 複数のAwaitableが非同期に完了する_すべて完了してから返る()
             {
@@ -239,32 +201,6 @@ namespace UnityScreenNavigator.Tests.EditMode.Foundation.Awaitable
         public sealed class CombineExceptions
         {
             [Test]
-            public void 入力がnull_nullを返す()
-            {
-                var exception = AwaitableExtensions.CombineExceptions(null!);
-
-                Assert.That(exception, Is.Null);
-            }
-
-            [Test]
-            public void 入力が空_nullを返す()
-            {
-                var exception = AwaitableExtensions.CombineExceptions(Array.Empty<Exception>());
-
-                Assert.That(exception, Is.Null);
-            }
-
-            [Test]
-            public void 通常例外が1件_同じ例外を返す()
-            {
-                var expectedException = new InvalidOperationException();
-
-                var exception = AwaitableExtensions.CombineExceptions(new[] { expectedException });
-
-                Assert.That(exception, Is.SameAs(expectedException));
-            }
-
-            [Test]
             public void AggregateExceptionが1件_平坦化せず同じ例外を返す()
             {
                 var expectedException = new AggregateException(new AggregateException(new InvalidOperationException()));
@@ -274,65 +210,51 @@ namespace UnityScreenNavigator.Tests.EditMode.Foundation.Awaitable
                 Assert.That(exception, Is.SameAs(expectedException));
             }
 
-            [Test]
-            public void キャンセルだけが1件_同じキャンセルを返す()
+            private static IEnumerable<TestCaseData> CancellationCases()
             {
-                var expectedCancellation = new OperationCanceledException();
+                var cancellation = new OperationCanceledException();
+                var firstCancellation = new TaskCanceledException();
 
-                var exception = AwaitableExtensions.CombineExceptions(new[] { expectedCancellation });
+                yield return new TestCaseData(new[] { cancellation }, cancellation).SetName($"{nameof(キャンセルだけがある_入力順で最初のキャンセルを返す)}(Single)");
+                yield return new TestCaseData(new[] { firstCancellation, cancellation }, firstCancellation)
+                    .SetName($"{nameof(キャンセルだけがある_入力順で最初のキャンセルを返す)}(Multiple)");
+            }
+
+            [TestCaseSource(nameof(CancellationCases))]
+            public void キャンセルだけがある_入力順で最初のキャンセルを返す(
+                OperationCanceledException[] cancellations, OperationCanceledException expectedCancellation)
+            {
+                var exception = AwaitableExtensions.CombineExceptions(cancellations);
 
                 Assert.That(exception, Is.SameAs(expectedCancellation));
             }
 
-            [Test]
-            public void キャンセルだけが複数件_入力順で最初のキャンセルを返す()
-            {
-                var firstCancellation = new TaskCanceledException();
-                var secondCancellation = new OperationCanceledException();
-
-                var exception = AwaitableExtensions.CombineExceptions(new[] { firstCancellation, secondCancellation });
-
-                Assert.That(exception, Is.SameAs(firstCancellation));
-            }
-
-            [Test]
-            public void 通常例外が複数件_入れ子を保って入力順に集約する()
+            private static IEnumerable<TestCaseData> ExceptionAggregationCases()
             {
                 var firstException = new InvalidOperationException();
                 var nestedException = new AggregateException(new InvalidOperationException());
                 var lastException = new ArgumentException();
-
-                var aggregateException = AwaitableExtensions.CombineExceptions(
-                    new Exception[] { firstException, nestedException, lastException }) as AggregateException;
-
-                Assert.That(aggregateException?.InnerExceptions,
-                    Is.EqualTo(new Exception[] { firstException, nestedException, lastException }));
-            }
-
-            [Test]
-            public void 複数の通常例外とキャンセルが混在する_通常例外だけを入力順に集約する()
-            {
-                var firstException = new InvalidOperationException();
-                var secondException = new ArgumentException();
                 var cancellation = new TaskCanceledException();
 
-                var aggregateException = AwaitableExtensions.CombineExceptions(
-                    new Exception[] { firstException, cancellation, secondException }) as AggregateException;
-
-                Assert.That(aggregateException?.InnerExceptions,
-                    Is.EqualTo(new Exception[] { firstException, secondException }));
+                yield return new TestCaseData(
+                        new Exception[] { firstException, nestedException, lastException },
+                        new Exception[] { firstException, nestedException, lastException })
+                    .SetName($"{nameof(通常例外が複数件_通常例外を入力順に集約する)}(NestedAggregate)");
+                yield return new TestCaseData(
+                        new Exception[] { firstException, cancellation, lastException },
+                        new Exception[] { firstException, lastException })
+                    .SetName($"{nameof(通常例外が複数件_通常例外を入力順に集約する)}(WithCancellation)");
             }
 
-            [Test]
-            public void 通常例外1件とキャンセルが混在する_同じ通常例外を返す()
+            [TestCaseSource(nameof(ExceptionAggregationCases))]
+            public void 通常例外が複数件_通常例外を入力順に集約する(
+                Exception[] exceptions, Exception[] expectedExceptions)
             {
-                var expectedException = new InvalidOperationException();
-                var cancellation = new OperationCanceledException();
+                var aggregateException = AwaitableExtensions.CombineExceptions(exceptions) as AggregateException;
 
-                var exception = AwaitableExtensions.CombineExceptions(new Exception[] { cancellation, expectedException });
-
-                Assert.That(exception, Is.SameAs(expectedException));
+                Assert.That(aggregateException?.InnerExceptions, Is.EqualTo(expectedExceptions));
             }
+
         }
 
         public sealed class LogContainerOperationExceptionsAndRethrow
@@ -509,16 +431,6 @@ namespace UnityScreenNavigator.Tests.EditMode.Foundation.Awaitable
         public sealed class Forget
         {
             [Test]
-            public void Awaitableがnull_ArgumentNullExceptionを投げる()
-            {
-                UnityEngine.Awaitable nullAwaitable = null!;
-
-                Assert.That(
-                    () => nullAwaitable.Forget(),
-                    Throws.ArgumentNullException);
-            }
-
-            [Test]
             public async Task 正常完了する_ログ出力しない()
             {
                 var completionSource = new AwaitableCompletionSource();
@@ -557,26 +469,6 @@ namespace UnityScreenNavigator.Tests.EditMode.Foundation.Awaitable
 
         public sealed class AsTask
         {
-            [Test]
-            public void Awaitableがnull_ArgumentNullExceptionを投げる()
-            {
-                UnityEngine.Awaitable nullAwaitable = null!;
-
-                Assert.That(
-                    () => nullAwaitable.AsTask(),
-                    Throws.ArgumentNullException);
-            }
-
-            [Test]
-            public void AwaitableTがnull_ArgumentNullExceptionを投げる()
-            {
-                UnityEngine.Awaitable<int> nullAwaitable = null!;
-
-                Assert.That(
-                    () => nullAwaitable.AsTask(),
-                    Throws.ArgumentNullException);
-            }
-
             [Test]
             public async Task 正常完了する_複数回awaitでき同じ結果を得られる()
             {

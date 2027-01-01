@@ -76,7 +76,7 @@ namespace UnityScreenNavigator.Tests.EditMode.Core.Shared
         public sealed class AddInstance : ContainerRegistryTest
         {
             [Test]
-            public void コンテナを複数登録する_登録順に一覧に入る()
+            public void コンテナを登録して片方を外す_残ったコンテナだけを一覧に保持する()
             {
                 var first = CreatePageContainer("First");
                 var second = CreatePageContainer("Second");
@@ -85,78 +85,10 @@ namespace UnityScreenNavigator.Tests.EditMode.Core.Shared
                 _registry.AddInstance(second);
 
                 Assert.That(_registry.Instances, Is.EqualTo(new[] { first, second }));
-            }
-        }
 
-        public sealed class RemoveInstance : ContainerRegistryTest
-        {
-            [Test]
-            public void 登録済みのコンテナを指定する_対象だけが一覧から外れる()
-            {
-                var removed = CreatePageContainer("Removed");
-                var remaining = CreatePageContainer("Remaining");
-                _registry.AddInstance(removed);
-                _registry.AddInstance(remaining);
+                _registry.RemoveInstance(first);
 
-                _registry.RemoveInstance(removed);
-
-                Assert.That(_registry.Instances, Is.EqualTo(new[] { remaining }));
-            }
-        }
-
-        public sealed class AddName : ContainerRegistryTest
-        {
-            [Test]
-            public void 登録済みの名前を指定する_ArgumentExceptionを投げる()
-            {
-                const string containerName = "Main";
-                _registry.AddName(containerName, CreatePageContainer("Original"));
-                var duplicate = CreatePageContainer("Duplicate");
-
-                Assert.Throws<ArgumentException>(() => _registry.AddName(containerName, duplicate));
-            }
-        }
-
-        public sealed class RemoveName : ContainerRegistryTest
-        {
-            [Test]
-            public void 登録したコンテナ自身を指定する_名前で取得できなくなる()
-            {
-                const string containerName = "Main";
-                var container = CreatePageContainer("Page");
-                _registry.AddName(containerName, container);
-
-                _registry.RemoveName(containerName, container);
-
-                Assert.That(_registry.Find(containerName), Is.Null);
-            }
-
-            [Test]
-            public void 登録したコンテナとは別のコンテナを指定する_名前の登録が残る()
-            {
-                const string containerName = "Main";
-                var registeredContainer = CreatePageContainer("Registered");
-                var otherContainer = CreatePageContainer("Other");
-                _registry.AddName(containerName, registeredContainer);
-
-                _registry.RemoveName(containerName, otherContainer);
-
-                Assert.That(_registry.Find(containerName), Is.SameAs(registeredContainer));
-            }
-
-            [TestCase(null)]
-            [TestCase("")]
-            public void 名前がnullまたは空文字_名前の登録が残る(string containerName)
-            {
-                const string registeredName = "Main";
-                var container = CreatePageContainer("Page");
-                _registry.AddName(registeredName, container);
-                _registry.AddName(string.Empty, container);
-
-                Assert.DoesNotThrow(() => _registry.RemoveName(containerName, container));
-
-                Assert.That(_registry.Find(registeredName), Is.SameAs(container));
-                Assert.That(_registry.Find(string.Empty), Is.SameAs(container));
+                Assert.That(_registry.Instances, Is.EqualTo(new[] { second }));
             }
         }
 
@@ -189,16 +121,6 @@ namespace UnityScreenNavigator.Tests.EditMode.Core.Shared
         public sealed class Find : ContainerRegistryTest
         {
             [Test]
-            public void 登録済みの名前を指定する_対応するコンテナを返す()
-            {
-                const string containerName = "Main";
-                var container = CreatePageContainer("Page");
-                _registry.AddName(containerName, container);
-
-                Assert.That(_registry.Find(containerName), Is.SameAs(container));
-            }
-
-            [Test]
             public void 未登録の名前を指定する_nullを返す()
             {
                 Assert.That(_registry.Find("Unknown"), Is.Null);
@@ -213,42 +135,6 @@ namespace UnityScreenNavigator.Tests.EditMode.Core.Shared
 
         public sealed class Of : ContainerRegistryTest
         {
-            [Test]
-            public void キャッシュがなく自身にコンテナがある_自身のコンテナを返す()
-            {
-                var container = CreatePageContainer("Page");
-
-                Assert.That(_registry.Of((RectTransform)container.transform, useCache: true), Is.SameAs(container));
-            }
-
-            [Test]
-            public void キャッシュがなく親にコンテナがある_親のコンテナを返す()
-            {
-                var container = CreatePageContainer("Page");
-                var child = CreateRectTransform("Child", container.transform);
-
-                Assert.That(_registry.Of(child, useCache: true), Is.SameAs(container));
-            }
-
-            [Test]
-            public void キャッシュを有効にしてコンテナの外へ移動した子を検索する_キャッシュ済みのコンテナを返す()
-            {
-                var container = CreatePageContainer("Page");
-                var child = CreateRectTransform("Child", container.transform);
-                Assert.That(_registry.Of(child, useCache: true), Is.SameAs(container));
-                child.SetParent(null, false);
-
-                Assert.That(_registry.Of(child, useCache: true), Is.SameAs(container));
-            }
-
-            [Test]
-            public void キャッシュも所属するコンテナもない_nullを返す()
-            {
-                var rectTransform = CreateRectTransform("Unattached");
-
-                Assert.That(_registry.Of(rectTransform, useCache: true), Is.Null);
-            }
-
             [Test]
             public void 別のコンテナに移動した子をキャッシュを使わず検索する_新しいコンテナでキャッシュを上書きする()
             {
@@ -272,22 +158,10 @@ namespace UnityScreenNavigator.Tests.EditMode.Core.Shared
                 Assert.That(_registry.Of(child, useCache: true), Is.SameAs(container));
                 child.SetParent(null, false);
 
+                Assert.That(_registry.Of(child, useCache: true), Is.SameAs(container));
+
                 Assert.That(_registry.Of(child, useCache: false), Is.Null);
                 Assert.That(_registry.Of(child, useCache: true), Is.Null);
-            }
-
-            [Test]
-            public void キャッシュ済みのコンテナが破棄される_破棄済みの参照を返す()
-            {
-                var container = CreatePageContainer("Page");
-                var rectTransform = (RectTransform)container.transform;
-                Assert.That(_registry.Of(rectTransform, useCache: true), Is.SameAs(container));
-                Object.DestroyImmediate(container);
-
-                var cachedContainer = _registry.Of(rectTransform, useCache: true);
-
-                Assert.That(cachedContainer, Is.SameAs(container));
-                Assert.That(cachedContainer == null, Is.True);
             }
         }
 

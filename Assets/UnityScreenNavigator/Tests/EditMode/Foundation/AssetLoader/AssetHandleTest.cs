@@ -24,14 +24,6 @@ namespace UnityScreenNavigator.Tests.EditMode.Foundation.AssetLoader
         public sealed class Constructor : AssetHandleTest
         {
             [Test]
-            public void アセットを指定する_同じアセットを取得できる()
-            {
-                var assetHandle = new AssetHandle<GameObject>(_asset);
-
-                Assert.That(assetHandle.Asset, Is.SameAs(_asset));
-            }
-
-            [Test]
             public void アセットがnull_ArgumentNullExceptionを投げる()
             {
                 Assert.That(() => new AssetHandle<GameObject>(null), Throws.ArgumentNullException);
@@ -53,6 +45,7 @@ namespace UnityScreenNavigator.Tests.EditMode.Foundation.AssetLoader
             {
                 var releaseCount = 0;
                 var assetHandle = new AssetHandle<GameObject>(_asset, () => releaseCount++);
+                Assert.That(assetHandle.Asset, Is.SameAs(_asset));
                 Assert.That(releaseCount, Is.Zero);
 
                 assetHandle.Dispose();

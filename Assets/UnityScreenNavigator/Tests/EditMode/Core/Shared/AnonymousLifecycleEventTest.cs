@@ -112,50 +112,52 @@ namespace UnityScreenNavigator.Tests.EditMode.Core.Shared
 
         public sealed class ExecuteDidCallbacks
         {
-            [Test]
-            public void Pageの途中のコールバックが例外を投げる_残りを実行せずに同じ例外を投げる()
+            private static IEnumerable<TestCaseData> DidCallbacksCases()
+            {
+                yield return DidCallbacksCase("Page", (first, second, third) =>
+                {
+                    var lifecycleEvent = new AnonymousPageLifecycleEvent(onDidPushEnter: first);
+                    lifecycleEvent.OnDidPushEnter += second;
+                    lifecycleEvent.OnDidPushEnter += third;
+                    ((IPageLifecycleEvent)lifecycleEvent).DidPushEnter();
+                });
+                yield return DidCallbacksCase("Modal", (first, second, third) =>
+                {
+                    var lifecycleEvent = new AnonymousModalLifecycleEvent(onDidPushEnter: first);
+                    lifecycleEvent.OnDidPushEnter += second;
+                    lifecycleEvent.OnDidPushEnter += third;
+                    ((IModalLifecycleEvent)lifecycleEvent).DidPushEnter();
+                });
+                yield return DidCallbacksCase("Sheet", (first, second, third) =>
+                {
+                    var lifecycleEvent = new AnonymousSheetLifecycleEvent(onDidEnter: first);
+                    lifecycleEvent.OnDidEnter += second;
+                    lifecycleEvent.OnDidEnter += third;
+                    ((ISheetLifecycleEvent)lifecycleEvent).DidEnter();
+                });
+            }
+
+            private static TestCaseData DidCallbacksCase(string screenType, Action<Action, Action, Action> execute)
+            {
+                return new TestCaseData(execute).SetName($"{nameof(途中のコールバックが例外を投げる_残りを実行せずに同じ例外を投げる)}({screenType})");
+            }
+
+            [TestCaseSource(nameof(DidCallbacksCases))]
+            public void 途中のコールバックが例外を投げる_残りを実行せずに同じ例外を投げる(
+                Action<Action, Action, Action> registerAndExecute)
             {
                 var expectedException = new InvalidOperationException("callback-failure");
                 var executionLog = new List<string>();
-                var lifecycleEvent = new AnonymousPageLifecycleEvent(onDidPushEnter: () => executionLog.Add("first"));
-                lifecycleEvent.OnDidPushEnter += () => throw expectedException;
-                lifecycleEvent.OnDidPushEnter += () => executionLog.Add("third");
 
                 Assert.That(
-                    () => ((IPageLifecycleEvent)lifecycleEvent).DidPushEnter(),
+                    () => registerAndExecute(
+                        () => executionLog.Add("first"),
+                        () => throw expectedException,
+                        () => executionLog.Add("third")),
                     Throws.Exception.SameAs(expectedException));
                 Assert.That(executionLog, Is.EqualTo(new[] { "first" }));
             }
 
-            [Test]
-            public void Modalの途中のコールバックが例外を投げる_残りを実行せずに同じ例外を投げる()
-            {
-                var expectedException = new InvalidOperationException("callback-failure");
-                var executionLog = new List<string>();
-                var lifecycleEvent = new AnonymousModalLifecycleEvent(onDidPushEnter: () => executionLog.Add("first"));
-                lifecycleEvent.OnDidPushEnter += () => throw expectedException;
-                lifecycleEvent.OnDidPushEnter += () => executionLog.Add("third");
-
-                Assert.That(
-                    () => ((IModalLifecycleEvent)lifecycleEvent).DidPushEnter(),
-                    Throws.Exception.SameAs(expectedException));
-                Assert.That(executionLog, Is.EqualTo(new[] { "first" }));
-            }
-
-            [Test]
-            public void Sheetの途中のコールバックが例外を投げる_残りを実行せずに同じ例外を投げる()
-            {
-                var expectedException = new InvalidOperationException("callback-failure");
-                var executionLog = new List<string>();
-                var lifecycleEvent = new AnonymousSheetLifecycleEvent(onDidEnter: () => executionLog.Add("first"));
-                lifecycleEvent.OnDidEnter += () => throw expectedException;
-                lifecycleEvent.OnDidEnter += () => executionLog.Add("third");
-
-                Assert.That(
-                    () => ((ISheetLifecycleEvent)lifecycleEvent).DidEnter(),
-                    Throws.Exception.SameAs(expectedException));
-                Assert.That(executionLog, Is.EqualTo(new[] { "first" }));
-            }
         }
 
         public sealed class AsyncCallbacksCase
