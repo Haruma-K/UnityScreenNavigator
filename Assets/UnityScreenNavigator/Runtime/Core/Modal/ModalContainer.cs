@@ -24,7 +24,7 @@ namespace UnityScreenNavigator
         private readonly CancellationTokenSource _destroyCancellation = new();
 
         // All the modals that the container has to destroy. In addition to the modals in the history,
-        // this includes the modal being pushed and the modals waiting for Cleanup after leaving the history.
+        // this includes the modal being pushed and the modals waiting for CleanupAsync after leaving the history.
         private readonly LoadedScreenOwner<Modal> _loadedModalOwner =
             new("modal", modal => modal.BeforeRelease());
 
@@ -110,7 +110,7 @@ namespace UnityScreenNavigator
             {
                 Registry.RemoveInstance(this);
 
-                // Release preloaded resources after the modals because a modal's Cleanup may call ReleasePreloaded.
+                // Release preloaded resources after the modals because a modal's CleanupAsync may call ReleasePreloaded.
                 ResourcePreloader.ReleaseAllPreloadedResources();
                 _destroyCancellation.CancelAndLogException();
 
@@ -179,14 +179,14 @@ namespace UnityScreenNavigator
             _callbackReceivers.Remove(callbackReceiver);
         }
 
-        public Awaitable Push(
+        public Awaitable PushAsync(
             string resourceKey,
             bool playAnimation,
             string modalId = null,
             Action<(string modalId, Modal modal)> onLoad = null
         )
         {
-            return PushAsync(typeof(Modal),
+            return PushCoreAsync(typeof(Modal),
                 resourceKey,
                 playAnimation,
                 onLoad,
@@ -194,7 +194,7 @@ namespace UnityScreenNavigator
                 .LogContainerOperationExceptionsAndRethrow(() => IsDestroyed);
         }
 
-        public Awaitable Push(
+        public Awaitable PushAsync(
             Type modalType,
             string resourceKey,
             bool playAnimation,
@@ -202,7 +202,7 @@ namespace UnityScreenNavigator
             Action<(string modalId, Modal modal)> onLoad = null
         )
         {
-            return PushAsync(modalType,
+            return PushCoreAsync(modalType,
                 resourceKey,
                 playAnimation,
                 onLoad,
@@ -210,7 +210,7 @@ namespace UnityScreenNavigator
                 .LogContainerOperationExceptionsAndRethrow(() => IsDestroyed);
         }
 
-        public Awaitable Push<TModal>(
+        public Awaitable PushAsync<TModal>(
             string resourceKey,
             bool playAnimation,
             string modalId = null,
@@ -218,7 +218,7 @@ namespace UnityScreenNavigator
         )
             where TModal : Modal
         {
-            return PushAsync(typeof(TModal),
+            return PushCoreAsync(typeof(TModal),
                 resourceKey,
                 playAnimation,
                 x => onLoad?.Invoke((x.modalId, (TModal)x.modal)),
@@ -226,19 +226,19 @@ namespace UnityScreenNavigator
                 .LogContainerOperationExceptionsAndRethrow(() => IsDestroyed);
         }
 
-        public Awaitable Pop(bool playAnimation, int popCount = 1)
+        public Awaitable PopAsync(bool playAnimation, int popCount = 1)
         {
-            return PopAsync(playAnimation, popCount)
+            return PopCoreAsync(playAnimation, popCount)
                 .LogContainerOperationExceptionsAndRethrow(() => IsDestroyed);
         }
 
-        public Awaitable Pop(bool playAnimation, string destinationModalId)
+        public Awaitable PopAsync(bool playAnimation, string destinationModalId)
         {
             return PopToDestinationAsync(playAnimation, destinationModalId)
                 .LogContainerOperationExceptionsAndRethrow(() => IsDestroyed);
         }
 
-        private async Awaitable PushAsync(
+        private async Awaitable PushCoreAsync(
             Type modalType,
             string resourceKey,
             bool playAnimation,
@@ -310,7 +310,7 @@ namespace UnityScreenNavigator
             }
             catch
             {
-                // Hide the modal now because it is not destroyed until Cleanup finishes.
+                // Hide the modal now because it is not destroyed until CleanupAsync finishes.
                 context.EnterModal.CancelEnter();
 
                 _loadedModalOwner.CleanupAndReleaseAsync(context.EnterModal, () => IsDestroyed).Forget();
@@ -323,10 +323,10 @@ namespace UnityScreenNavigator
             ThrowIfContainerDestroyed();
 
             var popCount = ModalPopContext.CalculatePopCount(_orderedModalIds, destinationModalId);
-            await PopAsync(playAnimation, popCount);
+            await PopCoreAsync(playAnimation, popCount);
         }
 
-        private async Awaitable PopAsync(bool playAnimation, int popCount = 1)
+        private async Awaitable PopCoreAsync(bool playAnimation, int popCount = 1)
         {
             ThrowIfContainerDestroyed();
 
@@ -346,7 +346,7 @@ namespace UnityScreenNavigator
             {
                 var context = ModalPopContext.Create(_orderedModalIds, _modals, popCount);
 
-                // Pop is never rolled back. Even if any of the steps fail, it proceeds to the final state.
+                // PopAsync is never rolled back. Even if any of the steps fail, it proceeds to the final state.
                 transitionExceptions.AddRange(await _lifecycleHandler.ExecutePop(context, playAnimation));
 
                 if (!IsDestroyed)
@@ -408,7 +408,7 @@ namespace UnityScreenNavigator
         ///     The resource was released by <see cref="ReleasePreloaded" /> before the load finished,
         ///     or the container has been destroyed.
         /// </exception>
-        public Awaitable Preload(string resourceKey)
+        public Awaitable PreloadAsync(string resourceKey)
         {
             return ResourcePreloader.Preload(resourceKey, () => AssetLoader);
         }

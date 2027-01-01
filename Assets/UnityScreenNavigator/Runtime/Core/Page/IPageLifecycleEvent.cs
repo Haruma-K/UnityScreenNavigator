@@ -4,24 +4,24 @@ namespace UnityScreenNavigator
 {
     public interface IPageLifecycleEvent
     {
-        Awaitable Initialize();
+        Awaitable InitializeAsync();
 
-        Awaitable WillPushEnter();
+        Awaitable WillPushEnterAsync();
 
         void DidPushEnter();
 
-        Awaitable WillPushExit();
+        Awaitable WillPushExitAsync();
 
         void DidPushExit();
 
-        Awaitable WillPopEnter();
+        Awaitable WillPopEnterAsync();
 
         void DidPopEnter();
 
-        Awaitable WillPopExit();
+        Awaitable WillPopExitAsync();
 
         void DidPopExit();
 
-        Awaitable Cleanup();
+        Awaitable CleanupAsync();
     }
 }

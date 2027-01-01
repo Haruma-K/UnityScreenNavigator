@@ -8,16 +8,16 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Modal
     {
         internal List<string> EventLog { get; set; }
 
-        public override Awaitable Initialize()
+        public override Awaitable InitializeAsync()
         {
             EventLog?.Add("modal.Initialize");
-            return base.Initialize();
+            return base.InitializeAsync();
         }
 
-        public override Awaitable WillPushEnter()
+        public override Awaitable WillPushEnterAsync()
         {
             EventLog?.Add("modal.WillPushEnter");
-            return base.WillPushEnter();
+            return base.WillPushEnterAsync();
         }
 
         public override void DidPushEnter()

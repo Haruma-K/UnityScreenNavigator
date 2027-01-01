@@ -28,12 +28,12 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Modal
         /// </summary>
         public string FailingEvent { get; set; }
 
-        public Awaitable Initialize() => RecordAsync(nameof(Initialize), InitializeCompletion);
-        public Awaitable WillPushEnter() => RecordAsync(nameof(WillPushEnter), WillPushEnterCompletion);
-        public Awaitable WillPushExit() => RecordAsync(nameof(WillPushExit), WillPushExitCompletion);
-        public Awaitable WillPopEnter() => RecordAsync(nameof(WillPopEnter), WillPopEnterCompletion);
-        public Awaitable WillPopExit() => RecordAsync(nameof(WillPopExit), WillPopExitCompletion);
-        public Awaitable Cleanup() => RecordAsync(nameof(Cleanup), CleanupCompletion);
+        public Awaitable InitializeAsync() => RecordAsync("Initialize", InitializeCompletion);
+        public Awaitable WillPushEnterAsync() => RecordAsync("WillPushEnter", WillPushEnterCompletion);
+        public Awaitable WillPushExitAsync() => RecordAsync("WillPushExit", WillPushExitCompletion);
+        public Awaitable WillPopEnterAsync() => RecordAsync("WillPopEnter", WillPopEnterCompletion);
+        public Awaitable WillPopExitAsync() => RecordAsync("WillPopExit", WillPopExitCompletion);
+        public Awaitable CleanupAsync() => RecordAsync("Cleanup", CleanupCompletion);
         public void DidPushEnter() => Record(nameof(DidPushEnter));
         public void DidPushExit() => Record(nameof(DidPushExit));
         public void DidPopEnter() => Record(nameof(DidPopEnter));
@@ -43,7 +43,7 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Modal
         {
             Record(eventName);
             await completion;
-            if (eventName == nameof(WillPushEnter))
+            if (eventName == "WillPushEnter")
                 Record("WillPushEnterCompleted");
         }
 

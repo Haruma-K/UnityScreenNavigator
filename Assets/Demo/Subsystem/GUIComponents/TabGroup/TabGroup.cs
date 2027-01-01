@@ -44,7 +44,7 @@ namespace Demo.Subsystem.GUIComponents.TabGroup
                 // Register sheets.
                 var source = sources[i];
                 var index = i;
-                var sheetRegistration = sheetContainer.Register(source.sheetResourceKey, y =>
+                var sheetRegistration = sheetContainer.RegisterAsync(source.sheetResourceKey, y =>
                 {
                     var sheetId = y.sheetId;
                     var sheet = y.sheet;
@@ -92,7 +92,7 @@ namespace Demo.Subsystem.GUIComponents.TabGroup
         public async UniTask SetActiveTabAsync(int index, bool playAnimation)
         {
             var sheetId = GetSheetIdFromIndex(index);
-            await sheetContainer.Show(sheetId, playAnimation);
+            await sheetContainer.ShowAsync(sheetId, playAnimation);
         }
 
         public readonly struct TabLoadedEvent

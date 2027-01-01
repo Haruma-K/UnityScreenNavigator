@@ -12,12 +12,12 @@ namespace Demo.Subsystem.PresentationFramework.UnityScreenNavigatorExtensions
 
         private TPage View { get; }
 
-        Awaitable IPageLifecycleEvent.Initialize()
+        Awaitable IPageLifecycleEvent.InitializeAsync()
         {
             return ViewDidLoad(View);
         }
 
-        Awaitable IPageLifecycleEvent.WillPushEnter()
+        Awaitable IPageLifecycleEvent.WillPushEnterAsync()
         {
             return ViewWillPushEnter(View);
         }
@@ -27,7 +27,7 @@ namespace Demo.Subsystem.PresentationFramework.UnityScreenNavigatorExtensions
             ViewDidPushEnter(View);
         }
 
-        Awaitable IPageLifecycleEvent.WillPushExit()
+        Awaitable IPageLifecycleEvent.WillPushExitAsync()
         {
             return ViewWillPushExit(View);
         }
@@ -37,7 +37,7 @@ namespace Demo.Subsystem.PresentationFramework.UnityScreenNavigatorExtensions
             ViewDidPushExit(View);
         }
 
-        Awaitable IPageLifecycleEvent.WillPopEnter()
+        Awaitable IPageLifecycleEvent.WillPopEnterAsync()
         {
             return ViewWillPopEnter(View);
         }
@@ -47,7 +47,7 @@ namespace Demo.Subsystem.PresentationFramework.UnityScreenNavigatorExtensions
             ViewDidPopEnter(View);
         }
 
-        Awaitable IPageLifecycleEvent.WillPopExit()
+        Awaitable IPageLifecycleEvent.WillPopExitAsync()
         {
             return ViewWillPopExit(View);
         }
@@ -57,7 +57,7 @@ namespace Demo.Subsystem.PresentationFramework.UnityScreenNavigatorExtensions
             ViewDidPopExit(View);
         }
 
-        Awaitable IPageLifecycleEvent.Cleanup()
+        Awaitable IPageLifecycleEvent.CleanupAsync()
         {
             return ViewWillDestroy(View);
         }

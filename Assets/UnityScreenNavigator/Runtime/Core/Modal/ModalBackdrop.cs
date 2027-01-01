@@ -34,7 +34,7 @@ namespace UnityScreenNavigator
                     var modalContainer = ModalContainer.Of(transform);
                     if (modalContainer.IsInTransition)
                         return;
-                    modalContainer.Pop(true);
+                    modalContainer.PopAsync(true);
                 });
             }
         }

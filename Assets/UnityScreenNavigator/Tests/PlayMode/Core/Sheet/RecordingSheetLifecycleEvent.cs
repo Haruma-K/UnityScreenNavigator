@@ -26,10 +26,10 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Sheet
         /// </summary>
         public string FailingEvent { get; set; }
 
-        public Awaitable Initialize() => RecordAsync(nameof(Initialize), InitializeCompletion);
-        public Awaitable WillEnter() => RecordAsync(nameof(WillEnter), WillEnterCompletion);
-        public Awaitable WillExit() => RecordAsync(nameof(WillExit), WillExitCompletion);
-        public Awaitable Cleanup() => RecordAsync(nameof(Cleanup), CleanupCompletion);
+        public Awaitable InitializeAsync() => RecordAsync("Initialize", InitializeCompletion);
+        public Awaitable WillEnterAsync() => RecordAsync("WillEnter", WillEnterCompletion);
+        public Awaitable WillExitAsync() => RecordAsync("WillExit", WillExitCompletion);
+        public Awaitable CleanupAsync() => RecordAsync("Cleanup", CleanupCompletion);
         public void DidEnter() => Record(nameof(DidEnter));
         public void DidExit() => Record(nameof(DidExit));
 
@@ -37,7 +37,7 @@ namespace UnityScreenNavigator.Tests.PlayMode.Core.Sheet
         {
             Record(eventName);
             await completion;
-            if (eventName == nameof(WillEnter))
+            if (eventName == "WillEnter")
                 Record("WillEnterCompleted");
         }
 

@@ -49,12 +49,12 @@ namespace UnityScreenNavigator
         /// </summary>
         public event Action<float> TransitionAnimationProgressChanged;
 
-        public virtual Awaitable Initialize()
+        public virtual Awaitable InitializeAsync()
         {
             return AwaitableUtility.Completed();
         }
 
-        public virtual Awaitable WillEnter()
+        public virtual Awaitable WillEnterAsync()
         {
             return AwaitableUtility.Completed();
         }
@@ -63,7 +63,7 @@ namespace UnityScreenNavigator
         {
         }
 
-        public virtual Awaitable WillExit()
+        public virtual Awaitable WillExitAsync()
         {
             return AwaitableUtility.Completed();
         }
@@ -72,7 +72,7 @@ namespace UnityScreenNavigator
         {
         }
 
-        public virtual Awaitable Cleanup()
+        public virtual Awaitable CleanupAsync()
         {
             return AwaitableUtility.Completed();
         }
@@ -99,7 +99,7 @@ namespace UnityScreenNavigator
 
             gameObject.SetActive(false);
 
-            await _lifecycleEvents.ExecuteLifecycleEventsSequentially(x => x.Initialize());
+            await _lifecycleEvents.ExecuteLifecycleEventsSequentially(x => x.InitializeAsync());
         }
 
         internal async Awaitable BeforeEnter()
@@ -112,7 +112,7 @@ namespace UnityScreenNavigator
 
             _canvasGroup.alpha = 0.0f;
 
-            await _lifecycleEvents.ExecuteLifecycleEventsSequentially(x => x.WillEnter());
+            await _lifecycleEvents.ExecuteLifecycleEventsSequentially(x => x.WillEnterAsync());
         }
 
         internal async Awaitable Enter(bool playAnimation, Sheet partnerSheet)
@@ -170,7 +170,7 @@ namespace UnityScreenNavigator
 
             _canvasGroup.alpha = 1.0f;
 
-            await _lifecycleEvents.ExecuteLifecycleEventsSequentially(x => x.WillExit());
+            await _lifecycleEvents.ExecuteLifecycleEventsSequentially(x => x.WillExitAsync());
         }
 
         internal async Awaitable Exit(bool playAnimation, Sheet partnerSheet)
@@ -234,7 +234,7 @@ namespace UnityScreenNavigator
 
         internal Awaitable BeforeRelease()
         {
-            return _lifecycleEvents.ExecuteCleanupLifecycleEvents(x => x.Cleanup());
+            return _lifecycleEvents.ExecuteCleanupLifecycleEvents(x => x.CleanupAsync());
         }
 
         private int FindSiblingIndexForRenderingOrder()

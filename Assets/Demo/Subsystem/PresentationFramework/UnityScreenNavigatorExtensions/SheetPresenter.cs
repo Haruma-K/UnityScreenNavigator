@@ -13,12 +13,12 @@ namespace Demo.Subsystem.PresentationFramework.UnityScreenNavigatorExtensions
 
         private TSheet View { get; }
 
-        Awaitable ISheetLifecycleEvent.Initialize()
+        Awaitable ISheetLifecycleEvent.InitializeAsync()
         {
             return ViewDidLoad(View);
         }
 
-        Awaitable ISheetLifecycleEvent.WillEnter()
+        Awaitable ISheetLifecycleEvent.WillEnterAsync()
         {
             return ViewWillEnter(View);
         }
@@ -28,7 +28,7 @@ namespace Demo.Subsystem.PresentationFramework.UnityScreenNavigatorExtensions
             ViewDidEnter(View);
         }
 
-        Awaitable ISheetLifecycleEvent.WillExit()
+        Awaitable ISheetLifecycleEvent.WillExitAsync()
         {
             return ViewWillExit(View);
         }
@@ -38,7 +38,7 @@ namespace Demo.Subsystem.PresentationFramework.UnityScreenNavigatorExtensions
             ViewDidExit(View);
         }
 
-        Awaitable ISheetLifecycleEvent.Cleanup()
+        Awaitable ISheetLifecycleEvent.CleanupAsync()
         {
             return ViewWillDestroy(View);
         }

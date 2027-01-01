@@ -20,11 +20,11 @@ namespace Demo.Subsystem.PresentationFramework
             _state = state;
         }
 
-        public override async Awaitable Initialize()
+        public override async Awaitable InitializeAsync()
         {
             Assert.IsNotNull(root);
 
-            await base.Initialize();
+            await base.InitializeAsync();
 
             if (RootInitializationTiming == ViewInitializationTiming.Initialize && !_isInitialized)
             {
@@ -33,11 +33,11 @@ namespace Demo.Subsystem.PresentationFramework
             }
         }
 
-        public override async Awaitable WillEnter()
+        public override async Awaitable WillEnterAsync()
         {
             Assert.IsNotNull(root);
 
-            await base.WillEnter();
+            await base.WillEnterAsync();
 
             if (RootInitializationTiming == ViewInitializationTiming.BeforeFirstEnter && !_isInitialized)
             {

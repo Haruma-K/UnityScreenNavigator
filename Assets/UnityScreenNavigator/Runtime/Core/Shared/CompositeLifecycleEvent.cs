@@ -56,7 +56,7 @@ namespace UnityScreenNavigator
         /// <summary>
         ///     Runs lifecycle events in ascending order of priority and waits for them to finish.
         ///     If an event fails, the caller receives the exception and events at later priorities are skipped.
-        ///     If Cleanup starts, events at later priorities are skipped.
+        ///     If CleanupAsync starts, events at later priorities are skipped.
         /// </summary>
         public async Awaitable ExecuteLifecycleEventsSequentially(Func<TLifecycleEvent, Awaitable> execute)
         {
