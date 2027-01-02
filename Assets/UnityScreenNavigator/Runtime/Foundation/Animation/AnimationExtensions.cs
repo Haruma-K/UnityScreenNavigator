@@ -1,17 +1,28 @@
-﻿using System.Collections;
+﻿using System;
 using UnityEngine;
 
-namespace UnityScreenNavigator.Runtime.Foundation.Animation
+namespace UnityScreenNavigator
 {
     internal static class AnimationExtensions
     {
-        public static IEnumerator CreatePlayRoutine(this IAnimation self)
+        internal static async Awaitable PlayAsync(this IAnimation animation, Action<float> onProgress = null)
         {
-            var player = new AnimationPlayer(self);
-            UpdateDispatcher.Instance.Register(player);
-            player.Play();
-            yield return new WaitUntil(() => player.IsFinished);
-            UpdateDispatcher.Instance.Unregister(player);
+            var time = 0.0f;
+            animation.SetTime(time);
+
+            while (time < animation.Duration)
+            {
+                await Awaitable.NextFrameAsync();
+                time = Math.Max(0.0f, Math.Min(animation.Duration, time + Time.unscaledDeltaTime));
+                animation.SetTime(time);
+
+                if (onProgress == null)
+                    continue;
+
+                var progress = time / animation.Duration;
+                if (progress > 0.0f && progress < 1.0f)
+                    onProgress(progress);
+            }
         }
     }
 }

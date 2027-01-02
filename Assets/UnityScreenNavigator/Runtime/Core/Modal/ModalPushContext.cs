@@ -1,13 +1,12 @@
 using System.Collections.Generic;
 
-namespace UnityScreenNavigator.Runtime.Core.Modal
+namespace UnityScreenNavigator
 {
     internal readonly struct ModalPushContext
     {
         public string ModalId { get; }
         public Modal EnterModal { get; }
 
-        public string ExitModalId { get; }
         public Modal ExitModal { get; }
 
         public int EnterModalIndex { get; }
@@ -15,14 +14,12 @@ namespace UnityScreenNavigator.Runtime.Core.Modal
         private ModalPushContext(
             string modalId,
             Modal enterModal,
-            string exitModalId,
             Modal exitModal,
             int enterModalIndex
         )
         {
             ModalId = modalId;
             EnterModal = enterModal;
-            ExitModalId = exitModalId;
             ExitModal = exitModal;
             EnterModalIndex = enterModalIndex;
         }
@@ -40,7 +37,7 @@ namespace UnityScreenNavigator.Runtime.Core.Modal
 
             var enterIndex = modals.Count;
 
-            return new ModalPushContext(modalId, enterModal, exitId, exitModal, enterIndex);
+            return new ModalPushContext(modalId, enterModal, exitModal, enterIndex);
         }
     }
 }

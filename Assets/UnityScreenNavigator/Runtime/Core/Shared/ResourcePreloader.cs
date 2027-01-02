@@ -1,0 +1,139 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Threading;
+using UnityEngine;
+
+namespace UnityScreenNavigator
+{
+    internal sealed class ResourcePreloader
+    {
+        // Entries are indexed by resource key and include loads in progress.
+        private readonly Dictionary<string, PreloadedResource> _preloadedResources = new();
+
+        private readonly Func<bool> _isDestroyed;
+
+        internal ResourcePreloader(Func<bool> isDestroyed)
+        {
+            _isDestroyed = isDestroyed;
+        }
+
+        // Resolve the container's loader after registering the request and inside the preload's exception handling.
+        internal Awaitable Preload(string resourceKey, Func<IAssetLoader> getAssetLoader)
+        {
+            CancellationToken cancellationToken = default;
+            return PreloadAsync().LogContainerOperationExceptionsAndRethrow(
+                () => _isDestroyed() || cancellationToken.IsCancellationRequested);
+
+            async Awaitable PreloadAsync()
+            {
+                if (_isDestroyed())
+                    throw CreatePreloadCanceledException();
+
+                if (_preloadedResources.ContainsKey(resourceKey))
+                    throw new InvalidOperationException(
+                        $"The resource with key \"{resourceKey}\" has already been preloaded.");
+
+                // Register the request first because the loader may finish immediately or access the container.
+                var preloadedResource = new PreloadedResource();
+                _preloadedResources.Add(resourceKey, preloadedResource);
+                cancellationToken = preloadedResource.LoadCancellation.Token;
+
+                try
+                {
+                    var assetHandle = await getAssetLoader().LoadUntilCanceledAsync<GameObject>(resourceKey,
+                        cancellationToken);
+
+                    // The load is not canceled if it finishes in OnDestroy,
+                    // or if Unity does not call OnDestroy because the container has never been active.
+                    if (cancellationToken.IsCancellationRequested || _isDestroyed())
+                    {
+                        assetHandle.DisposeAndLogException();
+                        throw CreatePreloadCanceledException();
+                    }
+
+                    preloadedResource.AssetHandle = assetHandle;
+                }
+                catch when (cancellationToken.IsCancellationRequested)
+                {
+                    // The canceled request has already been removed, and another preload may be using the same key.
+                    throw CreatePreloadCanceledException();
+                }
+                catch
+                {
+                    _preloadedResources.Remove(resourceKey);
+                    preloadedResource.LoadCancellation.Dispose();
+                    throw;
+                }
+            }
+        }
+
+        internal bool IsPreloadRequested(string resourceKey)
+        {
+            return _preloadedResources.ContainsKey(resourceKey);
+        }
+
+        internal bool IsPreloaded(string resourceKey)
+        {
+            if (!_preloadedResources.TryGetValue(resourceKey, out var preloadedResource)) return false;
+
+            return preloadedResource.AssetHandle != null;
+        }
+
+        internal void ReleasePreloaded(string resourceKey)
+        {
+            if (!_preloadedResources.Remove(resourceKey, out var preloadedResource))
+            {
+                if (_isDestroyed())
+                    return;
+
+                throw new InvalidOperationException($"The resource with key \"{resourceKey}\" is not preloaded.");
+            }
+
+            preloadedResource.Dispose();
+        }
+
+        internal void ReleaseAllPreloadedResources()
+        {
+            var preloadedResources = _preloadedResources.Values.ToArray();
+            _preloadedResources.Clear();
+
+            foreach (var preloadedResource in preloadedResources)
+                preloadedResource.DisposeAndLogException();
+        }
+
+        private OperationCanceledException CreatePreloadCanceledException()
+        {
+            return new OperationCanceledException(
+                _isDestroyed()
+                    ? "The preload was canceled because the container has been destroyed."
+                    : "The preload was canceled because the resource has been released.");
+        }
+
+        private sealed class PreloadedResource : IDisposable
+        {
+            public CancellationTokenSource LoadCancellation { get; } = new();
+
+            /// <summary>
+            ///     Null until the load finishes.
+            /// </summary>
+            public AssetHandle<GameObject> AssetHandle { get; set; }
+
+            /// <summary>
+            ///     Remove this entry from the container first because Dispose resumes the preload synchronously if pending.
+            /// </summary>
+            public void Dispose()
+            {
+                if (AssetHandle == null)
+                {
+                    LoadCancellation.CancelAndLogException();
+                }
+                else
+                {
+                    LoadCancellation.Dispose();
+                    AssetHandle.Dispose();
+                }
+            }
+        }
+    }
+}

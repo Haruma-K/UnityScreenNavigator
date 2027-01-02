@@ -3,7 +3,7 @@ using UnityEngine;
 using UnityEngine.Playables;
 using UnityEngine.Timeline;
 
-namespace UnityScreenNavigator.Runtime.Core.Shared
+namespace UnityScreenNavigator
 {
     public sealed class TimelineTransitionAnimationBehaviour : TransitionAnimationBehaviour
     {

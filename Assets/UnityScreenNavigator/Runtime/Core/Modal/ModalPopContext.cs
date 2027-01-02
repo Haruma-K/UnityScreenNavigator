@@ -1,6 +1,7 @@
+using System;
 using System.Collections.Generic;
 
-namespace UnityScreenNavigator.Runtime.Core.Modal
+namespace UnityScreenNavigator
 {
     internal readonly struct ModalPopContext
     {
@@ -8,25 +9,20 @@ namespace UnityScreenNavigator.Runtime.Core.Modal
         public IReadOnlyList<Modal> ExitModals { get; }
         public IReadOnlyList<int> ExitModalIndices { get; }
 
-        public string EnterModalId { get; }
         public Modal EnterModal { get; }
 
         public Modal FirstExitModal => ExitModals[0];
-
-        public int FirstExitModalIndex => ExitModalIndices[0];
 
         private ModalPopContext(
             List<string> exitModalIds,
             List<Modal> exitModals,
             List<int> exitModalIndices,
-            string enterModalId,
             Modal enterModal
         )
         {
             ExitModalIds = exitModalIds;
             ExitModals = exitModals;
             ExitModalIndices = exitModalIndices;
-            EnterModalId = enterModalId;
             EnterModal = enterModal;
         }
 
@@ -52,7 +48,30 @@ namespace UnityScreenNavigator.Runtime.Core.Modal
             var enterId = enterIndex >= 0 ? orderedModalIds[enterIndex] : null;
             var enterModal = enterId != null ? modals[enterId] : null;
 
-            return new ModalPopContext(exitIds, exitModals, indices, enterId, enterModal);
+            return new ModalPopContext(exitIds, exitModals, indices, enterModal);
+        }
+
+        internal static int CalculatePopCount(IReadOnlyList<string> orderedModalIds, string destinationModalId)
+        {
+            var popCount = 0;
+            for (var i = orderedModalIds.Count - 1; i >= 0; i--)
+            {
+                var modalId = orderedModalIds[i];
+                if (modalId == destinationModalId)
+                    break;
+
+                popCount++;
+            }
+
+            if (popCount == orderedModalIds.Count)
+                throw new ArgumentException($"The modal with id '{destinationModalId}' is not found.",
+                    nameof(destinationModalId));
+
+            if (popCount == 0)
+                throw new ArgumentException($"The modal with id '{destinationModalId}' is already the top modal.",
+                    nameof(destinationModalId));
+
+            return popCount;
         }
     }
 }

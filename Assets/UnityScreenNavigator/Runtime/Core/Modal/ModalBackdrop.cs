@@ -1,11 +1,7 @@
-using System.Collections;
 using UnityEngine;
 using UnityEngine.UI;
-using UnityScreenNavigator.Runtime.Core.Shared;
-using UnityScreenNavigator.Runtime.Foundation;
-using UnityScreenNavigator.Runtime.Foundation.Coroutine;
 
-namespace UnityScreenNavigator.Runtime.Core.Modal
+namespace UnityScreenNavigator
 {
     public class ModalBackdrop : MonoBehaviour
     {
@@ -18,11 +14,8 @@ namespace UnityScreenNavigator.Runtime.Core.Modal
 
         public ModalBackdropTransitionAnimationContainer AnimationContainer => _animationContainer;
 
-        private void Awake()
+        protected virtual void Awake()
         {
-            _rectTransform = (RectTransform)transform;
-            _canvasGroup = gameObject.GetOrAddComponent<CanvasGroup>();
-            
             if (_closeModalWhenClicked)
             {
                 if (!TryGetComponent<Image>(out var image))
@@ -41,13 +34,36 @@ namespace UnityScreenNavigator.Runtime.Core.Modal
                     var modalContainer = ModalContainer.Of(transform);
                     if (modalContainer.IsInTransition)
                         return;
-                    modalContainer.Pop(true);
+                    modalContainer.PopAsync(true);
                 });
             }
         }
 
-        public void Setup(RectTransform parentTransform, int modalIndex)
+        /// <summary>
+        ///     If creation fails, no backdrop is left in the scene.
+        /// </summary>
+        internal static ModalBackdrop CreateDirectlyBehind(ModalBackdrop prefab, Modal modal, int modalIndex)
         {
+            var backdrop = Instantiate(prefab);
+            try
+            {
+                backdrop.Setup((RectTransform)modal.transform.parent, modalIndex);
+                backdrop.PlaceDirectlyBehind(modal);
+                return backdrop;
+            }
+            catch
+            {
+                if (backdrop != null)
+                    Destroy(backdrop.gameObject);
+                throw;
+            }
+        }
+
+        internal void Setup(RectTransform parentTransform, int modalIndex)
+        {
+            _rectTransform = (RectTransform)transform;
+            _canvasGroup = gameObject.GetOrAddComponent<CanvasGroup>();
+
             _parentTransform = parentTransform;
             _rectTransform.FillParent(_parentTransform);
             _canvasGroup.interactable = _closeModalWhenClicked;
@@ -59,63 +75,91 @@ namespace UnityScreenNavigator.Runtime.Core.Modal
         {
         }
 
-        internal AsyncProcessHandle Enter(bool playAnimation)
+        /// <summary>
+        ///     Places the backdrop directly behind the modal regardless of the other children in the container.
+        /// </summary>
+        internal void PlaceDirectlyBehind(Modal modal)
         {
-            return CoroutineManager.Instance.Run(EnterRoutine(playAnimation));
+            var modalSiblingIndex = modal.transform.GetSiblingIndex();
+
+            // SetSiblingIndex takes the index after the move.
+            // If the backdrop is already behind the modal, moving it shifts the index of the modal down by one.
+            var isBehindModal = transform.GetSiblingIndex() < modalSiblingIndex;
+            transform.SetSiblingIndex(isBehindModal ? modalSiblingIndex - 1 : modalSiblingIndex);
         }
 
-        private IEnumerator EnterRoutine(bool playAnimation)
+        internal async Awaitable Enter(bool playAnimation)
         {
             gameObject.SetActive(true);
             _rectTransform.FillParent(_parentTransform);
             _canvasGroup.alpha = 1;
 
-            if (playAnimation)
+            ITransitionAnimation anim = null;
+            var animationSucceeded = false;
+            try
             {
-                var anim = _animationContainer.GetAnimation(true);
-                if (anim == null)
+                if (playAnimation)
                 {
-                    anim = UnityScreenNavigatorSettings.Instance.ModalBackdropEnterAnimation;
+                    anim = GetTransitionAnimation(true);
+                    if (anim.Duration > 0)
+                    {
+                        anim.Setup(_rectTransform);
+                        await anim.PlayAsync();
+                    }
                 }
 
-                if (anim.Duration > 0)
-                {
-                    anim.Setup(_rectTransform);
-                    yield return CoroutineManager.Instance.Run(anim.CreatePlayRoutine());
-                }
+                animationSucceeded = true;
             }
+            finally
+            {
+                TransitionAnimationObject.DestroyRuntimeInstance(anim);
 
-            _rectTransform.FillParent(_parentTransform);
+                // Preserve the final alpha if the animation succeeds.
+                if (!animationSucceeded)
+                    _canvasGroup.alpha = 1;
+
+                _rectTransform.FillParent(_parentTransform);
+            }
         }
 
-        internal AsyncProcessHandle Exit(bool playAnimation)
-        {
-            return CoroutineManager.Instance.Run(ExitRoutine(playAnimation));
-        }
-
-        private IEnumerator ExitRoutine(bool playAnimation)
+        internal async Awaitable Exit(bool playAnimation)
         {
             gameObject.SetActive(true);
             _rectTransform.FillParent(_parentTransform);
             _canvasGroup.alpha = 1;
 
-            if (playAnimation)
+            ITransitionAnimation anim = null;
+            try
             {
-                var anim = _animationContainer.GetAnimation(false);
-                if (anim == null)
+                if (playAnimation)
                 {
-                    anim = UnityScreenNavigatorSettings.Instance.ModalBackdropExitAnimation;
-                }
-
-                if (anim.Duration > 0)
-                {
-                    anim.Setup(_rectTransform);
-                    yield return CoroutineManager.Instance.Run(anim.CreatePlayRoutine());
+                    anim = GetTransitionAnimation(false);
+                    if (anim.Duration > 0)
+                    {
+                        anim.Setup(_rectTransform);
+                        await anim.PlayAsync();
+                    }
                 }
             }
+            finally
+            {
+                TransitionAnimationObject.DestroyRuntimeInstance(anim);
 
-            _canvasGroup.alpha = 0;
-            gameObject.SetActive(false);
+                _canvasGroup.alpha = 0;
+                gameObject.SetActive(false);
+            }
+        }
+
+        private ITransitionAnimation GetTransitionAnimation(bool enter)
+        {
+            var anim = _animationContainer.GetAnimation(enter);
+            if (anim == null)
+            {
+                var settings = UnityScreenNavigatorSettings.Instance;
+                anim = enter ? settings.ModalBackdropEnterAnimation : settings.ModalBackdropExitAnimation;
+            }
+
+            return anim;
         }
     }
 }

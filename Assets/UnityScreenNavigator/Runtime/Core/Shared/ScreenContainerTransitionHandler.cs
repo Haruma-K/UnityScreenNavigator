@@ -1,12 +1,10 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
-using UnityScreenNavigator.Runtime.Core.Modal;
-using UnityScreenNavigator.Runtime.Core.Page;
-using UnityScreenNavigator.Runtime.Core.Sheet;
 
-namespace UnityScreenNavigator.Runtime.Core.Shared
+namespace UnityScreenNavigator
 {
-    public sealed class ScreenContainerTransitionHandler
+    internal sealed class ScreenContainerTransitionHandler
     {
         private readonly IScreenContainer _container;
         public bool IsInTransition { get; private set; }
@@ -16,39 +14,45 @@ namespace UnityScreenNavigator.Runtime.Core.Shared
             _container = container;
         }
 
-        public void Begin()
+        internal void InitializeInteractionLock()
         {
-            if (IsInTransition)
-                throw new InvalidOperationException("Transition already in progress.");
-
-            if (UnityScreenNavigatorSettings.Instance.EnableInteractionInTransition)
-            {
-                IsInTransition = true;
-                return;
-            }
-
-            if (UnityScreenNavigatorSettings.Instance.ControlInteractionsOfAllContainers)
-            {
-                if (!AllContainersFinishedTransition())
-                {
-                    IsInTransition = true;
-                    return;
-                }
-
-                SetAllContainersInteractable(false);
-            }
-            else
-            {
-                _container.Interactable = false;
-            }
-
-            IsInTransition = true;
+            var settings = UnityScreenNavigatorSettings.Instance;
+            var shouldLock = !settings.EnableInteractionInTransition && settings.ControlInteractionsOfAllContainers &&
+                             !AllContainersFinishedTransition();
+            _container.SetInteractionLocked(shouldLock);
         }
 
+        public void Begin()
+        {
+            // Cast because comparing the interface with null does not detect a destroyed object.
+            if (_container is UnityEngine.Object containerObject && containerObject == null)
+                throw new InvalidOperationException("Cannot transition because the container has been destroyed.");
+
+            if (IsInTransition)
+                throw new InvalidOperationException("Cannot transition because the screen is already in transition.");
+
+            var settings = UnityScreenNavigatorSettings.Instance;
+            var controlAllContainers = settings.ControlInteractionsOfAllContainers;
+            var shouldLock = !settings.EnableInteractionInTransition &&
+                             (!controlAllContainers || AllContainersFinishedTransition());
+
+            IsInTransition = true;
+            if (!shouldLock)
+                return;
+
+            if (controlAllContainers)
+                UpdateAllContainersInteractionLock();
+            else
+                _container.SetInteractionLocked(true);
+        }
+
+        /// <summary>
+        ///     Releases the transition lock. It is safe to call during cleanup because it does nothing outside a transition.
+        /// </summary>
         public void End()
         {
             if (!IsInTransition)
-                throw new InvalidOperationException("Transition has not started.");
+                return;
 
             IsInTransition = false;
 
@@ -57,32 +61,37 @@ namespace UnityScreenNavigator.Runtime.Core.Shared
 
             if (UnityScreenNavigatorSettings.Instance.ControlInteractionsOfAllContainers)
             {
-                if (!AllContainersFinishedTransition())
-                    return;
-
-                SetAllContainersInteractable(true);
+                if (AllContainersFinishedTransition())
+                    UpdateAllContainersInteractionLock();
             }
             else
             {
-                _container.Interactable = true;
+                _container.SetInteractionLocked(false);
             }
         }
 
-        private bool AllContainersFinishedTransition()
+        private static bool AllContainersFinishedTransition()
         {
-            return PageContainer.Instances.All(x => !x.IsInTransition)
-                   && ModalContainer.Instances.All(x => !x.IsInTransition)
-                   && SheetContainer.Instances.All(x => !x.IsInTransition);
+            return GetRegisteredContainers().All(container => !container.IsInTransition);
         }
 
-        private void SetAllContainersInteractable(bool value)
+        private static IEnumerable<IScreenContainer> GetRegisteredContainers()
         {
-            foreach (var container in PageContainer.Instances)
-                container.Interactable = value;
-            foreach (var container in ModalContainer.Instances)
-                container.Interactable = value;
-            foreach (var container in SheetContainer.Instances)
-                container.Interactable = value;
+            return PageContainer.Instances.Concat<IScreenContainer>(ModalContainer.Instances)
+                .Concat(SheetContainer.Instances);
+        }
+
+        private static void UpdateAllContainersInteractionLock()
+        {
+            // CanvasGroup callbacks can change the registry synchronously.
+            foreach (var container in GetRegisteredContainers().ToArray())
+            {
+                if (container is UnityEngine.Object containerObject && containerObject == null)
+                    continue;
+
+                // CanvasGroup callbacks can start or end transitions between updates.
+                container.SetInteractionLocked(!AllContainersFinishedTransition());
+            }
         }
     }
 }

@@ -1,8 +1,8 @@
-using System.Threading.Tasks;
 using Demo.Core.Scripts.Presentation.Shared;
 using Demo.Core.Scripts.View.Top;
 using Demo.Subsystem.Misc;
 using R3;
+using UnityEngine;
 
 namespace Demo.Core.Scripts.Presentation.Top
 {
@@ -12,11 +12,11 @@ namespace Demo.Core.Scripts.Presentation.Top
         {
         }
 
-        protected override Task ViewDidLoad(TopPage view, TopViewState viewState)
+        protected override Awaitable ViewDidLoad(TopPage view, TopViewState viewState)
         {
             viewState.OnClicked.Subscribe(_ => TransitionService.TopPageClicked()).AddTo(this);
 
-            return Task.CompletedTask;
+            return base.ViewDidLoad(view, viewState);
         }
     }
 }

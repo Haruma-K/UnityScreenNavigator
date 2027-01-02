@@ -4,7 +4,7 @@ using Cysharp.Threading.Tasks;
 using R3;
 using UnityEngine;
 using UnityEngine.UI;
-using UnityScreenNavigator.Runtime.Core.Sheet;
+using UnityScreenNavigator;
 
 namespace Demo.Subsystem.GUIComponents.TabGroup
 {
@@ -38,13 +38,13 @@ namespace Demo.Subsystem.GUIComponents.TabGroup
 
             IsInitializing = true;
 
-            var registerTasks = new List<UniTask>();
+            var sheetRegistrations = new List<Awaitable<string>>();
             for (var i = 0; i < sources.Count; i++)
             {
                 // Register sheets.
                 var source = sources[i];
                 var index = i;
-                var registerTask = sheetContainer.Register(source.sheetResourceKey, y =>
+                var sheetRegistration = sheetContainer.RegisterAsync(source.sheetResourceKey, y =>
                 {
                     var sheetId = y.sheetId;
                     var sheet = y.sheet;
@@ -53,8 +53,8 @@ namespace Demo.Subsystem.GUIComponents.TabGroup
 
                     if (sheet is ITabContent tabContent)
                         tabContent.SetTabIndex(index);
-                }).ToUniTask();
-                registerTasks.Add(registerTask);
+                });
+                sheetRegistrations.Add(sheetRegistration);
 
                 // Setup buttons.
                 source.button
@@ -62,7 +62,7 @@ namespace Demo.Subsystem.GUIComponents.TabGroup
                     .AsObservable()
                     .Subscribe(_ =>
                     {
-                        if (sheetContainer.IsInTransition)
+                        if (!IsInitialized || sheetContainer.IsInTransition)
                             return;
 
                         if (sheetContainer.ActiveSheetId == _indexToSheetIdMap[index])
@@ -73,7 +73,9 @@ namespace Demo.Subsystem.GUIComponents.TabGroup
                     .AddTo(this);
             }
 
-            await UniTask.WhenAll(registerTasks);
+            // All registrations have already started, so this waits for the slowest one.
+            foreach (var sheetRegistration in sheetRegistrations)
+                await sheetRegistration;
 
             // Set initial sheet.
             await SetActiveTabAsync(initialIndex, false);
@@ -90,7 +92,7 @@ namespace Demo.Subsystem.GUIComponents.TabGroup
         public async UniTask SetActiveTabAsync(int index, bool playAnimation)
         {
             var sheetId = GetSheetIdFromIndex(index);
-            await sheetContainer.Show(sheetId, playAnimation).ToUniTask();
+            await sheetContainer.ShowAsync(sheetId, playAnimation);
         }
 
         public readonly struct TabLoadedEvent

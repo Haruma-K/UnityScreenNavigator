@@ -1,8 +1,8 @@
-using System.Threading.Tasks;
 using Demo.Core.Scripts.Presentation.Shared;
 using Demo.Core.Scripts.View.Confirmation;
 using Demo.Subsystem.Misc;
 using R3;
+using UnityEngine;
 
 namespace Demo.Core.Scripts.Presentation.LockConfirmation
 {
@@ -14,7 +14,7 @@ namespace Demo.Core.Scripts.Presentation.LockConfirmation
         {
         }
 
-        protected override async Task ViewDidLoad(ConfirmationModal view, ConfirmationViewState viewState)
+        protected override Awaitable ViewDidLoad(ConfirmationModal view, ConfirmationViewState viewState)
         {
             // Set view state with initial values.
             viewState.Message.Value = "This feature is locked.";
@@ -23,6 +23,8 @@ namespace Demo.Core.Scripts.Presentation.LockConfirmation
             viewState.CloseButtonClicked
                 .Subscribe(_ => TransitionService.PopCommandExecuted())
                 .AddTo(this);
+
+            return base.ViewDidLoad(view, viewState);
         }
     }
 }

@@ -1,10 +1,10 @@
-﻿using System.Threading.Tasks;
-using Demo.Core.Scripts.Domain.Unit.MasterRepository;
+﻿using Demo.Core.Scripts.Domain.Unit.MasterRepository;
 using Demo.Core.Scripts.Foundation.Common;
 using Demo.Core.Scripts.Presentation.Shared;
 using Demo.Core.Scripts.View.UnitTypeInformation;
 using Demo.Subsystem.Misc;
 using R3;
+using UnityEngine;
 
 namespace Demo.Core.Scripts.Presentation.UnitTypeInformation
 {
@@ -21,7 +21,7 @@ namespace Demo.Core.Scripts.Presentation.UnitTypeInformation
             _unitMasterRepository = unitMasterRepository;
         }
 
-        protected override async Task ViewDidLoad(UnitTypeInformationModal view, UnitTypeInformationViewState viewState)
+        protected override async Awaitable ViewDidLoad(UnitTypeInformationModal view, UnitTypeInformationViewState viewState)
         {
             var unitTypeTable = await _unitMasterRepository.FetchUnitTypeTableAsync();
             var unitTypeMaster = unitTypeTable.FindById(_unitTypeMasterId);

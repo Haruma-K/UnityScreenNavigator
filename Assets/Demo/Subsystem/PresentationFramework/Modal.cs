@@ -1,6 +1,6 @@
-using System.Threading.Tasks;
+using UnityEngine;
 using UnityEngine.Assertions;
-using UnityScreenNavigator.Runtime.Core.Modal;
+using UnityScreenNavigator;
 
 namespace Demo.Subsystem.PresentationFramework
 {
@@ -21,12 +21,11 @@ namespace Demo.Subsystem.PresentationFramework
             _state = state;
         }
 
-#if USN_USE_ASYNC_METHODS
-        public override async Task Initialize()
+        public override async Awaitable InitializeAsync()
         {
             Assert.IsNotNull(root);
 
-            await base.Initialize();
+            await base.InitializeAsync();
 
             if (RootInitializationTiming == ViewInitializationTiming.Initialize && !_isInitialized)
             {
@@ -34,27 +33,12 @@ namespace Demo.Subsystem.PresentationFramework
                 _isInitialized = true;
             }
         }
-#else
-        public override IEnumerator Initialize()
+
+        public override async Awaitable WillPushEnterAsync()
         {
             Assert.IsNotNull(root);
 
-            yield return base.Initialize();
-
-            if (RootInitializationTiming == ViewInitializationTiming.Initialize && !_isInitialized)
-            {
-                yield return root.InitializeAsync(_state).ToCoroutine();
-                _isInitialized = true;
-            }
-        }
-#endif
-
-#if USN_USE_ASYNC_METHODS
-        public override async Task WillPushEnter()
-        {
-            Assert.IsNotNull(root);
-
-            await base.WillPushEnter();
+            await base.WillPushEnterAsync();
 
             if (RootInitializationTiming == ViewInitializationTiming.BeforeFirstEnter && !_isInitialized)
             {
@@ -62,19 +46,5 @@ namespace Demo.Subsystem.PresentationFramework
                 _isInitialized = true;
             }
         }
-#else
-        public override IEnumerator WillPushEnter()
-        {
-            Assert.IsNotNull(root);
-
-            yield return base.WillPushEnter();
-
-            if (RootInitializationTiming == ViewInitializationTiming.BeforeFirstEnter && !_isInitialized)
-            {
-                yield return root.InitializeAsync(_state).ToCoroutine();
-                _isInitialized = true;
-            }
-        }
-#endif
     }
 }

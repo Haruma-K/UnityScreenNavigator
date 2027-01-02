@@ -1,7 +1,6 @@
 ﻿using System.Collections.Generic;
 using UnityEditor;
 using UnityEngine;
-using UnityScreenNavigator.Runtime.Foundation.AssetLoader;
 
 namespace UnityScreenNavigator.Editor.Foundation.AssetLoader
 {

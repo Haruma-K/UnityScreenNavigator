@@ -22,11 +22,6 @@
             "name": "com.unity.timeline",
             "expression": "",
             "define": "USN_USE_TIMELINE"
-        },
-        {
-            "name": "com.unity.addressables",
-            "expression": "1.17.4",
-            "define": "ADDRESSABLES_1_17_4_OR_NEWER"
         }
     ],
     "noEngineReferences": false

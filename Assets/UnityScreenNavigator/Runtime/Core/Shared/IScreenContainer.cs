@@ -1,9 +1,9 @@
-namespace UnityScreenNavigator.Runtime.Core.Shared
+namespace UnityScreenNavigator
 {
-    public interface IScreenContainer
+    internal interface IScreenContainer
     {
         bool IsInTransition { get; }
 
-        bool Interactable { get; set; }
+        void SetInteractionLocked(bool locked);
     }
 }

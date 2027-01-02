@@ -1,51 +1,50 @@
-﻿using System;
-using System.Collections;
+using System;
 using System.Collections.Generic;
+using System.Linq;
+using System.Threading;
 using UnityEngine;
-using UnityEngine.Assertions;
 using UnityEngine.UI;
-using UnityScreenNavigator.Runtime.Core.Shared;
-using UnityScreenNavigator.Runtime.Foundation;
-using UnityScreenNavigator.Runtime.Foundation.AssetLoader;
-using UnityScreenNavigator.Runtime.Foundation.Coroutine;
 
-namespace UnityScreenNavigator.Runtime.Core.Sheet
+namespace UnityScreenNavigator
 {
     [RequireComponent(typeof(RectMask2D))]
     public sealed class SheetContainer : MonoBehaviour, IScreenContainer
     {
-#if UNITY_6000_5_OR_NEWER
-        private static readonly Dictionary<EntityId, SheetContainer> InstanceCacheByTransform =
-            new Dictionary<EntityId, SheetContainer>();
-#else
-        private static readonly Dictionary<int, SheetContainer> InstanceCacheByTransform =
-            new Dictionary<int, SheetContainer>();
-#endif
-
-        private static readonly Dictionary<string, SheetContainer> InstanceCacheByName =
-            new Dictionary<string, SheetContainer>();
+        private static readonly ContainerRegistry<SheetContainer> Registry = new();
 
         [SerializeField] private string _name;
 
-        private readonly Dictionary<string, AssetLoadHandle<GameObject>> _assetLoadHandles
-            = new Dictionary<string, AssetLoadHandle<GameObject>>();
+        private readonly List<ISheetContainerCallbackReceiver> _callbackReceivers = new();
 
-        private readonly List<ISheetContainerCallbackReceiver> _callbackReceivers =
-            new List<ISheetContainerCallbackReceiver>();
+        // Avoid destroyCancellationToken because OnDestroy must release the sheets before canceling the load.
+        private readonly CancellationTokenSource _destroyCancellation = new();
 
-        private readonly Dictionary<string, string> _sheetNameToId = new Dictionary<string, string>();
-        private readonly Dictionary<string, Sheet> _sheets = new Dictionary<string, Sheet>();
+        // All the sheets that the container has to destroy. In addition to the registered sheets,
+        // this includes the sheets waiting for CleanupAsync after their registration fails.
+        private readonly LoadedScreenOwner<Sheet> _loadedSheetOwner =
+            new("sheet", sheet => sheet.BeforeRelease());
+
+        private readonly HashSet<string> _registeringSheetIds = new();
+
+        // Sheet IDs for each resource key in registration order. ShowByResourceKeyAsync uses the last ID.
+        private readonly Dictionary<string, List<string>> _sheetNameToIds = new();
+        private readonly Dictionary<string, Sheet> _sheets = new();
 
         private IAssetLoader _assetLoader;
         private CanvasGroup _canvasGroup;
-        public static List<SheetContainer> Instances { get; } = new List<SheetContainer>();
-
-        private ScreenContainerTransitionHandler _transitionHandler;
+        private bool _interactable;
+        private bool _isInteractionLocked;
+        private bool _isDestroyed;
+        private bool _isUnregisteringSheets;
         private SheetLifecycleHandler _lifecycleHandler;
+        private ScreenContainerTransitionHandler _transitionHandler;
+        public static IReadOnlyList<SheetContainer> Instances => Registry.Instances;
+
+        // The container is not yet equal to null in OnDestroy, but the registration or the transition may resume synchronously there.
+        private bool IsDestroyed => _isDestroyed || this == null;
 
         /// <summary>
-        ///     By default, <see cref="IAssetLoader" /> in <see cref="UnityScreenNavigatorSettings" /> is used.
-        ///     If this property is set, it is used instead.
+        ///     Defaults to the asset loader from <see cref="UnityScreenNavigatorSettings" />.
         /// </summary>
         public IAssetLoader AssetLoader
         {
@@ -66,9 +65,6 @@ namespace UnityScreenNavigator.Runtime.Core.Sheet
             }
         }
 
-        /// <summary>
-        ///     True if in transition.
-        /// </summary>
         public bool IsInTransition => _transitionHandler.IsInTransition;
 
         /// <summary>
@@ -76,308 +72,428 @@ namespace UnityScreenNavigator.Runtime.Core.Sheet
         /// </summary>
         public IReadOnlyDictionary<string, Sheet> Sheets => _sheets;
 
+        /// <summary>
+        ///     The requested interaction state. A transition can temporarily disable interaction.
+        /// </summary>
         public bool Interactable
         {
-            get => _canvasGroup.interactable;
-            set => _canvasGroup.interactable = value;
+            get => _interactable;
+            set
+            {
+                _interactable = value;
+                UpdateCanvasGroupInteractable();
+            }
+        }
+
+        void IScreenContainer.SetInteractionLocked(bool locked)
+        {
+            _isInteractionLocked = locked;
+            UpdateCanvasGroupInteractable();
+        }
+
+        private void UpdateCanvasGroupInteractable()
+        {
+            if (_canvasGroup != null)
+                _canvasGroup.interactable = _interactable && !_isInteractionLocked;
         }
 
         private void Awake()
         {
-            Instances.Add(this);
-
             _callbackReceivers.AddRange(GetComponents<ISheetContainerCallbackReceiver>());
 
-            if (!string.IsNullOrWhiteSpace(_name)) InstanceCacheByName.Add(_name, this);
             _canvasGroup = gameObject.GetOrAddComponent<CanvasGroup>();
+            _interactable = _canvasGroup.interactable;
+            _lifecycleHandler = new SheetLifecycleHandler(_callbackReceivers, () => IsDestroyed);
+
+            if (!string.IsNullOrWhiteSpace(_name)) Registry.AddName(_name, this);
             _transitionHandler = new ScreenContainerTransitionHandler(this);
-            _lifecycleHandler = new SheetLifecycleHandler((RectTransform)transform, _callbackReceivers);
+
+            // The lock callback can finish a transition and start another one.
+            Registry.AddInstance(this);
+            _transitionHandler.InitializeInteractionLock();
         }
 
         private void OnDestroy()
         {
-            UnregisterAll();
+            _isDestroyed = true;
+            _sheets.Clear();
+            _sheetNameToIds.Clear();
+            _registeringSheetIds.Clear();
+            ActiveSheetId = null;
 
-            InstanceCacheByName.Remove(_name);
-#if UNITY_6000_5_OR_NEWER
-            var keysToRemove = new List<EntityId>();
-#else
-            var keysToRemove = new List<int>();
-#endif
-            foreach (var cache in InstanceCacheByTransform)
-                if (Equals(cache.Value))
-                    keysToRemove.Add(cache.Key);
+            try
+            {
+                _loadedSheetOwner.ReleaseAllAfterStartingCleanup();
 
-            foreach (var keyToRemove in keysToRemove) InstanceCacheByTransform.Remove(keyToRemove);
+                Registry.RemoveName(_name, this);
+                Registry.RemoveFromTransformCache(this);
+            }
+            finally
+            {
+                Registry.RemoveInstance(this);
 
-            Instances.Remove(this);
+                _destroyCancellation.CancelAndLogException();
+
+                // The transition handler is null if Awake failed before creating it.
+                _transitionHandler?.End();
+            }
         }
 
         /// <summary>
-        ///     Get the <see cref="SheetContainer" /> that manages the sheet to which <see cref="transform" /> belongs.
+        ///     Looks for a <see cref="SheetContainer" /> on <paramref name="transform" /> or one of its ancestors.
         /// </summary>
-        /// <param name="transform"></param>
-        /// <param name="useCache">Use the previous result for the <see cref="transform" />.</param>
-        /// <returns></returns>
+        /// <param name="useCache">Use the cached result for <paramref name="transform" /> if available.</param>
         public static SheetContainer Of(Transform transform, bool useCache = true)
         {
-            return Of((RectTransform)transform, useCache);
+            return Registry.Of(transform, useCache);
         }
 
         /// <summary>
-        ///     Get the <see cref="SheetContainer" /> that manages the sheet to which <see cref="rectTransform" /> belongs.
+        ///     Looks for a <see cref="SheetContainer" /> on <paramref name="rectTransform" /> or one of its ancestors.
         /// </summary>
-        /// <param name="rectTransform"></param>
-        /// <param name="useCache">Use the previous result for the <see cref="rectTransform" />.</param>
-        /// <returns></returns>
+        /// <param name="useCache">Use the cached result for <paramref name="rectTransform" /> if available.</param>
         public static SheetContainer Of(RectTransform rectTransform, bool useCache = true)
         {
-#if UNITY_6000_5_OR_NEWER
-            var hashCode = rectTransform.GetEntityId();
-#else
-            var hashCode = rectTransform.GetInstanceID();
-#endif
-
-            if (useCache && InstanceCacheByTransform.TryGetValue(hashCode, out var container)) return container;
-
-            container = rectTransform.GetComponentInParent<SheetContainer>();
-            if (container != null)
-            {
-                InstanceCacheByTransform.Add(hashCode, container);
-                return container;
-            }
-
-            return null;
+            return Registry.Of(rectTransform, useCache);
         }
 
-        /// <summary>
-        ///     Find the <see cref="SheetContainer" /> of <see cref="containerName" />.
-        /// </summary>
-        /// <param name="containerName"></param>
-        /// <returns></returns>
         public static SheetContainer Find(string containerName)
         {
-            if (InstanceCacheByName.TryGetValue(containerName, out var instance)) return instance;
-
-            return null;
+            return Registry.Find(containerName);
         }
 
-        /// <summary>
-        ///     Add a callback receiver.
-        /// </summary>
-        /// <param name="callbackReceiver"></param>
         public void AddCallbackReceiver(ISheetContainerCallbackReceiver callbackReceiver)
         {
             _callbackReceivers.Add(callbackReceiver);
         }
 
-        /// <summary>
-        ///     Remove a callback receiver.
-        /// </summary>
-        /// <param name="callbackReceiver"></param>
         public void RemoveCallbackReceiver(ISheetContainerCallbackReceiver callbackReceiver)
         {
             _callbackReceivers.Remove(callbackReceiver);
         }
 
-        /// <summary>
-        ///     Show a sheet.
-        /// </summary>
-        /// <param name="resourceKey"></param>
-        /// <param name="playAnimation"></param>
-        /// <returns></returns>
-        public AsyncProcessHandle ShowByResourceKey(string resourceKey, bool playAnimation)
+        public Awaitable ShowByResourceKeyAsync(string resourceKey, bool playAnimation)
         {
-            return CoroutineManager.Instance.Run(ShowByResourceKeyRoutine(resourceKey, playAnimation));
+            return ShowByResourceKeyCoreAsync(resourceKey, playAnimation)
+                .LogContainerOperationExceptionsAndRethrow(() => IsDestroyed);
         }
 
-        /// <summary>
-        ///     Show a sheet.
-        /// </summary>
-        /// <param name="sheetId"></param>
-        /// <param name="playAnimation"></param>
-        /// <returns></returns>
-        public AsyncProcessHandle Show(string sheetId, bool playAnimation)
+        public Awaitable ShowAsync(string sheetId, bool playAnimation)
         {
-            return CoroutineManager.Instance.Run(ShowRoutine(sheetId, playAnimation));
+            return ShowCoreAsync(sheetId, playAnimation)
+                .LogContainerOperationExceptionsAndRethrow(() => IsDestroyed);
         }
 
-        /// <summary>
-        ///     Hide a sheet.
-        /// </summary>
-        /// <param name="playAnimation"></param>
-        public AsyncProcessHandle Hide(bool playAnimation)
+        public Awaitable HideAsync(bool playAnimation)
         {
-            return CoroutineManager.Instance.Run(HideRoutine(playAnimation));
+            return HideCoreAsync(playAnimation)
+                .LogContainerOperationExceptionsAndRethrow(() => IsDestroyed);
         }
 
-        /// <summary>
-        ///     Register a sheet.
-        /// </summary>
-        /// <param name="resourceKey"></param>
-        /// <param name="onLoad"></param>
-        /// <param name="loadAsync"></param>
-        /// <param name="sheetId"></param>
-        /// <returns></returns>
+        /// <returns>The ID of the registered sheet.</returns>
         /// <exception cref="ArgumentNullException"></exception>
-        public AsyncProcessHandle Register(string resourceKey,
-            Action<(string sheetId, Sheet sheet)> onLoad = null, bool loadAsync = true, string sheetId = null)
+        public Awaitable<string> RegisterAsync(string resourceKey,
+            Action<(string sheetId, Sheet sheet)> onLoad = null, string sheetId = null)
         {
-            return CoroutineManager.Instance.Run(
-                RegisterRoutine(typeof(Sheet), resourceKey, onLoad, loadAsync, sheetId));
+            return RegisterCoreAsync(typeof(Sheet), resourceKey, onLoad, sheetId)
+                .LogContainerOperationExceptionsAndRethrow(() => IsDestroyed);
         }
 
-        /// <summary>
-        ///     Register a sheet.
-        /// </summary>
-        /// <param name="sheetType"></param>
-        /// <param name="resourceKey"></param>
-        /// <param name="onLoad"></param>
-        /// <param name="loadAsync"></param>
-        /// <param name="sheetId"></param>
-        /// <returns></returns>
+        /// <returns>The ID of the registered sheet.</returns>
         /// <exception cref="ArgumentNullException"></exception>
-        public AsyncProcessHandle Register(Type sheetType, string resourceKey,
-            Action<(string sheetId, Sheet sheet)> onLoad = null, bool loadAsync = true, string sheetId = null)
+        public Awaitable<string> RegisterAsync(Type sheetType, string resourceKey,
+            Action<(string sheetId, Sheet sheet)> onLoad = null, string sheetId = null)
         {
-            return CoroutineManager.Instance.Run(RegisterRoutine(sheetType, resourceKey, onLoad, loadAsync, sheetId));
+            return RegisterCoreAsync(sheetType, resourceKey, onLoad, sheetId)
+                .LogContainerOperationExceptionsAndRethrow(() => IsDestroyed);
         }
 
-        /// <summary>
-        ///     Register a sheet.
-        /// </summary>
-        /// <param name="resourceKey"></param>
-        /// <param name="onLoad"></param>
-        /// <param name="loadAsync"></param>
-        /// <param name="sheetId"></param>
-        /// <returns></returns>
+        /// <returns>The ID of the registered sheet.</returns>
         /// <exception cref="ArgumentNullException"></exception>
-        public AsyncProcessHandle Register<TSheet>(string resourceKey,
-            Action<(string sheetId, TSheet sheet)> onLoad = null, bool loadAsync = true, string sheetId = null)
+        public Awaitable<string> RegisterAsync<TSheet>(string resourceKey,
+            Action<(string sheetId, TSheet sheet)> onLoad = null, string sheetId = null)
             where TSheet : Sheet
         {
-            return CoroutineManager.Instance.Run(RegisterRoutine(typeof(TSheet), resourceKey,
-                x => onLoad?.Invoke((x.sheetId, (TSheet)x.sheet)), loadAsync, sheetId));
+            return RegisterCoreAsync(typeof(TSheet), resourceKey,
+                    x => onLoad?.Invoke((x.sheetId, (TSheet)x.sheet)), sheetId)
+                .LogContainerOperationExceptionsAndRethrow(() => IsDestroyed);
         }
 
-        private IEnumerator RegisterRoutine(Type sheetType, string resourceKey,
-            Action<(string sheetId, Sheet sheet)> onLoad = null, bool loadAsync = true, string sheetId = null)
+        private async Awaitable<string> RegisterCoreAsync(Type sheetType, string resourceKey,
+            Action<(string sheetId, Sheet sheet)> onLoad = null, string sheetId = null)
         {
-            Assert.IsNotNull(resourceKey);
+            if (resourceKey == null)
+                throw new ArgumentNullException(nameof(resourceKey));
 
             sheetId ??= Guid.NewGuid().ToString();
 
-            Sheet sheet = null;
-            yield return LoadSheet(sheetType,
-                resourceKey,
-                loadAsync,
-                (s, lh) =>
-                {
-                    sheet = s;
-                    _sheets.Add(sheetId, sheet);
-                    _sheetNameToId[resourceKey] = sheetId;
-                    _assetLoadHandles.Add(sheetId, lh);
-                    onLoad?.Invoke((sheetId, s));
-                });
+            if (_sheets.ContainsKey(sheetId) || _registeringSheetIds.Contains(sheetId))
+                throw new ArgumentException($"The sheet with id '{sheetId}' already exists.", nameof(sheetId));
 
-            var context = new SheetRegisterContext(sheetId, sheet);
-
-            yield return _lifecycleHandler.AfterLoad(context);
-
-            yield return context.SheetId;
+            _registeringSheetIds.Add(sheetId);
+            try
+            {
+                var sheet = await LoadSheetAsync(sheetType, resourceKey);
+                var context = new SheetRegisterContext(resourceKey, sheetId, sheet);
+                await AddAndInitializeSheetAsync(context, onLoad);
+                return sheetId;
+            }
+            catch when (IsDestroyed)
+            {
+                throw CreateRegistrationCanceledException();
+            }
+            finally
+            {
+                _registeringSheetIds.Remove(sheetId);
+            }
         }
 
-        private IEnumerator ShowByResourceKeyRoutine(string resourceKey, bool playAnimation)
+        /// <summary>
+        ///     Adds the loaded sheet to <see cref="Sheets" /> and initializes it.
+        ///     If any of the steps fail, the sheet is discarded and the exception is passed to the caller.
+        /// </summary>
+        private async Awaitable AddAndInitializeSheetAsync(
+            SheetRegisterContext context,
+            Action<(string sheetId, Sheet sheet)> onLoad
+        )
         {
-            var sheetId = _sheetNameToId[resourceKey];
-            yield return ShowRoutine(sheetId, playAnimation);
+            try
+            {
+                AddToRegisteredSheets(context);
+                onLoad?.Invoke((context.SheetId, context.Sheet));
+                ThrowIfRegistrationCanceled();
+
+                _loadedSheetOwner.MarkInitializationStarted(context.Sheet);
+                await context.Sheet.AfterLoad((RectTransform)transform);
+                ThrowIfRegistrationCanceled();
+            }
+            catch
+            {
+                RemoveFromRegisteredSheets(context);
+                _loadedSheetOwner.CleanupAndReleaseAsync(context.Sheet, () => IsDestroyed).Forget();
+                throw;
+            }
         }
 
-        private IEnumerator ShowRoutine(string sheetId, bool playAnimation)
+        private void AddToRegisteredSheets(SheetRegisterContext context)
         {
-            Assert.IsFalse(IsInTransition,
-                "Cannot transition because the screen is already in transition.");
-            Assert.IsFalse(ActiveSheetId != null && ActiveSheetId == sheetId,
-                "Cannot transition because the sheet is already active.");
+            _sheets.Add(context.SheetId, context.Sheet);
+
+            if (!_sheetNameToIds.TryGetValue(context.ResourceKey, out var sheetIds))
+            {
+                sheetIds = new List<string>();
+                _sheetNameToIds.Add(context.ResourceKey, sheetIds);
+            }
+
+            sheetIds.Add(context.SheetId);
+        }
+
+        private void RemoveFromRegisteredSheets(SheetRegisterContext context)
+        {
+            _sheets.Remove(context.SheetId);
+            if (_sheetNameToIds.TryGetValue(context.ResourceKey, out var sheetIds))
+            {
+                sheetIds.Remove(context.SheetId);
+                if (sheetIds.Count == 0)
+                    _sheetNameToIds.Remove(context.ResourceKey);
+            }
+        }
+
+        private void ThrowIfRegistrationCanceled()
+        {
+            if (IsDestroyed)
+                throw CreateRegistrationCanceledException();
+        }
+
+        private static OperationCanceledException CreateRegistrationCanceledException()
+        {
+            return new OperationCanceledException(
+                "The registration was canceled because the container has been destroyed.");
+        }
+
+        private async Awaitable ShowByResourceKeyCoreAsync(string resourceKey, bool playAnimation)
+        {
+            if (IsDestroyed)
+                throw new InvalidOperationException("Cannot transition because the container has been destroyed.");
+
+            ThrowIfUnregisteringSheets();
+
+            if (!_sheetNameToIds.TryGetValue(resourceKey, out var sheetIds))
+                throw new ArgumentException($"The sheet with resource key '{resourceKey}' is not registered.",
+                    nameof(resourceKey));
+
+            var sheetId = sheetIds.Last();
+            await ShowCoreAsync(sheetId, playAnimation);
+        }
+
+        private async Awaitable ShowCoreAsync(string sheetId, bool playAnimation)
+        {
+            if (IsDestroyed)
+                throw new InvalidOperationException("Cannot transition because the container has been destroyed.");
+
+            ThrowIfUnregisteringSheets();
+
+            if (_registeringSheetIds.Contains(sheetId))
+                throw new InvalidOperationException(
+                    $"Cannot show the sheet with id '{sheetId}' because it is still being registered.");
+
+            if (ActiveSheetId != null && ActiveSheetId == sheetId)
+                throw new InvalidOperationException(
+                    "Cannot transition because the sheet is already active.");
 
             var context = SheetShowContext.Create(sheetId, ActiveSheetId, _sheets);
 
             _transitionHandler.Begin();
 
-            yield return _lifecycleHandler.BeforeShow(context);
+            var transitionExceptions = new List<Exception>();
+            try
+            {
+                await _lifecycleHandler.BeforeShow(context);
+                ThrowIfContainerDestroyed();
 
-            yield return _lifecycleHandler.Show(context, playAnimation);
+                // The transition is committed here. Even if the subsequent steps fail, it proceeds to the final state.
+                transitionExceptions.AddRange(await _lifecycleHandler.ExecuteShow(context, playAnimation));
 
-            _lifecycleHandler.AfterShow(context);
+                if (!IsDestroyed)
+                    ActiveSheetId = context.SheetId;
+            }
+            catch (Exception exception)
+            {
+                transitionExceptions.Add(exception);
+            }
+            finally
+            {
+                _transitionHandler.End();
+            }
 
-            ActiveSheetId = sheetId;
-            
-            _transitionHandler.End();
+            ThrowIfContainerDestroyed();
+
+            ScreenTransitionExceptionHandler.ThrowFlattenedExceptions(transitionExceptions);
+            ThrowIfSheetDestroyedExternally();
         }
 
-        private IEnumerator HideRoutine(bool playAnimation)
+        private async Awaitable HideCoreAsync(bool playAnimation)
         {
-            Assert.IsFalse(IsInTransition,
-                "Cannot transition because the screen is already in transition.");
-            Assert.IsNotNull(ActiveSheetId,
-                "Cannot transition because there is no active sheets.");
+            if (IsDestroyed)
+                throw new InvalidOperationException("Cannot transition because the container has been destroyed.");
+
+            ThrowIfUnregisteringSheets();
+
+            if (ActiveSheetId == null)
+                throw new InvalidOperationException(
+                    "Cannot transition because there is no active sheets.");
 
             _transitionHandler.Begin();
 
-            var context = SheetHideContext.Create(_sheets[ActiveSheetId]);
+            var transitionExceptions = new List<Exception>();
+            try
+            {
+                var context = new SheetHideContext(_sheets[ActiveSheetId]);
 
-            yield return _lifecycleHandler.BeforeHide(context);
+                // HideAsync is never rolled back. Even if any of the steps fail, it proceeds to the final state.
+                transitionExceptions.AddRange(await _lifecycleHandler.ExecuteHide(context, playAnimation));
 
-            yield return _lifecycleHandler.Hide(context, playAnimation);
+                if (!IsDestroyed)
+                    ActiveSheetId = null;
+            }
+            catch (Exception exception)
+            {
+                transitionExceptions.Add(exception);
+            }
+            finally
+            {
+                _transitionHandler.End();
+            }
 
-            _lifecycleHandler.AfterHide(context);
+            ThrowIfContainerDestroyed();
 
-            ActiveSheetId = null;
-            
-            _transitionHandler.End();
+            ScreenTransitionExceptionHandler.ThrowFlattenedExceptions(transitionExceptions);
+            ThrowIfSheetDestroyedExternally();
+        }
+
+        private void ThrowIfContainerDestroyed()
+        {
+            if (IsDestroyed)
+                throw ScreenTransitionExceptionHandler.CreateContainerDestroyedException();
+        }
+
+        private void ThrowIfSheetDestroyedExternally()
+        {
+            foreach (var (sheetId, sheet) in _sheets)
+                if (sheet == null)
+                    throw new InvalidOperationException(
+                        $"The sheet with id '{sheetId}' was destroyed outside the container.");
         }
 
         /// <summary>
-        ///     Destroy and release all sheets.
+        ///     Waits for CleanupAsync on registered sheets before destroying and releasing them.
         /// </summary>
-        public void UnregisterAll()
+        /// <exception cref="InvalidOperationException">
+        ///     A transition, registration, or unregistration is in progress.
+        /// </exception>
+        public Awaitable UnregisterAllAsync()
         {
-            foreach (var sheet in _sheets.Values)
-            {
-                if (UnityScreenNavigatorSettings.Instance.CallCleanupWhenDestroy)
-                    sheet.BeforeReleaseAndForget();
-                Destroy(sheet.gameObject);
-            }
+            if (_transitionHandler?.IsInTransition == true)
+                throw new InvalidOperationException("Cannot unregister sheets while a transition is in progress.");
 
-            foreach (var assetLoadHandle in _assetLoadHandles.Values)
-                AssetLoader.Release(assetLoadHandle);
+            if (_registeringSheetIds.Count > 0)
+                throw new InvalidOperationException("Cannot unregister sheets while a registration is in progress.");
 
-            _assetLoadHandles.Clear();
+            ThrowIfUnregisteringSheets();
+
+            return UnregisterAllCoreAsync().LogContainerOperationExceptionsAndRethrow(() => IsDestroyed);
         }
 
-        private IEnumerator LoadSheet(
-            Type sheetType,
-            string resourceKey,
-            bool loadAsync,
-            Action<Sheet, AssetLoadHandle<GameObject>> onLoaded
-        )
+        private async Awaitable UnregisterAllCoreAsync()
         {
-            var assetLoadHandle = loadAsync
-                ? AssetLoader.LoadAsync<GameObject>(resourceKey)
-                : AssetLoader.Load<GameObject>(resourceKey);
+            _isUnregisteringSheets = true;
+            try
+            {
+                var registeredSheets = _sheets.Values.ToArray();
 
-            if (!assetLoadHandle.IsDone)
-                yield return new WaitUntil(() => assetLoadHandle.IsDone);
+                // Clear the registrations first because CleanupAsync may register a sheet with the same ID.
+                _sheets.Clear();
+                _sheetNameToIds.Clear();
+                ActiveSheetId = null;
 
-            if (assetLoadHandle.Status == AssetLoadStatus.Failed)
-                throw assetLoadHandle.OperationException;
+                // Failed registrations have already started CleanupAsync.
+                _loadedSheetOwner.ReleaseAllExcept(registeredSheets);
+                await _loadedSheetOwner.CleanupAllAndReleaseAsync(registeredSheets, () => IsDestroyed);
+            }
+            finally
+            {
+                _isUnregisteringSheets = false;
+            }
+        }
 
-            var instance = Instantiate(assetLoadHandle.Result);
-            if (!instance.TryGetComponent(sheetType, out var c))
-                c = instance.AddComponent(sheetType);
+        private void ThrowIfUnregisteringSheets()
+        {
+            if (_isUnregisteringSheets)
+                throw new InvalidOperationException("Sheets are being unregistered.");
+        }
 
-            var sheet = (Sheet)c;
-            onLoaded?.Invoke(sheet, assetLoadHandle);
+        /// <summary>
+        ///     Loads the sheet and adds it to <see cref="_loadedSheetOwner" />.
+        ///     On failure, nothing instantiated by this method remains in the scene and the asset is released.
+        /// </summary>
+        private async Awaitable<Sheet> LoadSheetAsync(Type sheetType, string resourceKey)
+        {
+            ThrowIfRegistrationCanceled();
+
+            var assetHandle = await AssetLoader.LoadUntilCanceledAsync<GameObject>(resourceKey,
+                _destroyCancellation.Token);
+
+            // The load may finish in OnDestroy before it is canceled.
+            if (IsDestroyed)
+            {
+                var cancellationException = CreateRegistrationCanceledException();
+                assetHandle.DisposeAndLogException();
+                throw cancellationException;
+            }
+
+            // The sheet's Awake method may destroy the container.
+            return _loadedSheetOwner.InstantiateAndTrack(assetHandle, sheetType, resourceKey,
+                throwIfCanceledBeforeTracking: ThrowIfRegistrationCanceled);
         }
     }
 }

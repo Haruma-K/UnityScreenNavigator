@@ -2,15 +2,12 @@
 using System.IO;
 using System.Linq;
 using UnityEngine;
-using UnityScreenNavigator.Runtime.Core.Modal;
-using UnityScreenNavigator.Runtime.Foundation;
-using UnityScreenNavigator.Runtime.Foundation.AssetLoader;
 #if UNITY_EDITOR
 using UnityEditor;
 
 #endif
 
-namespace UnityScreenNavigator.Runtime.Core.Shared
+namespace UnityScreenNavigator
 {
     internal sealed class UnityScreenNavigatorSettings : ScriptableObject
     {
@@ -218,11 +215,9 @@ namespace UnityScreenNavigator.Runtime.Core.Shared
 
             if (string.IsNullOrEmpty(assetPath))
             {
-                // Return if canceled.
                 return;
             }
 
-            // Create folders if needed.
             var folderPath = Path.GetDirectoryName(assetPath);
             if (!string.IsNullOrEmpty(folderPath) && !Directory.Exists(folderPath))
             {

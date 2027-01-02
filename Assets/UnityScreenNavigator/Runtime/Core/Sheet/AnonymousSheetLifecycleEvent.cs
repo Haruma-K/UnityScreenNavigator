@@ -1,31 +1,18 @@
 ﻿using System;
 using System.Collections.Generic;
-#if USN_USE_ASYNC_METHODS
-using System.Threading.Tasks;
-using System.Linq;
+using UnityEngine;
 
-#else
-using System.Collections;
-#endif
-
-namespace UnityScreenNavigator.Runtime.Core.Sheet
+namespace UnityScreenNavigator
 {
     public sealed class AnonymousSheetLifecycleEvent : ISheetLifecycleEvent
     {
-#if USN_USE_ASYNC_METHODS
-        public AnonymousSheetLifecycleEvent(Func<Task> initialize = null,
-            Func<Task> onWillEnter = null, Action onDidEnter = null,
-            Func<Task> onWillExit = null, Action onDidExit = null,
-            Func<Task> onCleanup = null)
-#else
-        public AnonymousSheetLifecycleEvent(Func<IEnumerator> initialize = null,
-            Func<IEnumerator> onWillEnter = null, Action onDidEnter = null,
-            Func<IEnumerator> onWillExit = null, Action onDidExit = null,
-            Func<IEnumerator> onCleanup = null)
-#endif
+        public AnonymousSheetLifecycleEvent(Func<Awaitable> onInitialize = null,
+            Func<Awaitable> onWillEnter = null, Action onDidEnter = null,
+            Func<Awaitable> onWillExit = null, Action onDidExit = null,
+            Func<Awaitable> onCleanup = null)
         {
-            if (initialize != null)
-                OnInitialize.Add(initialize);
+            if (onInitialize != null)
+                OnInitialize.Add(onInitialize);
 
             if (onWillEnter != null)
                 OnWillEnter.Add(onWillEnter);
@@ -41,44 +28,21 @@ namespace UnityScreenNavigator.Runtime.Core.Sheet
                 OnCleanup.Add(onCleanup);
         }
 
-#if USN_USE_ASYNC_METHODS
-        public List<Func<Task>> OnInitialize { get; } = new List<Func<Task>>();
-        public List<Func<Task>> OnWillEnter { get; } = new List<Func<Task>>();
-        public List<Func<Task>> OnWillExit { get; } = new List<Func<Task>>();
-        public List<Func<Task>> OnCleanup { get; } = new List<Func<Task>>();
-#else
-        public List<Func<IEnumerator>> OnInitialize { get; } = new List<Func<IEnumerator>>();
-        public List<Func<IEnumerator>> OnWillEnter { get; } = new List<Func<IEnumerator>>();
-        public List<Func<IEnumerator>> OnWillExit { get; } = new List<Func<IEnumerator>>();
-        public List<Func<IEnumerator>> OnCleanup { get; } = new List<Func<IEnumerator>>();
-#endif
+        public List<Func<Awaitable>> OnInitialize { get; } = new List<Func<Awaitable>>();
+        public List<Func<Awaitable>> OnWillEnter { get; } = new List<Func<Awaitable>>();
+        public List<Func<Awaitable>> OnWillExit { get; } = new List<Func<Awaitable>>();
+        public List<Func<Awaitable>> OnCleanup { get; } = new List<Func<Awaitable>>();
 
-#if USN_USE_ASYNC_METHODS
-        Task ISheetLifecycleEvent.Initialize()
+        Awaitable ISheetLifecycleEvent.InitializeAsync()
         {
-            return Task.WhenAll(OnInitialize.Select(x => x.Invoke()));
+            return LifecycleEventExecutor.ExecuteInParallel(OnInitialize, x => x.Invoke());
         }
-#else
-        IEnumerator ISheetLifecycleEvent.Initialize()
-        {
-            foreach (var onInitialize in OnInitialize)
-                yield return onInitialize.Invoke();
-        }
-#endif
 
 
-#if USN_USE_ASYNC_METHODS
-        Task ISheetLifecycleEvent.WillEnter()
+        Awaitable ISheetLifecycleEvent.WillEnterAsync()
         {
-            return Task.WhenAll(OnWillEnter.Select(x => x.Invoke()));
+            return LifecycleEventExecutor.ExecuteInParallel(OnWillEnter, x => x.Invoke());
         }
-#else
-        IEnumerator ISheetLifecycleEvent.WillEnter()
-        {
-            foreach (var onWillEnter in OnWillEnter)
-                yield return onWillEnter.Invoke();
-        }
-#endif
 
         void ISheetLifecycleEvent.DidEnter()
         {
@@ -86,18 +50,10 @@ namespace UnityScreenNavigator.Runtime.Core.Sheet
         }
 
 
-#if USN_USE_ASYNC_METHODS
-        Task ISheetLifecycleEvent.WillExit()
+        Awaitable ISheetLifecycleEvent.WillExitAsync()
         {
-            return Task.WhenAll(OnWillExit.Select(x => x.Invoke()));
+            return LifecycleEventExecutor.ExecuteInParallel(OnWillExit, x => x.Invoke());
         }
-#else
-        IEnumerator ISheetLifecycleEvent.WillExit()
-        {
-            foreach (var onWillExit in OnWillExit)
-                yield return onWillExit.Invoke();
-        }
-#endif
 
         void ISheetLifecycleEvent.DidExit()
         {
@@ -105,18 +61,10 @@ namespace UnityScreenNavigator.Runtime.Core.Sheet
         }
 
 
-#if USN_USE_ASYNC_METHODS
-        Task ISheetLifecycleEvent.Cleanup()
+        Awaitable ISheetLifecycleEvent.CleanupAsync()
         {
-            return Task.WhenAll(OnCleanup.Select(x => x.Invoke()));
+            return LifecycleEventExecutor.ExecuteInParallel(OnCleanup, x => x.Invoke());
         }
-#else
-        IEnumerator ISheetLifecycleEvent.Cleanup()
-        {
-            foreach (var onCleanup in OnCleanup)
-                yield return onCleanup.Invoke();
-        }
-#endif
 
         public event Action OnDidEnter;
         public event Action OnDidExit;

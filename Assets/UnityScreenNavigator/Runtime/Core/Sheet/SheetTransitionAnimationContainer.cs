@@ -3,14 +3,12 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Text.RegularExpressions;
 using UnityEngine;
-using UnityScreenNavigator.Runtime.Core.Shared;
-using UnityScreenNavigator.Runtime.Foundation;
 using Object = UnityEngine.Object;
 
-namespace UnityScreenNavigator.Runtime.Core.Sheet
+namespace UnityScreenNavigator
 {
     [Serializable]
-    public class SheetTransitionAnimationContainer
+    public sealed class SheetTransitionAnimationContainer
     {
         [SerializeField] private List<TransitionAnimation> _enterAnimations = new List<TransitionAnimation>();
         [SerializeField] private List<TransitionAnimation> _exitAnimations = new List<TransitionAnimation>();
@@ -18,7 +16,7 @@ namespace UnityScreenNavigator.Runtime.Core.Sheet
         public List<TransitionAnimation> EnterAnimations => _enterAnimations;
         public List<TransitionAnimation> ExitAnimations => _exitAnimations;
 
-        public ITransitionAnimation GetAnimation(bool enter, string partnerTransitionIdentifier)
+        internal ITransitionAnimation GetAnimation(bool enter, string partnerTransitionIdentifier)
         {
             var anims = enter ? _enterAnimations : _exitAnimations;
             var anim = anims.FirstOrDefault(x => x.IsValid(partnerTransitionIdentifier));
@@ -27,7 +25,7 @@ namespace UnityScreenNavigator.Runtime.Core.Sheet
         }
 
         [Serializable]
-        public class TransitionAnimation
+        public sealed class TransitionAnimation
         {
             [SerializeField] private string _partnerSheetIdentifierRegex;
 
@@ -44,7 +42,11 @@ namespace UnityScreenNavigator.Runtime.Core.Sheet
             public string PartnerSheetIdentifierRegex
             {
                 get => _partnerSheetIdentifierRegex;
-                set => _partnerSheetIdentifierRegex = value;
+                set
+                {
+                    _partnerSheetIdentifierRegex = value;
+                    _partnerSheetIdentifierRegexCache = null;
+                }
             }
 
             public AnimationAssetType AssetType
@@ -65,14 +67,20 @@ namespace UnityScreenNavigator.Runtime.Core.Sheet
                 set => _animationObject = value;
             }
 
-            public bool IsValid(string partnerSheetIdentifier)
+            internal bool IsValid(string partnerSheetIdentifier)
             {
-                if (GetAnimation() == null)
+                var hasAnimation = _assetType switch
+                {
+                    AnimationAssetType.MonoBehaviour => _animationBehaviour != null,
+                    AnimationAssetType.ScriptableObject => _animationObject != null,
+                    _ => throw new ArgumentOutOfRangeException()
+                };
+                if (!hasAnimation)
                 {
                     return false;
                 }
 
-                // If the partner identifier is not registered, the animation is always valid.
+                // Without a pattern, the animation matches even if the partner has no identifier.
                 if (string.IsNullOrEmpty(_partnerSheetIdentifierRegex))
                 {
                     return true;
@@ -91,7 +99,7 @@ namespace UnityScreenNavigator.Runtime.Core.Sheet
                 return _partnerSheetIdentifierRegexCache.IsMatch(partnerSheetIdentifier);
             }
 
-            public ITransitionAnimation GetAnimation()
+            internal ITransitionAnimation GetAnimation()
             {
                 switch (_assetType)
                 {

@@ -1,5 +1,4 @@
 using System;
-using System.Threading.Tasks;
 using Cysharp.Threading.Tasks;
 using Demo.Core.Scripts.Foundation.Common;
 using Demo.Core.Scripts.Presentation.Home;
@@ -21,8 +20,8 @@ using Demo.Core.Scripts.View.UnitShop;
 using Demo.Core.Scripts.View.UnitTypeInformation;
 using Demo.Subsystem.PresentationFramework.UnityScreenNavigatorExtensions;
 using R3;
-using UnityScreenNavigator.Runtime.Core.Modal;
-using UnityScreenNavigator.Runtime.Core.Page;
+using UnityEngine;
+using UnityScreenNavigator;
 
 namespace Demo.Core.Scripts.Composition
 {
@@ -63,7 +62,7 @@ namespace Demo.Core.Scripts.Composition
 
         public void ApplicationStarted()
         {
-            MainPageContainer.Push<TopPage>(ResourceKey.Prefabs.TopPage, false,
+            MainPageContainer.PushAsync<TopPage>(ResourceKey.Prefabs.TopPage, false,
                 onLoad: x =>
                 {
                     var page = x.page;
@@ -74,7 +73,7 @@ namespace Demo.Core.Scripts.Composition
 
         public void TopPageClicked()
         {
-            MainPageContainer.Push<LoadingPage>(ResourceKey.Prefabs.LoadingPage, true,
+            MainPageContainer.PushAsync<LoadingPage>(ResourceKey.Prefabs.LoadingPage, true,
                 onLoad: x =>
                 {
                     var page = x.page;
@@ -86,22 +85,22 @@ namespace Demo.Core.Scripts.Composition
 
         public void HomeLoadingPageShown()
         {
-            MainPageContainer.Push<HomePage>(ResourceKey.Prefabs.HomePage, true,
+            MainPageContainer.PushAsync<HomePage>(ResourceKey.Prefabs.HomePage, true,
                 onLoad: x =>
                 {
                     var page = x.page;
-                    async Task WillPushEnter()
+                    async Awaitable WillPushEnter()
                     {
                         // Preload the "Shop" page prefab.
-                        await MainPageContainer.Preload(ResourceKey.Prefabs.UnitShopPage);
+                        await MainPageContainer.PreloadAsync(ResourceKey.Prefabs.UnitShopPage);
                         // Simulate loading time.
                         await UniTask.Delay(1000);
                     }
 
-                    Task WillPopExit()
+                    Awaitable WillPopExit()
                     {
                         MainPageContainer.ReleasePreloaded(ResourceKey.Prefabs.UnitShopPage);
-                        return Task.CompletedTask;
+                        return AwaitableUtility.Completed();
                     }
 
                     page.AddLifecycleEvent(onWillPushEnter: WillPushEnter, onWillPopExit: WillPopExit);
@@ -112,7 +111,7 @@ namespace Demo.Core.Scripts.Composition
 
         public void HomePageUnitShopButtonClicked()
         {
-            MainPageContainer.Push<UnitShopPage>(ResourceKey.Prefabs.UnitShopPage, true,
+            MainPageContainer.PushAsync<UnitShopPage>(ResourceKey.Prefabs.UnitShopPage, true,
                 onLoad: x =>
                 {
                     var page = x.page;
@@ -123,7 +122,7 @@ namespace Demo.Core.Scripts.Composition
 
         public void HomePageSettingsButtonClicked()
         {
-            MainModalContainer.Push<SettingsModal>(ResourceKey.Prefabs.SettingsModal, true,
+            MainModalContainer.PushAsync<SettingsModal>(ResourceKey.Prefabs.SettingsModal, true,
                 onLoad: x =>
                 {
                     var modal = x.modal;
@@ -134,7 +133,7 @@ namespace Demo.Core.Scripts.Composition
 
         public void UnitShopItemClicked(string unitTypeMasterId)
         {
-            MainModalContainer.Push<UnitTypeInformationModal>(ResourceKey.Prefabs.UnitTypeInformationModal, true,
+            MainModalContainer.PushAsync<UnitTypeInformationModal>(ResourceKey.Prefabs.UnitTypeInformationModal, true,
                 onLoad: x =>
                 {
                     var modal = x.modal;
@@ -145,7 +144,7 @@ namespace Demo.Core.Scripts.Composition
 
         public void UnitTypeInformationExpandButtonClicked(string unitTypeMasterId, int unitRank)
         {
-            MainModalContainer.Push<UnitPortraitViewerModal>(ResourceKey.Prefabs.UnitPortraitViewerModal, true,
+            MainModalContainer.PushAsync<UnitPortraitViewerModal>(ResourceKey.Prefabs.UnitPortraitViewerModal, true,
                 onLoad: x =>
                 {
                     var modal = x.modal;
@@ -161,16 +160,16 @@ namespace Demo.Core.Scripts.Composition
                 throw new InvalidOperationException("Cannot pop page or modal while in transition.");
 
             if (MainModalContainer.Modals.Count >= 1)
-                MainModalContainer.Pop(true);
+                MainModalContainer.PopAsync(true);
             else if (MainPageContainer.Pages.Count >= 1)
-                MainPageContainer.Pop(true);
+                MainPageContainer.PopAsync(true);
             else
                 throw new InvalidOperationException("Cannot pop page or modal because there is no page or modal.");
         }
 
         public void SettingsModalLockedButtonClicked()
         {
-            MainModalContainer.Push<ConfirmationModal>(ResourceKey.Prefabs.ConfirmationModal,
+            MainModalContainer.PushAsync<ConfirmationModal>(ResourceKey.Prefabs.ConfirmationModal,
                 true,
                 onLoad: x =>
                 {

@@ -1,38 +1,19 @@
-﻿#if USN_USE_ASYNC_METHODS
-using System.Threading.Tasks;
-#else
-using System.Collections;
-#endif
+﻿using UnityEngine;
 
-namespace UnityScreenNavigator.Runtime.Core.Sheet
+namespace UnityScreenNavigator
 {
     public interface ISheetLifecycleEvent
     {
-#if USN_USE_ASYNC_METHODS
-        Task Initialize();
-#else
-        IEnumerator Initialize();
-#endif
+        Awaitable InitializeAsync();
 
-#if USN_USE_ASYNC_METHODS
-        Task WillEnter();
-#else
-        IEnumerator WillEnter();
-#endif
+        Awaitable WillEnterAsync();
+
         void DidEnter();
 
-#if USN_USE_ASYNC_METHODS
-        Task WillExit();
-#else
-        IEnumerator WillExit();
-#endif
+        Awaitable WillExitAsync();
 
         void DidExit();
 
-#if USN_USE_ASYNC_METHODS
-        Task Cleanup();
-#else
-        IEnumerator Cleanup();
-#endif
+        Awaitable CleanupAsync();
     }
 }

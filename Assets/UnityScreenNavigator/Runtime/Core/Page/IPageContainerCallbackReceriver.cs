@@ -1,4 +1,4 @@
-namespace UnityScreenNavigator.Runtime.Core.Page
+namespace UnityScreenNavigator
 {
     public interface IPageContainerCallbackReceiver
     {

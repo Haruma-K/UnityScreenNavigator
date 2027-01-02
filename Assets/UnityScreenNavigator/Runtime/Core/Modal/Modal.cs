@@ -1,15 +1,7 @@
-﻿using System;
-using System.Collections;
-using System.Collections.Generic;
+using System;
 using UnityEngine;
-using UnityScreenNavigator.Runtime.Core.Shared;
-using UnityScreenNavigator.Runtime.Foundation;
-using UnityScreenNavigator.Runtime.Foundation.Coroutine;
-#if USN_USE_ASYNC_METHODS
-using System.Threading.Tasks;
-#endif
 
-namespace UnityScreenNavigator.Runtime.Core.Modal
+namespace UnityScreenNavigator
 {
     [DisallowMultipleComponent]
     public class Modal : MonoBehaviour, IModalLifecycleEvent
@@ -25,17 +17,6 @@ namespace UnityScreenNavigator.Runtime.Core.Modal
         private CanvasGroup _canvasGroup;
         private RectTransform _parentTransform;
         private RectTransform _rectTransform;
-        private Progress<float> _transitionProgressReporter;
-
-        private Progress<float> TransitionProgressReporter
-        {
-            get
-            {
-                if (_transitionProgressReporter == null)
-                    _transitionProgressReporter = new Progress<float>(SetTransitionProgress);
-                return _transitionProgressReporter;
-            }
-        }
 
         private readonly CompositeLifecycleEvent<IModalLifecycleEvent> _lifecycleEvents = new();
 
@@ -56,108 +37,64 @@ namespace UnityScreenNavigator.Runtime.Core.Modal
         public bool IsTransitioning { get; private set; }
 
         /// <summary>
-        ///     Return the transition animation type currently playing.
-        ///     If not in transition, return null.
+        ///     The transition animation type while this modal is being pushed or popped, or null otherwise.
         /// </summary>
         public ModalTransitionAnimationType? TransitionAnimationType { get; private set; }
 
-        /// <summary>
-        ///     Progress of the transition animation.
-        /// </summary>
         public float TransitionAnimationProgress { get; private set; }
 
         /// <summary>
-        ///     Event when the transition animation progress changes.
+        ///     This event is raised synchronously.
+        ///     If a subscriber throws during playback, the animation stops and the transition is finalized.
+        ///     The transition's <see cref="Awaitable" /> reports the failure to the caller.
         /// </summary>
         public event Action<float> TransitionAnimationProgressChanged;
 
-#if USN_USE_ASYNC_METHODS
-        public virtual Task Initialize()
+        public virtual Awaitable InitializeAsync()
         {
-            return Task.CompletedTask;
+            return AwaitableUtility.Completed();
         }
-#else
-        public virtual IEnumerator Initialize()
-        {
-            yield break;
-        }
-#endif
 
-#if USN_USE_ASYNC_METHODS
-        public virtual Task WillPushEnter()
+        public virtual Awaitable WillPushEnterAsync()
         {
-            return Task.CompletedTask;
+            return AwaitableUtility.Completed();
         }
-#else
-        public virtual IEnumerator WillPushEnter()
-        {
-            yield break;
-        }
-#endif
 
         public virtual void DidPushEnter()
         {
         }
 
-#if USN_USE_ASYNC_METHODS
-        public virtual Task WillPushExit()
+        public virtual Awaitable WillPushExitAsync()
         {
-            return Task.CompletedTask;
+            return AwaitableUtility.Completed();
         }
-#else
-        public virtual IEnumerator WillPushExit()
-        {
-            yield break;
-        }
-#endif
 
         public virtual void DidPushExit()
         {
         }
 
-#if USN_USE_ASYNC_METHODS
-        public virtual Task WillPopEnter()
+        public virtual Awaitable WillPopEnterAsync()
         {
-            return Task.CompletedTask;
+            return AwaitableUtility.Completed();
         }
-#else
-        public virtual IEnumerator WillPopEnter()
-        {
-            yield break;
-        }
-#endif
 
         public virtual void DidPopEnter()
         {
         }
 
-#if USN_USE_ASYNC_METHODS
-        public virtual Task WillPopExit()
+        public virtual Awaitable WillPopExitAsync()
         {
-            return Task.CompletedTask;
+            return AwaitableUtility.Completed();
         }
-#else
-        public virtual IEnumerator WillPopExit()
-        {
-            yield break;
-        }
-#endif
 
         public virtual void DidPopExit()
         {
         }
 
-#if USN_USE_ASYNC_METHODS
-        public virtual Task Cleanup()
+        public virtual Awaitable CleanupAsync()
         {
-            return Task.CompletedTask;
+            return AwaitableUtility.Completed();
         }
-#else
-        public virtual IEnumerator Cleanup()
-        {
-            yield break;
-        }
-#endif
 
         public void AddLifecycleEvent(IModalLifecycleEvent lifecycleEvent, int priority = 0)
         {
@@ -169,7 +106,7 @@ namespace UnityScreenNavigator.Runtime.Core.Modal
             _lifecycleEvents.RemoveItem(lifecycleEvent);
         }
 
-        internal AsyncProcessHandle AfterLoad(RectTransform parentTransform)
+        internal async Awaitable AfterLoad(RectTransform parentTransform)
         {
             _rectTransform = (RectTransform)transform;
             _canvasGroup = gameObject.GetOrAddComponent<CanvasGroup>();
@@ -179,16 +116,10 @@ namespace UnityScreenNavigator.Runtime.Core.Modal
             _rectTransform.FillParent(_parentTransform);
             _canvasGroup.alpha = 0.0f;
 
-            var lifecycleEventTask = _lifecycleEvents.ExecuteLifecycleEventsSequentially(x => x.Initialize());
-            return CoroutineManager.Instance.Run(CreateCoroutine(lifecycleEventTask));
+            await _lifecycleEvents.ExecuteLifecycleEventsSequentially(x => x.InitializeAsync());
         }
 
-        internal AsyncProcessHandle BeforeEnter(bool push, Modal partnerModal)
-        {
-            return CoroutineManager.Instance.Run(BeforeEnterRoutine(push, partnerModal));
-        }
-
-        private IEnumerator BeforeEnterRoutine(bool push, Modal partnerModal)
+        internal async Awaitable BeforeEnter(bool push)
         {
             IsTransitioning = true;
             if (push)
@@ -201,62 +132,66 @@ namespace UnityScreenNavigator.Runtime.Core.Modal
 
             SetTransitionProgress(0.0f);
 
-            var lifecycleEventTask = push
-                ? _lifecycleEvents.ExecuteLifecycleEventsSequentially(x => x.WillPushEnter())
-                : _lifecycleEvents.ExecuteLifecycleEventsSequentially(x => x.WillPopEnter());
-            var handle = CoroutineManager.Instance.Run(CreateCoroutine(lifecycleEventTask));
-            while (!handle.IsTerminated)
-                yield return null;
+            await (push
+                ? _lifecycleEvents.ExecuteLifecycleEventsSequentially(x => x.WillPushEnterAsync())
+                : _lifecycleEvents.ExecuteLifecycleEventsSequentially(x => x.WillPopEnterAsync()));
         }
 
-        internal AsyncProcessHandle Enter(bool push, bool playAnimation, Modal partnerModal)
+        internal async Awaitable Enter(bool push, bool playAnimation, Modal partnerModal)
         {
-            return CoroutineManager.Instance.Run(EnterRoutine(push, playAnimation, partnerModal));
-        }
-
-        private IEnumerator EnterRoutine(bool push, bool playAnimation, Modal partnerModal)
-        {
-            if (push)
+            if (!push)
             {
-                _canvasGroup.alpha = 1.0f;
+                SetTransitionProgress(1.0f);
+                return;
+            }
 
+            _canvasGroup.alpha = 1.0f;
+
+            ITransitionAnimation anim = null;
+            var animationSucceeded = false;
+            try
+            {
                 if (playAnimation)
                 {
-                    var anim = _animationContainer.GetAnimation(true, partnerModal?.Identifier);
-                    if (anim == null)
-                        anim = UnityScreenNavigatorSettings.Instance.GetDefaultModalTransitionAnimation(true);
-
+                    anim = GetTransitionAnimation(true, partnerModal);
                     if (anim.Duration > 0.0f)
                     {
-                        anim.SetPartner(partnerModal?.transform as RectTransform);
+                        anim.SetPartner(partnerModal != null ? partnerModal.transform as RectTransform : null);
                         anim.Setup(_rectTransform);
-                        yield return CoroutineManager.Instance.Run(anim.CreatePlayRoutine(TransitionProgressReporter));
+                        await anim.PlayAsync(SetTransitionProgress);
                     }
                 }
 
-                _rectTransform.FillParent(_parentTransform);
+                animationSucceeded = true;
             }
+            finally
+            {
+                TransitionAnimationObject.DestroyRuntimeInstance(anim);
 
-            SetTransitionProgress(1.0f);
+                if (!animationSucceeded)
+                    _canvasGroup.alpha = 1.0f;
+                _rectTransform.FillParent(_parentTransform);
+                SetTransitionProgress(1.0f);
+            }
         }
 
-        internal void AfterEnter(bool push, Modal partnerModal)
+        internal void AfterEnter(bool push)
         {
-            if (push)
-                _lifecycleEvents.ExecuteLifecycleEventsSequentially(x => x.DidPushEnter());
-            else
-                _lifecycleEvents.ExecuteLifecycleEventsSequentially(x => x.DidPopEnter());
-
-            IsTransitioning = false;
-            TransitionAnimationType = null;
+            try
+            {
+                if (push)
+                    _lifecycleEvents.ExecuteLifecycleEventsSequentially(x => x.DidPushEnter());
+                else
+                    _lifecycleEvents.ExecuteLifecycleEventsSequentially(x => x.DidPopEnter());
+            }
+            finally
+            {
+                IsTransitioning = false;
+                TransitionAnimationType = null;
+            }
         }
 
-        internal AsyncProcessHandle BeforeExit(bool push, Modal partnerModal)
-        {
-            return CoroutineManager.Instance.Run(BeforeExitRoutine(push, partnerModal));
-        }
-
-        private IEnumerator BeforeExitRoutine(bool push, Modal partnerModal)
+        internal async Awaitable BeforeExit(bool push)
         {
             IsTransitioning = true;
             if (!push)
@@ -269,102 +204,93 @@ namespace UnityScreenNavigator.Runtime.Core.Modal
 
             SetTransitionProgress(0.0f);
             
-            var routines = push
-                ? _lifecycleEvents.ExecuteLifecycleEventsSequentially(x => x.WillPushExit())
-                : _lifecycleEvents.ExecuteLifecycleEventsSequentially(x => x.WillPopExit());
-
-            var handle = CoroutineManager.Instance.Run(CreateCoroutine(routines));
-            while (!handle.IsTerminated)
-                yield return null;
+            await (push
+                ? _lifecycleEvents.ExecuteLifecycleEventsSequentially(x => x.WillPushExitAsync())
+                : _lifecycleEvents.ExecuteLifecycleEventsSequentially(x => x.WillPopExitAsync()));
         }
 
-        internal AsyncProcessHandle Exit(bool push, bool playAnimation, Modal partnerModal)
+        internal async Awaitable Exit(bool push, bool playAnimation, Modal partnerModal)
         {
-            return CoroutineManager.Instance.Run(ExitRoutine(push, playAnimation, partnerModal));
-        }
+            if (push)
+            {
+                SetTransitionProgress(1.0f);
+                return;
+            }
 
-        private IEnumerator ExitRoutine(bool push, bool playAnimation, Modal partnerModal)
-        {
-            if (!push)
+            ITransitionAnimation anim = null;
+            try
             {
                 if (playAnimation)
                 {
-                    var anim = _animationContainer.GetAnimation(false, partnerModal?._identifier);
-                    if (anim == null)
-                        anim = UnityScreenNavigatorSettings.Instance.GetDefaultModalTransitionAnimation(false);
-
+                    anim = GetTransitionAnimation(false, partnerModal);
                     if (anim.Duration > 0.0f)
                     {
-                        anim.SetPartner(partnerModal?.transform as RectTransform);
+                        anim.SetPartner(partnerModal != null ? partnerModal.transform as RectTransform : null);
                         anim.Setup(_rectTransform);
-                        yield return CoroutineManager.Instance.Run(anim.CreatePlayRoutine(TransitionProgressReporter));
+                        await anim.PlayAsync(SetTransitionProgress);
                     }
                 }
+            }
+            finally
+            {
+                TransitionAnimationObject.DestroyRuntimeInstance(anim);
 
                 _canvasGroup.alpha = 0.0f;
+                SetTransitionProgress(1.0f);
             }
-
-            SetTransitionProgress(1.0f);
         }
 
-        internal void AfterExit(bool push, Modal partnerModal)
+        internal void AfterExit(bool push)
         {
-            if (push)
-                _lifecycleEvents.ExecuteLifecycleEventsSequentially(x => x.DidPushExit());
-            else
-                _lifecycleEvents.ExecuteLifecycleEventsSequentially(x => x.DidPopExit());
-
-            IsTransitioning = false;
-            TransitionAnimationType = null;
+            try
+            {
+                if (push)
+                    _lifecycleEvents.ExecuteLifecycleEventsSequentially(x => x.DidPushExit());
+                else
+                    _lifecycleEvents.ExecuteLifecycleEventsSequentially(x => x.DidPopExit());
+            }
+            finally
+            {
+                IsTransitioning = false;
+                TransitionAnimationType = null;
+            }
         }
         
-        internal void BeforeReleaseAndForget()
+        /// <summary>
+        ///     Captures the state that <see cref="BeforeExit" /> changes when another modal is pushed,
+        ///     and returns the action to restore it.
+        /// </summary>
+        internal Action CaptureStateBeforePushExit()
         {
-            var _ = _lifecycleEvents.ExecuteLifecycleEventsSequentially(x => x.Cleanup());
+            var progress = TransitionAnimationProgress;
+
+            return () =>
+            {
+                IsTransitioning = false;
+                SetTransitionProgress(progress);
+            };
         }
 
-        internal AsyncProcessHandle BeforeRelease()
+        internal void CancelEnter()
         {
-            var lifecycleEventTask = _lifecycleEvents.ExecuteLifecycleEventsSequentially(x => x.Cleanup());
-            return CoroutineManager.Instance.Run(CreateCoroutine(lifecycleEventTask));
+            IsTransitioning = false;
+            TransitionAnimationType = null;
+            if (this != null)
+                gameObject.SetActive(false);
         }
 
-#if USN_USE_ASYNC_METHODS
-        private IEnumerator CreateCoroutine(IEnumerable<Task> targets)
-#else
-        private IEnumerator CreateCoroutine(IEnumerable<IEnumerator> targets)
-#endif
+        internal Awaitable BeforeRelease()
         {
-            foreach (var target in targets)
-            {
-                var handle = CoroutineManager.Instance.Run(CreateCoroutine(target));
-                if (!handle.IsTerminated)
-                    yield return handle;
-            }
+            return _lifecycleEvents.ExecuteCleanupLifecycleEvents(x => x.CleanupAsync());
         }
 
-#if USN_USE_ASYNC_METHODS
-        private IEnumerator CreateCoroutine(Task target)
-#else
-        private IEnumerator CreateCoroutine(IEnumerator target)
-#endif
+        private ITransitionAnimation GetTransitionAnimation(bool enter, Modal partnerModal)
         {
-#if USN_USE_ASYNC_METHODS
-            async void WaitTaskAndCallback(Task task, Action callback)
-            {
-                await task;
-                callback?.Invoke();
-            }
-            
-            var isCompleted = false;
-            WaitTaskAndCallback(target, () =>
-            {
-                isCompleted = true;
-            });
-            return new WaitUntil(() => isCompleted);
-#else
-            return target;
-#endif
+            var anim = _animationContainer.GetAnimation(enter, partnerModal != null ? partnerModal.Identifier : null);
+            if (anim == null)
+                anim = UnityScreenNavigatorSettings.Instance.GetDefaultModalTransitionAnimation(enter);
+
+            return anim;
         }
 
         private void SetTransitionProgress(float progress)

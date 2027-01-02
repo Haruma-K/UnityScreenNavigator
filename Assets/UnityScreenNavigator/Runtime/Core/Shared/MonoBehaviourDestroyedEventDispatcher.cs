@@ -1,7 +1,7 @@
 using System;
 using UnityEngine;
 
-namespace UnityScreenNavigator.Runtime.Core.Shared
+namespace UnityScreenNavigator
 {
     internal sealed class MonoBehaviourDestroyedEventDispatcher : MonoBehaviour
     {

@@ -1,20 +1,19 @@
+using System;
 using System.Collections.Generic;
 
-namespace UnityScreenNavigator.Runtime.Core.Sheet
+namespace UnityScreenNavigator
 {
     internal readonly struct SheetShowContext
     {
         public string SheetId { get; }
         public Sheet EnterSheet { get; }
 
-        public string ExitSheetId { get; }
         public Sheet ExitSheet { get; }
 
-        private SheetShowContext(string sheetId, Sheet enterSheet, string exitSheetId, Sheet exitSheet)
+        private SheetShowContext(string sheetId, Sheet enterSheet, Sheet exitSheet)
         {
             SheetId = sheetId;
             EnterSheet = enterSheet;
-            ExitSheetId = exitSheetId;
             ExitSheet = exitSheet;
         }
 
@@ -24,11 +23,12 @@ namespace UnityScreenNavigator.Runtime.Core.Sheet
             Dictionary<string, Sheet> sheets
         )
         {
-            var enterSheet = sheets[sheetId];
-            var exitSheetId = currentSheetId;
-            var exitSheet = exitSheetId != null ? sheets[exitSheetId] : null;
+            if (!sheets.TryGetValue(sheetId, out var enterSheet))
+                throw new ArgumentException($"The sheet with id '{sheetId}' is not found.", nameof(sheetId));
 
-            return new SheetShowContext(sheetId, enterSheet, exitSheetId, exitSheet);
+            var exitSheet = currentSheetId != null ? sheets[currentSheetId] : null;
+
+            return new SheetShowContext(sheetId, enterSheet, exitSheet);
         }
     }
 }

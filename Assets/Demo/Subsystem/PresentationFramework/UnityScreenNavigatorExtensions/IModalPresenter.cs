@@ -1,4 +1,4 @@
-using UnityScreenNavigator.Runtime.Core.Modal;
+using UnityScreenNavigator;
 
 namespace Demo.Subsystem.PresentationFramework.UnityScreenNavigatorExtensions
 {

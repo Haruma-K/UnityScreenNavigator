@@ -1,98 +1,169 @@
-using System.Collections;
+using System;
 using System.Collections.Generic;
+using System.Linq;
 using UnityEngine;
-using UnityScreenNavigator.Runtime.Foundation.Coroutine;
 
-namespace UnityScreenNavigator.Runtime.Core.Sheet
+namespace UnityScreenNavigator
 {
     internal sealed class SheetLifecycleHandler
     {
-        private readonly RectTransform _containerTransform;
         private readonly IEnumerable<ISheetContainerCallbackReceiver> _callbackReceivers;
+        private readonly Func<bool> _isContainerDestroyed;
 
         public SheetLifecycleHandler(
-            RectTransform containerTransform,
-            IEnumerable<ISheetContainerCallbackReceiver> callbackReceivers
+            IEnumerable<ISheetContainerCallbackReceiver> callbackReceivers,
+            Func<bool> isContainerDestroyed
         )
         {
-            _containerTransform = containerTransform;
             _callbackReceivers = callbackReceivers;
+            _isContainerDestroyed = isContainerDestroyed;
         }
 
-        public IEnumerator AfterLoad(SheetRegisterContext context)
+        /// <summary>
+        ///     Executes the steps before the transition is committed.
+        ///     If any of them fail, the sheets are restored to the state before the transition
+        ///     and the exception is passed to the caller.
+        /// </summary>
+        public async Awaitable BeforeShow(SheetShowContext context)
         {
-            yield return context.Sheet.AfterLoad(_containerTransform);
-        }
-
-        public IEnumerator BeforeShow(SheetShowContext context)
-        {
-            foreach (var receiver in _callbackReceivers)
+            // The receivers may be modified by the callbacks, so enumerate a copy.
+            foreach (var receiver in _callbackReceivers.ToArray())
                 receiver.BeforeShow(context.EnterSheet, context.ExitSheet);
-            
-            var handles = new List<AsyncProcessHandle>();
-            if (context.ExitSheet != null)
-                handles.Add(context.ExitSheet.BeforeExit(context.EnterSheet));
 
-            handles.Add(context.EnterSheet.BeforeEnter(context.ExitSheet));
-
-            foreach (var handle in handles)
-                while (!handle.IsTerminated)
-                    yield return null;
-        }
-
-        public IEnumerator Show(SheetShowContext context, bool playAnimation)
-        {
-            var handles = new List<AsyncProcessHandle>();
-
-            if (context.ExitSheet != null)
-                handles.Add(context.ExitSheet.Exit(playAnimation, context.EnterSheet));
-
-            handles.Add(context.EnterSheet.Enter(playAnimation, context.ExitSheet));
-
-            foreach (var handle in handles)
-                while (!handle.IsTerminated)
-                    yield return handle;
-        }
-        
-        public void AfterShow(SheetShowContext context)
-        {
-            if (context.ExitSheet != null)
-                context.ExitSheet.AfterExit(context.EnterSheet);
-
-            context.EnterSheet.AfterEnter(context.ExitSheet);
-
-            foreach (var receiver in _callbackReceivers)
-                receiver.AfterShow(context.EnterSheet, context.ExitSheet);
-        }
-
-        public IEnumerator BeforeHide(SheetHideContext context)
-        {
-            foreach (var receiver in _callbackReceivers)
-                receiver.BeforeHide(context.ExitSheet);
-            
-            var handles = new List<AsyncProcessHandle>
+            var restoreExitSheetState =
+                context.ExitSheet != null ? context.ExitSheet.CaptureStateBeforeTransition() : null;
+            var restoreEnterSheetState = context.EnterSheet.CaptureStateBeforeTransition();
+            try
             {
-                context.ExitSheet.BeforeExit(null)
+                var operations = new List<Awaitable>();
+                if (context.ExitSheet != null)
+                    operations.Add(context.ExitSheet.BeforeExit());
+
+                operations.Add(context.EnterSheet.BeforeEnter());
+
+                await AwaitableExtensions.WhenAll(operations.ToArray());
+            }
+            catch
+            {
+                // The sheets may have been destroyed while waiting.
+                if (!_isContainerDestroyed())
+                {
+                    try
+                    {
+                        if (context.ExitSheet != null)
+                            restoreExitSheetState();
+                    }
+                    finally
+                    {
+                        if (context.EnterSheet != null)
+                            restoreEnterSheetState();
+                    }
+                }
+
+                throw;
+            }
+        }
+
+        internal async Awaitable<IReadOnlyList<Exception>> ExecuteShow(SheetShowContext context, bool playAnimation)
+        {
+            var exceptions = new List<Exception>();
+            exceptions.AddRange(await ShowAndCollectExceptions(context, playAnimation));
+            if (!_isContainerDestroyed())
+                exceptions.AddRange(AfterShowAndCollectExceptions(context));
+
+            return exceptions;
+        }
+
+        internal async Awaitable<IReadOnlyList<Exception>> ExecuteHide(SheetHideContext context, bool playAnimation)
+        {
+            var exceptions = new List<Exception>();
+            exceptions.AddRange(await BeforeHideAndCollectExceptions(context));
+            if (!_isContainerDestroyed())
+                exceptions.AddRange(await HideAndCollectExceptions(context, playAnimation));
+            if (!_isContainerDestroyed())
+                exceptions.AddRange(AfterHideAndCollectExceptions(context));
+
+            return exceptions;
+        }
+
+        private Awaitable<IReadOnlyList<Exception>> ShowAndCollectExceptions(SheetShowContext context, bool playAnimation)
+        {
+            var operations = new List<Func<Awaitable>>();
+
+            if (context.ExitSheet != null)
+                operations.Add(() => context.ExitSheet.Exit(playAnimation, context.EnterSheet));
+
+            operations.Add(() => context.EnterSheet.Enter(playAnimation, context.ExitSheet));
+
+            return LifecycleEventExecutor.ExecuteInParallelAndCollectExceptions(operations, x => x.Invoke());
+        }
+
+        private IReadOnlyList<Exception> AfterShowAndCollectExceptions(SheetShowContext context)
+        {
+            var exceptions = new List<Exception>();
+
+            if (context.ExitSheet != null)
+                ExecuteAndCollectException(() => context.ExitSheet.AfterExit(), exceptions);
+
+            if (context.EnterSheet != null)
+                ExecuteAndCollectException(() => context.EnterSheet.AfterEnter(), exceptions);
+
+            // The receivers may be modified by the callbacks, so enumerate a copy.
+            foreach (var receiver in _callbackReceivers.ToArray())
+                ExecuteAndCollectException(() => receiver.AfterShow(context.EnterSheet, context.ExitSheet), exceptions);
+
+            return exceptions;
+        }
+
+        private async Awaitable<IReadOnlyList<Exception>> BeforeHideAndCollectExceptions(SheetHideContext context)
+        {
+            var exceptions = new List<Exception>();
+
+            // The receivers may be modified by the callbacks, so enumerate a copy.
+            foreach (var receiver in _callbackReceivers.ToArray())
+                ExecuteAndCollectException(() => receiver.BeforeHide(context.ExitSheet), exceptions);
+
+            var operations = new List<Func<Awaitable>>
+            {
+                () => context.ExitSheet.BeforeExit()
             };
-
-            foreach (var handle in handles)
-                while (!handle.IsTerminated)
-                    yield return handle;
+            exceptions.AddRange(
+                await LifecycleEventExecutor.ExecuteInParallelAndCollectExceptions(operations, x => x.Invoke()));
+            return exceptions;
         }
 
-        public IEnumerator Hide(SheetHideContext context, bool playAnimation)
+        private Awaitable<IReadOnlyList<Exception>> HideAndCollectExceptions(SheetHideContext context, bool playAnimation)
         {
-            var handle = context.ExitSheet.Exit(playAnimation, null);
-            while (!handle.IsTerminated)
-                yield return null;
+            var operations = new List<Func<Awaitable>>
+            {
+                () => context.ExitSheet.Exit(playAnimation, null)
+            };
+            return LifecycleEventExecutor.ExecuteInParallelAndCollectExceptions(operations, x => x.Invoke());
         }
 
-        public void AfterHide(SheetHideContext context)
+        private IReadOnlyList<Exception> AfterHideAndCollectExceptions(SheetHideContext context)
         {
-            context.ExitSheet.AfterExit(null);
+            var exceptions = new List<Exception>();
 
-            foreach (var receiver in _callbackReceivers)
-                receiver.AfterHide(context.ExitSheet);
+            ExecuteAndCollectException(() => context.ExitSheet.AfterExit(), exceptions);
+
+            // The receivers may be modified by the callbacks, so enumerate a copy.
+            foreach (var receiver in _callbackReceivers.ToArray())
+                ExecuteAndCollectException(() => receiver.AfterHide(context.ExitSheet), exceptions);
+
+            return exceptions;
+        }
+
+        private static void ExecuteAndCollectException(Action execute, List<Exception> exceptions)
+        {
+            try
+            {
+                execute();
+            }
+            catch (Exception exception)
+            {
+                exceptions.Add(exception);
+            }
         }
     }
-} 
+}

@@ -1,6 +1,6 @@
 ﻿using UnityEngine;
 
-namespace UnityScreenNavigator.Runtime.Core.Shared
+namespace UnityScreenNavigator
 {
     [CreateAssetMenu(menuName = "Screen Navigator/Simple Transition Animation")]
     public sealed class SimpleTransitionAnimationObject : TransitionAnimationObject
@@ -19,7 +19,7 @@ namespace UnityScreenNavigator.Runtime.Core.Shared
         private Vector3 _beforePosition;
         private CanvasGroup _canvasGroup;
 
-        public override float Duration => _duration;
+        public override float Duration => _delay + _duration;
 
         public static SimpleTransitionAnimationObject CreateInstance(float? duration = null, EaseType? easeType = null,
             SheetAlignment? beforeAlignment = null, Vector3? beforeScale = null, float? beforeAlpha = null,
@@ -45,8 +45,9 @@ namespace UnityScreenNavigator.Runtime.Core.Shared
 
         public override void SetTime(float time)
         {
-            time = Mathf.Max(0, time - _delay);
-            var progress = _duration <= 0.0f ? 1.0f : Mathf.Clamp01(time / _duration);
+            var progress = _duration > 0.0f
+                ? Mathf.Clamp01((time - _delay) / _duration)
+                : (time < Duration ? 0.0f : 1.0f);
             progress = Easings.Interpolate(progress, _easeType);
             var position = Vector3.Lerp(_beforePosition, _afterPosition, progress);
             var scale = Vector3.Lerp(_beforeScale, _afterScale, progress);

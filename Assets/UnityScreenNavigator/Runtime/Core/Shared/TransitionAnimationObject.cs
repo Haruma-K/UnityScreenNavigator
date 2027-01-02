@@ -1,10 +1,7 @@
 ﻿using UnityEngine;
 
-namespace UnityScreenNavigator.Runtime.Core.Shared
+namespace UnityScreenNavigator
 {
-    /// <summary>
-    ///     Base class for transition animation with ScriptableObject.
-    /// </summary>
     public abstract class TransitionAnimationObject : ScriptableObject, ITransitionAnimation
     {
         public RectTransform RectTransform { get; private set; }
@@ -21,6 +18,12 @@ namespace UnityScreenNavigator.Runtime.Core.Shared
             RectTransform = rectTransform;
             Setup();
             SetTime(0.0f);
+        }
+
+        internal static void DestroyRuntimeInstance(ITransitionAnimation animation)
+        {
+            if (animation is TransitionAnimationObject animationObject)
+                Destroy(animationObject);
         }
 
         public abstract void SetTime(float time);

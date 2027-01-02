@@ -1,15 +1,7 @@
-﻿using System;
-using System.Collections;
-using System.Collections.Generic;
+using System;
 using UnityEngine;
-using UnityScreenNavigator.Runtime.Core.Shared;
-using UnityScreenNavigator.Runtime.Foundation;
-using UnityScreenNavigator.Runtime.Foundation.Coroutine;
-#if USN_USE_ASYNC_METHODS
-using System.Threading.Tasks;
-#endif
 
-namespace UnityScreenNavigator.Runtime.Core.Sheet
+namespace UnityScreenNavigator
 {
     [DisallowMultipleComponent]
     public class Sheet : MonoBehaviour, ISheetLifecycleEvent
@@ -24,17 +16,6 @@ namespace UnityScreenNavigator.Runtime.Core.Sheet
         private CanvasGroup _canvasGroup;
         private RectTransform _parentTransform;
         private RectTransform _rectTransform;
-        private Progress<float> _transitionProgressReporter;
-
-        private Progress<float> TransitionProgressReporter
-        {
-            get
-            {
-                if (_transitionProgressReporter == null)
-                    _transitionProgressReporter = new Progress<float>(SetTransitionProgress);
-                return _transitionProgressReporter;
-            }
-        }
 
         private readonly CompositeLifecycleEvent<ISheetLifecycleEvent> _lifecycleEvents = new();
         
@@ -55,76 +36,46 @@ namespace UnityScreenNavigator.Runtime.Core.Sheet
         public bool IsTransitioning { get; private set; }
 
         /// <summary>
-        ///     Return the transition animation type currently playing.
-        ///     If not in transition, return null.
+        ///     The current transition animation type, or null when the sheet is not transitioning.
         /// </summary>
         public SheetTransitionAnimationType? TransitionAnimationType { get; private set; }
 
-        /// <summary>
-        ///     Progress of the transition animation.
-        /// </summary>
         public float TransitionAnimationProgress { get; private set; }
 
         /// <summary>
-        ///     Event when the transition animation progress changes.
+        ///     This event is raised synchronously.
+        ///     If a subscriber throws during playback, the animation stops and the transition is finalized.
+        ///     The transition's <see cref="Awaitable" /> reports the failure to the caller.
         /// </summary>
         public event Action<float> TransitionAnimationProgressChanged;
 
-#if USN_USE_ASYNC_METHODS
-        public virtual Task Initialize()
+        public virtual Awaitable InitializeAsync()
         {
-            return Task.CompletedTask;
+            return AwaitableUtility.Completed();
         }
-#else
-        public virtual IEnumerator Initialize()
-        {
-            yield break;
-        }
-#endif
 
-#if USN_USE_ASYNC_METHODS
-        public virtual Task WillEnter()
+        public virtual Awaitable WillEnterAsync()
         {
-            return Task.CompletedTask;
+            return AwaitableUtility.Completed();
         }
-#else
-        public virtual IEnumerator WillEnter()
-        {
-            yield break;
-        }
-#endif
 
         public virtual void DidEnter()
         {
         }
 
-#if USN_USE_ASYNC_METHODS
-        public virtual Task WillExit()
+        public virtual Awaitable WillExitAsync()
         {
-            return Task.CompletedTask;
+            return AwaitableUtility.Completed();
         }
-#else
-        public virtual IEnumerator WillExit()
-        {
-            yield break;
-        }
-#endif
 
         public virtual void DidExit()
         {
         }
 
-#if USN_USE_ASYNC_METHODS
-        public virtual Task Cleanup()
+        public virtual Awaitable CleanupAsync()
         {
-            return Task.CompletedTask;
+            return AwaitableUtility.Completed();
         }
-#else
-        public virtual IEnumerator Cleanup()
-        {
-            yield break;
-        }
-#endif
 
         public void AddLifecycleEvent(ISheetLifecycleEvent lifecycleEvent, int priority = 0)
         {
@@ -136,7 +87,7 @@ namespace UnityScreenNavigator.Runtime.Core.Sheet
             _lifecycleEvents.RemoveItem(lifecycleEvent);
         }
 
-        internal AsyncProcessHandle AfterLoad(RectTransform parentTransform)
+        internal async Awaitable AfterLoad(RectTransform parentTransform)
         {
             _rectTransform = (RectTransform)transform;
             _canvasGroup = gameObject.GetOrAddComponent<CanvasGroup>();
@@ -144,33 +95,14 @@ namespace UnityScreenNavigator.Runtime.Core.Sheet
             _parentTransform = parentTransform;
             _rectTransform.FillParent(_parentTransform);
 
-            // Set order of rendering.
-            var siblingIndex = 0;
-            for (var i = 0; i < _parentTransform.childCount; i++)
-            {
-                var child = _parentTransform.GetChild(i);
-                var childPage = child.GetComponent<Sheet>();
-                siblingIndex = i;
-                if (_renderingOrder >= childPage._renderingOrder)
-                    continue;
-
-                break;
-            }
-
-            _rectTransform.SetSiblingIndex(siblingIndex);
+            _rectTransform.SetSiblingIndex(FindSiblingIndexForRenderingOrder());
 
             gameObject.SetActive(false);
 
-            var lifecycleEventTask = _lifecycleEvents.ExecuteLifecycleEventsSequentially(x => x.Initialize());
-            return CoroutineManager.Instance.Run(CreateCoroutine(lifecycleEventTask));
+            await _lifecycleEvents.ExecuteLifecycleEventsSequentially(x => x.InitializeAsync());
         }
 
-        internal AsyncProcessHandle BeforeEnter(Sheet partnerSheet)
-        {
-            return CoroutineManager.Instance.Run(BeforeEnterRoutine(partnerSheet));
-        }
-
-        private IEnumerator BeforeEnterRoutine(Sheet partnerSheet)
+        internal async Awaitable BeforeEnter()
         {
             IsTransitioning = true;
             TransitionAnimationType = SheetTransitionAnimationType.Enter;
@@ -180,53 +112,55 @@ namespace UnityScreenNavigator.Runtime.Core.Sheet
 
             _canvasGroup.alpha = 0.0f;
 
-            var lifecycleEventTask = _lifecycleEvents.ExecuteLifecycleEventsSequentially(x => x.WillEnter());
-            var handle = CoroutineManager.Instance.Run(CreateCoroutine(lifecycleEventTask));
-            while (!handle.IsTerminated)
-                yield return null;
+            await _lifecycleEvents.ExecuteLifecycleEventsSequentially(x => x.WillEnterAsync());
         }
 
-        internal AsyncProcessHandle Enter(bool playAnimation, Sheet partnerSheet)
-        {
-            return CoroutineManager.Instance.Run(EnterRoutine(playAnimation, partnerSheet));
-        }
-
-        private IEnumerator EnterRoutine(bool playAnimation, Sheet partnerSheet)
+        internal async Awaitable Enter(bool playAnimation, Sheet partnerSheet)
         {
             _canvasGroup.alpha = 1.0f;
 
-            if (playAnimation)
+            ITransitionAnimation anim = null;
+            var animationSucceeded = false;
+            try
             {
-                var anim = _animationContainer.GetAnimation(true, partnerSheet?._identifier);
-                if (anim == null)
-                    anim = UnityScreenNavigatorSettings.Instance.GetDefaultSheetTransitionAnimation(true);
-
-                if (anim.Duration > 0.0f)
+                if (playAnimation)
                 {
-                    anim.SetPartner(partnerSheet?.transform as RectTransform);
-                    anim.Setup(_rectTransform);
-                    yield return CoroutineManager.Instance.Run(anim.CreatePlayRoutine(TransitionProgressReporter));
+                    anim = GetTransitionAnimation(true, partnerSheet);
+                    if (anim.Duration > 0.0f)
+                    {
+                        anim.SetPartner(partnerSheet != null ? partnerSheet.transform as RectTransform : null);
+                        anim.Setup(_rectTransform);
+                        await anim.PlayAsync(SetTransitionProgress);
+                    }
                 }
+
+                animationSucceeded = true;
             }
+            finally
+            {
+                TransitionAnimationObject.DestroyRuntimeInstance(anim);
 
-            _rectTransform.FillParent(_parentTransform);
-            SetTransitionProgress(1.0f);
+                if (!animationSucceeded)
+                    _canvasGroup.alpha = 1.0f;
+                _rectTransform.FillParent(_parentTransform);
+                SetTransitionProgress(1.0f);
+            }
         }
 
-        internal void AfterEnter(Sheet partnerSheet)
+        internal void AfterEnter()
         {
-            _lifecycleEvents.ExecuteLifecycleEventsSequentially(x => x.DidEnter());
-
-            IsTransitioning = false;
-            TransitionAnimationType = null;
+            try
+            {
+                _lifecycleEvents.ExecuteLifecycleEventsSequentially(x => x.DidEnter());
+            }
+            finally
+            {
+                IsTransitioning = false;
+                TransitionAnimationType = null;
+            }
         }
 
-        internal AsyncProcessHandle BeforeExit(Sheet partnerSheet)
-        {
-            return CoroutineManager.Instance.Run(BeforeExitRoutine(partnerSheet));
-        }
-
-        private IEnumerator BeforeExitRoutine(Sheet partnerSheet)
+        internal async Awaitable BeforeExit()
         {
             IsTransitioning = true;
             TransitionAnimationType = SheetTransitionAnimationType.Exit;
@@ -236,88 +170,99 @@ namespace UnityScreenNavigator.Runtime.Core.Sheet
 
             _canvasGroup.alpha = 1.0f;
 
-            var lifecycleEventTask = _lifecycleEvents.ExecuteLifecycleEventsSequentially(x => x.WillExit());
-            var handle = CoroutineManager.Instance.Run(CreateCoroutine(lifecycleEventTask));
-            while (!handle.IsTerminated)
-                yield return null;
+            await _lifecycleEvents.ExecuteLifecycleEventsSequentially(x => x.WillExitAsync());
         }
 
-        internal AsyncProcessHandle Exit(bool playAnimation, Sheet partnerSheet)
+        internal async Awaitable Exit(bool playAnimation, Sheet partnerSheet)
         {
-            return CoroutineManager.Instance.Run(ExitRoutine(playAnimation, partnerSheet));
-        }
-
-        private IEnumerator ExitRoutine(bool playAnimation, Sheet partnerSheet)
-        {
-            if (playAnimation)
+            ITransitionAnimation anim = null;
+            try
             {
-                var anim = _animationContainer.GetAnimation(false, partnerSheet?.Identifier);
-                if (anim == null)
-                    anim = UnityScreenNavigatorSettings.Instance.GetDefaultSheetTransitionAnimation(false);
-
-                if (anim.Duration > 0.0f)
+                if (playAnimation)
                 {
-                    anim.SetPartner(partnerSheet?.transform as RectTransform);
-                    anim.Setup(_rectTransform);
-                    yield return CoroutineManager.Instance.Run(anim.CreatePlayRoutine(TransitionProgressReporter));
+                    anim = GetTransitionAnimation(false, partnerSheet);
+                    if (anim.Duration > 0.0f)
+                    {
+                        anim.SetPartner(partnerSheet != null ? partnerSheet.transform as RectTransform : null);
+                        anim.Setup(_rectTransform);
+                        await anim.PlayAsync(SetTransitionProgress);
+                    }
                 }
             }
-
-            _canvasGroup.alpha = 0.0f;
-            SetTransitionProgress(1.0f);
-        }
-
-        internal void AfterExit(Sheet partnerSheet)
-        {
-            _lifecycleEvents.ExecuteLifecycleEventsSequentially(x => x.DidExit());
-
-            gameObject.SetActive(false);
-
-            IsTransitioning = false;
-            TransitionAnimationType = null;
-        }
-
-        internal void BeforeReleaseAndForget()
-        {
-            var _ = _lifecycleEvents.ExecuteLifecycleEventsSequentially(x => x.Cleanup());
-        }
-
-#if USN_USE_ASYNC_METHODS
-        private IEnumerator CreateCoroutine(IEnumerable<Task> targets)
-#else
-        private IEnumerator CreateCoroutine(IEnumerable<IEnumerator> targets)
-#endif
-        {
-            foreach (var target in targets)
+            finally
             {
-                var handle = CoroutineManager.Instance.Run(CreateCoroutine(target));
-                if (!handle.IsTerminated)
-                    yield return handle;
+                TransitionAnimationObject.DestroyRuntimeInstance(anim);
+
+                _canvasGroup.alpha = 0.0f;
+                SetTransitionProgress(1.0f);
             }
         }
 
-#if USN_USE_ASYNC_METHODS
-        private IEnumerator CreateCoroutine(Task target)
-#else
-        private IEnumerator CreateCoroutine(IEnumerator target)
-#endif
+        internal void AfterExit()
         {
-#if USN_USE_ASYNC_METHODS
-            async void WaitTaskAndCallback(Task task, Action callback)
+            try
             {
-                await task;
-                callback?.Invoke();
+                _lifecycleEvents.ExecuteLifecycleEventsSequentially(x => x.DidExit());
             }
-            
-            var isCompleted = false;
-            WaitTaskAndCallback(target, () =>
+            finally
             {
-                isCompleted = true;
-            });
-            return new WaitUntil(() => isCompleted);
-#else
-            return target;
-#endif
+                gameObject.SetActive(false);
+                IsTransitioning = false;
+                TransitionAnimationType = null;
+            }
+        }
+
+        /// <summary>
+        ///     Captures the state that <see cref="BeforeEnter" /> and <see cref="BeforeExit" /> change,
+        ///     and returns the action to restore it.
+        /// </summary>
+        internal Action CaptureStateBeforeTransition()
+        {
+            var isActive = gameObject.activeSelf;
+            var alpha = _canvasGroup.alpha;
+            var progress = TransitionAnimationProgress;
+
+            return () =>
+            {
+                IsTransitioning = false;
+                TransitionAnimationType = null;
+                _canvasGroup.alpha = alpha;
+                gameObject.SetActive(isActive);
+                SetTransitionProgress(progress);
+            };
+        }
+
+        internal Awaitable BeforeRelease()
+        {
+            return _lifecycleEvents.ExecuteCleanupLifecycleEvents(x => x.CleanupAsync());
+        }
+
+        private int FindSiblingIndexForRenderingOrder()
+        {
+            var siblingIndex = 0;
+            for (var i = 0; i < _parentTransform.childCount; i++)
+            {
+                var child = _parentTransform.GetChild(i);
+                if (child == _rectTransform)
+                    continue;
+
+                var childSheet = child.GetComponent<Sheet>();
+                if (childSheet != null && childSheet._renderingOrder > _renderingOrder)
+                    return siblingIndex;
+
+                siblingIndex++;
+            }
+
+            return siblingIndex;
+        }
+
+        private ITransitionAnimation GetTransitionAnimation(bool enter, Sheet partnerSheet)
+        {
+            var anim = _animationContainer.GetAnimation(enter, partnerSheet != null ? partnerSheet.Identifier : null);
+            if (anim == null)
+                anim = UnityScreenNavigatorSettings.Instance.GetDefaultSheetTransitionAnimation(enter);
+
+            return anim;
         }
 
         private void SetTransitionProgress(float progress)

@@ -1,5 +1,4 @@
 ﻿using System.Collections.Generic;
-using System.Threading.Tasks;
 using Cysharp.Threading.Tasks;
 using Demo.Core.Scripts.Domain.UnitShop.MasterRepository;
 using Demo.Core.Scripts.Domain.UnitShop.Model;
@@ -10,6 +9,7 @@ using Demo.Core.Scripts.View.Overlay;
 using Demo.Core.Scripts.View.UnitShop;
 using Demo.Subsystem.Misc;
 using R3;
+using UnityEngine;
 
 namespace Demo.Core.Scripts.Presentation.UnitShop
 {
@@ -29,7 +29,7 @@ namespace Demo.Core.Scripts.Presentation.UnitShop
             _connectingView = connectingView;
         }
 
-        protected override async Task ViewDidLoad(UnitShopPage view, UnitShopViewState viewState)
+        protected override async Awaitable ViewDidLoad(UnitShopPage view, UnitShopViewState viewState)
         {
             IUnitShopItemMasterTable masterTable = null;
             await UniTask.WhenAll(

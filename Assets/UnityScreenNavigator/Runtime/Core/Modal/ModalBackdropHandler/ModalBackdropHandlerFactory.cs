@@ -1,6 +1,6 @@
 using System;
 
-namespace UnityScreenNavigator.Runtime.Core.Modal
+namespace UnityScreenNavigator
 {
     internal static class ModalBackdropHandlerFactory
     {

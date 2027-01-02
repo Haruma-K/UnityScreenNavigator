@@ -1,58 +1,36 @@
 ﻿using System;
 using System.Collections.Generic;
-using System.Threading.Tasks;
+using System.Threading;
+using UnityEngine;
 using Object = UnityEngine.Object;
 
-namespace UnityScreenNavigator.Runtime.Foundation.AssetLoader
+namespace UnityScreenNavigator
 {
     /// <summary>
-    ///     <see cref="IAssetLoader" /> that allows you to register preloaded assets.
+    ///     Allows you to register preloaded assets.
     /// </summary>
     public sealed class PreloadedAssetLoader : IAssetLoader
     {
-        private int _nextControlId;
-
         public Dictionary<string, Object> PreloadedObjects { get; } = new Dictionary<string, Object>();
 
-        public AssetLoadHandle<T> Load<T>(string key) where T : Object
+        public async Awaitable<AssetHandle<T>> LoadAsync<T>(string key, CancellationToken cancellationToken = default)
+            where T : Object
         {
-            var controlId = _nextControlId++;
+            // Completes immediately on the main thread, so the load finishes in the same frame.
+            await Awaitable.MainThreadAsync();
+            cancellationToken.ThrowIfCancellationRequested();
 
-            var handle = new AssetLoadHandle<T>(controlId);
-            var setter = (IAssetLoadHandleSetter<T>)handle;
-            T result = null;
-            if (PreloadedObjects.TryGetValue(key, out var obj))
-                result = obj as T;
+            if (!PreloadedObjects.TryGetValue(key, out var obj) || !(obj is T asset) || asset == null)
+                throw new InvalidOperationException($"Requested asset（Key: {key}）was not found.");
 
-            setter.SetResult(result);
-            var status = result != null ? AssetLoadStatus.Success : AssetLoadStatus.Failed;
-            setter.SetStatus(status);
-            if (result == null)
-            {
-                var exception = new InvalidOperationException($"Requested asset（Key: {key}）was not found.");
-                setter.SetOperationException(exception);
-            }
-
-            setter.SetPercentCompleteFunc(() => 1.0f);
-            setter.SetTask(Task.FromResult(result));
-            return handle;
-        }
-
-        public AssetLoadHandle<T> LoadAsync<T>(string key) where T : Object
-        {
-            return Load<T>(key);
-        }
-
-        public void Release(AssetLoadHandle handle)
-        {
-            // This class does not release any objects.
+            // Dispose does nothing because the loader does not own the registered objects.
+            return new AssetHandle<T>(asset);
         }
 
         /// <summary>
-        ///     Add a object to <see cref="PreloadedObjects" />. The asset name is used as the key.
-        ///     If you want to set your own key, add item to <see cref="PreloadedObjects" /> directly.
+        ///     The asset name is used as the key.
+        ///     To use a custom key, add the asset directly to <see cref="PreloadedObjects" />.
         /// </summary>
-        /// <param name="obj"></param>
         public void AddObject(Object obj)
         {
             PreloadedObjects.Add(obj.name, obj);

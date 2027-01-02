@@ -1,11 +1,10 @@
 ﻿using System;
-using UnityEditor;
 using UnityEngine;
 #if UNITY_EDITOR
-
+using UnityEditor;
 #endif
 
-namespace UnityScreenNavigator.Runtime.Foundation
+namespace UnityScreenNavigator
 {
     [AttributeUsage(AttributeTargets.Field | AttributeTargets.Property)]
     internal class EnabledIfAttribute : PropertyAttribute
@@ -50,7 +49,7 @@ namespace UnityScreenNavigator.Runtime.Foundation
 
 #if UNITY_EDITOR
     [CustomPropertyDrawer(typeof(EnabledIfAttribute))]
-    public class EnabledIfAttributeDrawer : PropertyDrawer
+    internal class EnabledIfAttributeDrawer : PropertyDrawer
     {
         public override void OnGUI(Rect position, SerializedProperty property, GUIContent label)
         {

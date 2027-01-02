@@ -1,54 +1,27 @@
-﻿using System.Collections;
-#if USN_USE_ASYNC_METHODS
-using System.Threading.Tasks;
-#endif
+﻿using UnityEngine;
 
-namespace UnityScreenNavigator.Runtime.Core.Modal
+namespace UnityScreenNavigator
 {
     public interface IModalLifecycleEvent
     {
-#if USN_USE_ASYNC_METHODS
-        Task Initialize();
-#else
-        IEnumerator Initialize();
-#endif
+        Awaitable InitializeAsync();
 
-#if USN_USE_ASYNC_METHODS
-        Task WillPushEnter();
-#else
-        IEnumerator WillPushEnter();
-#endif
+        Awaitable WillPushEnterAsync();
 
         void DidPushEnter();
 
-#if USN_USE_ASYNC_METHODS
-        Task WillPushExit();
-#else
-        IEnumerator WillPushExit();
-#endif
+        Awaitable WillPushExitAsync();
 
         void DidPushExit();
 
-#if USN_USE_ASYNC_METHODS
-        Task WillPopEnter();
-#else
-        IEnumerator WillPopEnter();
-#endif
+        Awaitable WillPopEnterAsync();
 
         void DidPopEnter();
 
-#if USN_USE_ASYNC_METHODS
-        Task WillPopExit();
-#else
-        IEnumerator WillPopExit();
-#endif
+        Awaitable WillPopExitAsync();
 
         void DidPopExit();
 
-#if USN_USE_ASYNC_METHODS
-        Task Cleanup();
-#else
-        IEnumerator Cleanup();
-#endif
+        Awaitable CleanupAsync();
     }
 }

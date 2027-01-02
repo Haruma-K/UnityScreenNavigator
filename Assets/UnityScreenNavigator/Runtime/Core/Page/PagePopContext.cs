@@ -1,35 +1,26 @@
+using System;
 using System.Collections.Generic;
 
-namespace UnityScreenNavigator.Runtime.Core.Page
+namespace UnityScreenNavigator
 {
     internal readonly struct PagePopContext
     {
-        public IReadOnlyList<string> OrderedPageIds { get; }
-        public IReadOnlyDictionary<string, Page> Pages { get; }
-
         public IReadOnlyList<string> ExitPageIds { get; }
         public IReadOnlyList<Page> ExitPages { get; }
 
         public string ExitPageId => ExitPageIds[0];
         public Page ExitPage => ExitPages[0];
 
-        public string EnterPageId { get; }
         public Page EnterPage { get; }
 
         private PagePopContext(
-            IReadOnlyList<string> orderedPageIds,
-            IReadOnlyDictionary<string, Page> pages,
             IReadOnlyList<string> exitPageIds,
             IReadOnlyList<Page> exitPages,
-            string enterPageId,
             Page enterPage
         )
         {
-            OrderedPageIds = orderedPageIds;
-            Pages = pages;
             ExitPageIds = exitPageIds;
             ExitPages = exitPages;
-            EnterPageId = enterPageId;
             EnterPage = enterPage;
         }
 
@@ -53,7 +44,30 @@ namespace UnityScreenNavigator.Runtime.Core.Page
             var enterId = enterIndex >= 0 ? orderedPageIds[enterIndex] : null;
             var enter = enterId != null ? pages[enterId] : null;
 
-            return new PagePopContext(orderedPageIds, pages, exitPageIds, exitPages, enterId, enter);
+            return new PagePopContext(exitPageIds, exitPages, enter);
+        }
+
+        internal static int CalculatePopCount(IReadOnlyList<string> orderedPageIds, string destinationPageId)
+        {
+            var popCount = 0;
+            for (var i = orderedPageIds.Count - 1; i >= 0; i--)
+            {
+                var pageId = orderedPageIds[i];
+                if (pageId == destinationPageId)
+                    break;
+
+                popCount++;
+            }
+
+            if (popCount == orderedPageIds.Count)
+                throw new ArgumentException($"The page with id '{destinationPageId}' is not found.",
+                    nameof(destinationPageId));
+
+            if (popCount == 0)
+                throw new ArgumentException($"The page with id '{destinationPageId}' is already the top page.",
+                    nameof(destinationPageId));
+
+            return popCount;
         }
     }
 }

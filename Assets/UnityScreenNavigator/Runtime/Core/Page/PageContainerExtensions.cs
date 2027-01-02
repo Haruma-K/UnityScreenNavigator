@@ -1,18 +1,9 @@
 using System;
-using UnityScreenNavigator.Runtime.Core.Shared;
 
-namespace UnityScreenNavigator.Runtime.Core.Page
+namespace UnityScreenNavigator
 {
     public static class PageContainerExtensions
     {
-        /// <summary>
-        ///     Add callbacks.
-        /// </summary>
-        /// <param name="self"></param>
-        /// <param name="onBeforePush"></param>
-        /// <param name="onAfterPush"></param>
-        /// <param name="onBeforePop"></param>
-        /// <param name="onAfterPop"></param>
         public static void AddCallbackReceiver(this PageContainer self,
             Action<(Page enterPage, Page exitPage)> onBeforePush = null,
             Action<(Page enterPage, Page exitPage)> onAfterPush = null,
@@ -24,15 +15,6 @@ namespace UnityScreenNavigator.Runtime.Core.Page
             self.AddCallbackReceiver(callbackReceiver);
         }
 
-        /// <summary>
-        ///     Add callbacks.
-        /// </summary>
-        /// <param name="self"></param>
-        /// <param name="page"></param>
-        /// <param name="onBeforePush"></param>
-        /// <param name="onAfterPush"></param>
-        /// <param name="onBeforePop"></param>
-        /// <param name="onAfterPop"></param>
         public static void AddCallbackReceiver(this PageContainer self, Page page,
             Action<Page> onBeforePush = null, Action<Page> onAfterPush = null,
             Action<Page> onBeforePop = null, Action<Page> onAfterPop = null)
@@ -71,7 +53,7 @@ namespace UnityScreenNavigator.Runtime.Core.Page
                 }
             };
 
-            var gameObj = self.gameObject;
+            var gameObj = page != null ? page.gameObject : self.gameObject;
             if (!gameObj.TryGetComponent<MonoBehaviourDestroyedEventDispatcher>(out var destroyedEventDispatcher))
             {
                 destroyedEventDispatcher = gameObj.AddComponent<MonoBehaviourDestroyedEventDispatcher>();

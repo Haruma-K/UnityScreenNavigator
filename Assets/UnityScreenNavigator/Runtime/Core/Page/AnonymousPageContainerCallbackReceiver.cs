@@ -1,6 +1,6 @@
 using System;
 
-namespace UnityScreenNavigator.Runtime.Core.Page
+namespace UnityScreenNavigator
 {
     public sealed class AnonymousPageContainerCallbackReceiver : IPageContainerCallbackReceiver
     {

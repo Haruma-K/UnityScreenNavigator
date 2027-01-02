@@ -1,10 +1,8 @@
 using System;
 using UnityEngine;
-using UnityScreenNavigator.Runtime.Core.Shared;
-using UnityScreenNavigator.Runtime.Foundation;
 using Object = UnityEngine.Object;
 
-namespace UnityScreenNavigator.Runtime.Core.Modal
+namespace UnityScreenNavigator
 {
     [Serializable]
     public sealed class ModalBackdropTransitionAnimationContainer
@@ -15,7 +13,7 @@ namespace UnityScreenNavigator.Runtime.Core.Modal
         public TransitionAnimation EnterAnimation => _enterAnimation;
         public TransitionAnimation ExitAnimation => _exitAnimation;
 
-        public ITransitionAnimation GetAnimation(bool enter)
+        internal ITransitionAnimation GetAnimation(bool enter)
         {
             var transitionAnimation = enter ? _enterAnimation : _exitAnimation;
             return transitionAnimation.GetAnimation();
@@ -50,14 +48,14 @@ namespace UnityScreenNavigator.Runtime.Core.Modal
                 set => _animationObject = value;
             }
 
-            public ITransitionAnimation GetAnimation()
+            internal ITransitionAnimation GetAnimation()
             {
                 switch (_assetType)
                 {
                     case AnimationAssetType.MonoBehaviour:
                         return _animationBehaviour;
                     case AnimationAssetType.ScriptableObject:
-                        return Object.Instantiate(_animationObject);
+                        return _animationObject != null ? Object.Instantiate(_animationObject) : null;
                     default:
                         throw new ArgumentOutOfRangeException();
                 }

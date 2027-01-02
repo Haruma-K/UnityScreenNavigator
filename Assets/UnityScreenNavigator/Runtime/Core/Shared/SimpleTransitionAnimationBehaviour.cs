@@ -1,6 +1,6 @@
 ﻿using UnityEngine;
 
-namespace UnityScreenNavigator.Runtime.Core.Shared
+namespace UnityScreenNavigator
 {
     public sealed class SimpleTransitionAnimationBehaviour : TransitionAnimationBehaviour
     {
@@ -24,18 +24,14 @@ namespace UnityScreenNavigator.Runtime.Core.Shared
         {
             _beforePosition = _beforeAlignment.ToPosition(RectTransform);
             _afterPosition = _afterAlignment.ToPosition(RectTransform);
-            if (!gameObject.TryGetComponent<CanvasGroup>(out var canvasGroup))
-            {
-                canvasGroup = gameObject.AddComponent<CanvasGroup>();
-            }
-
-            _canvasGroup = canvasGroup;
+            _canvasGroup = RectTransform.gameObject.GetOrAddComponent<CanvasGroup>();
         }
 
         public override void SetTime(float time)
         {
-            time = Mathf.Max(0.0f, time - _delay);
-            var progress = _duration <= 0.0f ? 1.0f : Mathf.Clamp01(time / _duration);
+            var progress = _duration > 0.0f
+                ? Mathf.Clamp01((time - _delay) / _duration)
+                : (time < Duration ? 0.0f : 1.0f);
             progress = Easings.Interpolate(progress, _easeType);
             var position = Vector3.Lerp(_beforePosition, _afterPosition, progress);
             var scale = Vector3.Lerp(_beforeScale, _afterScale, progress);

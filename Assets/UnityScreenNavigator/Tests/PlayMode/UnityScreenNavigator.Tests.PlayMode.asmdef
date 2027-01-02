@@ -3,7 +3,10 @@
     "rootNamespace": "",
     "references": [
         "GUID:27619889b8ba8c24980f49ee34dbb44a",
-        "GUID:2359c074672083046b6ff6b309700f8e"
+        "GUID:2359c074672083046b6ff6b309700f8e",
+        "GUID:da3cc8d5ea2a4d799cab9a70ce425695",
+        "GUID:9e24947de15b9834991c9d8411ea37cf",
+        "GUID:84651a3751eca9349aac36a66bba901b"
     ],
     "includePlatforms": [],
     "excludePlatforms": [],
@@ -16,6 +19,12 @@
     "defineConstraints": [
         "UNITY_INCLUDE_TESTS"
     ],
-    "versionDefines": [],
+    "versionDefines": [
+        {
+            "name": "com.unity.addressables",
+            "expression": "",
+            "define": "USN_USE_ADDRESSABLES"
+        }
+    ],
     "noEngineReferences": false
 }

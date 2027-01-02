@@ -1,6 +1,6 @@
 using System.Collections.Generic;
 
-namespace UnityScreenNavigator.Runtime.Core.Page
+namespace UnityScreenNavigator
 {
     internal readonly struct PagePushContext
     {
@@ -10,16 +10,14 @@ namespace UnityScreenNavigator.Runtime.Core.Page
         public string ExitPageId { get; }
         public Page ExitPage { get; }
 
-        public bool Stack { get; }
         public bool IsExitPageStacked { get; }
-        public bool ShouldRemoveExitPage => ExitPage != null && !IsExitPageStacked;
+        public bool ShouldRemoveExitPage => ExitPageId != null && !IsExitPageStacked;
 
         private PagePushContext(
             string enterPageId,
             Page enterPage,
             string exitPageId,
             Page exitPage,
-            bool stack,
             bool isExitPageStacked
         )
         {
@@ -27,7 +25,6 @@ namespace UnityScreenNavigator.Runtime.Core.Page
             EnterPage = enterPage;
             ExitPageId = exitPageId;
             ExitPage = exitPage;
-            Stack = stack;
             IsExitPageStacked = isExitPageStacked;
         }
 
@@ -36,7 +33,6 @@ namespace UnityScreenNavigator.Runtime.Core.Page
             Page enterPage,
             List<string> orderedPageIds,
             Dictionary<string, Page> pages,
-            bool stack,
             bool isExitPageStacked
         )
         {
@@ -45,7 +41,7 @@ namespace UnityScreenNavigator.Runtime.Core.Page
 
             var exitPage = hasExit ? pages[exitPageId] : null;
 
-            return new PagePushContext(pageId, enterPage, exitPageId, exitPage, stack, isExitPageStacked);
+            return new PagePushContext(pageId, enterPage, exitPageId, exitPage, isExitPageStacked);
         }
     }
 }

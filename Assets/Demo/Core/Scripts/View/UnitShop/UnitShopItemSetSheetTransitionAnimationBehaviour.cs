@@ -1,5 +1,5 @@
 ﻿using UnityEngine;
-using UnityScreenNavigator.Runtime.Core.Shared;
+using UnityScreenNavigator;
 
 namespace Demo.Core.Scripts.View.UnitShop
 {

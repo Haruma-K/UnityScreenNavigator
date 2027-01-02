@@ -3,11 +3,9 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Text.RegularExpressions;
 using UnityEngine;
-using UnityScreenNavigator.Runtime.Core.Shared;
-using UnityScreenNavigator.Runtime.Foundation;
 using Object = UnityEngine.Object;
 
-namespace UnityScreenNavigator.Runtime.Core.Page
+namespace UnityScreenNavigator
 {
     [Serializable]
     public sealed class PageTransitionAnimationContainer
@@ -22,7 +20,7 @@ namespace UnityScreenNavigator.Runtime.Core.Page
         public List<TransitionAnimation> PopEnterAnimations => _popEnterAnimations;
         public List<TransitionAnimation> PopExitAnimations => _popExitAnimations;
 
-        public ITransitionAnimation GetAnimation(bool push, bool enter, string partnerTransitionIdentifier)
+        internal ITransitionAnimation GetAnimation(bool push, bool enter, string partnerTransitionIdentifier)
         {
             var anims = GetAnimations(push, enter);
             var anim = anims.FirstOrDefault(x => x.IsValid(partnerTransitionIdentifier));
@@ -58,7 +56,11 @@ namespace UnityScreenNavigator.Runtime.Core.Page
             public string PartnerPageIdentifierRegex
             {
                 get => _partnerPageIdentifierRegex;
-                set => _partnerPageIdentifierRegex = value;
+                set
+                {
+                    _partnerPageIdentifierRegex = value;
+                    _partnerSheetIdentifierRegexCache = null;
+                }
             }
 
             public AnimationAssetType AssetType
@@ -79,14 +81,20 @@ namespace UnityScreenNavigator.Runtime.Core.Page
                 set => _animationObject = value;
             }
 
-            public bool IsValid(string partnerPageIdentifier)
+            internal bool IsValid(string partnerPageIdentifier)
             {
-                if (GetAnimation() == null)
+                var hasAnimation = _assetType switch
+                {
+                    AnimationAssetType.MonoBehaviour => _animationBehaviour != null,
+                    AnimationAssetType.ScriptableObject => _animationObject != null,
+                    _ => throw new ArgumentOutOfRangeException()
+                };
+                if (!hasAnimation)
                 {
                     return false;
                 }
 
-                // If the partner identifier is not registered, the animation is always valid.
+                // Without a pattern, the animation matches even if the partner has no identifier.
                 if (string.IsNullOrEmpty(_partnerPageIdentifierRegex))
                 {
                     return true;
@@ -105,7 +113,7 @@ namespace UnityScreenNavigator.Runtime.Core.Page
                 return _partnerSheetIdentifierRegexCache.IsMatch(partnerPageIdentifier);
             }
 
-            public ITransitionAnimation GetAnimation()
+            internal ITransitionAnimation GetAnimation()
             {
                 switch (_assetType)
                 {

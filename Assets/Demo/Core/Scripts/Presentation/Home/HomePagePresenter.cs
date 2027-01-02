@@ -1,10 +1,10 @@
 using System;
-using System.Threading.Tasks;
 using Demo.Core.Scripts.Domain.FeatureFlag.MasterRepository;
 using Demo.Core.Scripts.Presentation.Shared;
 using Demo.Core.Scripts.View.Home;
 using Demo.Subsystem.Misc;
 using R3;
+using UnityEngine;
 
 namespace Demo.Core.Scripts.Presentation.Home
 {
@@ -18,7 +18,7 @@ namespace Demo.Core.Scripts.Presentation.Home
             _featureFlagMasterRepository = featureFlagMasterRepository;
         }
 
-        protected override async Task ViewDidLoad(HomePage view, HomeViewState viewState)
+        protected override async Awaitable ViewDidLoad(HomePage view, HomeViewState viewState)
         {
             var featureFlagMasterTable = await _featureFlagMasterRepository.FetchTableAsync();
 

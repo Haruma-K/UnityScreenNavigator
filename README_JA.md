@@ -6,6 +6,8 @@
 
 UnityのuGUIで画面遷移、画面遷移アニメーション、遷移履歴のスタック、画面のライフサイクルマネジメントを行うためのライブラリです。
 
+v1 からの移行については、[リリースノート](https://github.com/Haruma-K/UnityScreenNavigator/releases) の破壊的変更を参照してください。
+
 <p align="center">
   <img width="80%" src="https://user-images.githubusercontent.com/47441314/137313323-b2f24a0c-1ee3-4df0-a175-05fba32d9af3.gif" alt="Demo">
 </p>
@@ -43,7 +45,6 @@ UnityのuGUIで画面遷移、画面遷移アニメーション、遷移履歴�
     - [ページのライフサイクルイベント](#%E3%83%9A%E3%83%BC%E3%82%B8%E3%81%AE%E3%83%A9%E3%82%A4%E3%83%95%E3%82%B5%E3%82%A4%E3%82%AF%E3%83%AB%E3%82%A4%E3%83%99%E3%83%B3%E3%83%88)
     - [モーダルのライフサイクルイベント](#%E3%83%A2%E3%83%BC%E3%83%80%E3%83%AB%E3%81%AE%E3%83%A9%E3%82%A4%E3%83%95%E3%82%B5%E3%82%A4%E3%82%AF%E3%83%AB%E3%82%A4%E3%83%99%E3%83%B3%E3%83%88)
     - [シートのライフサイクルイベント](#%E3%82%B7%E3%83%BC%E3%83%88%E3%81%AE%E3%83%A9%E3%82%A4%E3%83%95%E3%82%B5%E3%82%A4%E3%82%AF%E3%83%AB%E3%82%A4%E3%83%99%E3%83%B3%E3%83%88)
-    - [コルーチンの代わりに非同期メソッドを使う](#%E3%82%B3%E3%83%AB%E3%83%BC%E3%83%81%E3%83%B3%E3%81%AE%E4%BB%A3%E3%82%8F%E3%82%8A%E3%81%AB%E9%9D%9E%E5%90%8C%E6%9C%9F%E3%83%A1%E3%82%BD%E3%83%83%E3%83%89%E3%82%92%E4%BD%BF%E3%81%86)
 - [画面リソースのロード](#%E7%94%BB%E9%9D%A2%E3%83%AA%E3%82%BD%E3%83%BC%E3%82%B9%E3%81%AE%E3%83%AD%E3%83%BC%E3%83%89)
     - [画面リソースの読み込み方法を変更する](#%E7%94%BB%E9%9D%A2%E3%83%AA%E3%82%BD%E3%83%BC%E3%82%B9%E3%81%AE%E8%AA%AD%E3%81%BF%E8%BE%BC%E3%81%BF%E6%96%B9%E6%B3%95%E3%82%92%E5%A4%89%E6%9B%B4%E3%81%99%E3%82%8B)
     - [Addressableアセットシステムを使って読み込む](#addressable%E3%82%A2%E3%82%BB%E3%83%83%E3%83%88%E3%82%B7%E3%82%B9%E3%83%86%E3%83%A0%E3%82%92%E4%BD%BF%E3%81%A3%E3%81%A6%E8%AA%AD%E3%81%BF%E8%BE%BC%E3%82%80)
@@ -135,7 +136,7 @@ Unity Screen Navigatorは、画面を「ページ」「モーダル」「シー�
 </p>
 
 「モーダル」は画面上に積み重なっていく画面です。  
-モーダルの表示中は最前面にあるモーダル以外のインタラクションはブロックされます。
+背景は背面のモーダルへのポインターのクリックを遮ります。ただし `OnlyFirstBackdrop` では、背面のモーダルの露出した部分にクリックが届くことがあります。キーボードやゲームパッドの Submit は、背面のモーダルの選択されたままのボタンに届くことがあります。
 
 <p align="center">
   <img width="50%" src="https://user-images.githubusercontent.com/47441314/136698982-21ff5172-e38d-4d80-a976-a7ecc511c048.gif" alt="Demo">
@@ -163,31 +164,23 @@ Unity Screen Navigatorは、画面を「ページ」「モーダル」「シー�
 次にページのViewとなるGameObjectのルートに`Page`コンポーネントをアタッチします。  
 このGameObjectは任意の名前をつけてPrefab化して、Resourcesフォルダ配下に配置しておきます。
 
-このResourcesフォルダ以下のパスを`PageContainer.Push()`に与えることでページが表示されます。  
+このResourcesフォルダ以下のパスを`PageContainer.PushAsync()`に与えることでページが表示されます。  
 以下は`Assets/Resources/ExamplePage.prefab`に配置したページを読み込む例です。
 
 ```cs
 PageContainer pageContainer;
 
-// 「ExamplePage」に遷移する
-var handle = pageContainer.Push("ExamplePage", true);
-
-// 遷移の終了を待機する
-yield return handle;
-//await handle.Task; // awaitでも待機できます
-//handle.OnTerminate += () => { }; // コールバックも使えます
+// 「ExamplePage」に遷移し、遷移の終了を待機する
+await pageContainer.PushAsync("ExamplePage", true);
 ```
 
-また、アクティブなページを破棄して前のページを表示するには、`PageContainer.Pop()`を使います。
+また、アクティブなページを破棄して前のページを表示するには、`PageContainer.PopAsync()`を使います。
 
 ```cs
 PageContainer pageContainer;
 
-// アクティブなページから戻る
-var handle = pageContainer.Pop(true);
-
-// 遷移の終了を待機する
-yield return handle;
+// アクティブなページから戻り、遷移の終了を待機する
+await pageContainer.PopAsync(true);
 ```
 
 戻る際にあるページをスキップしたい場合には、オプション引数を使うことで [履歴へのスタッキングを無効に](#ページを履歴にスタッキングしない) できます。
@@ -207,31 +200,23 @@ yield return handle;
 
 このGameObjectは任意の名前をつけてPrefab化して、Resourcesフォルダ配下に配置しておきます。
 
-このResourcesフォルダ以下のパスを`ModalContainer.Push()`に与えることでモーダルが表示されます。  
+このResourcesフォルダ以下のパスを`ModalContainer.PushAsync()`に与えることでモーダルが表示されます。  
 以下は`Assets/Resources/ExampleModal.prefab`に配置したモーダルを読み込む例です。
 
 ```cs
 ModalContainer modalContainer;
 
-// 「ExampleModal」に遷移する
-var handle = modalContainer.Push("ExampleModal", true);
-
-// 遷移の終了を待機する
-yield return handle;
-//await handle.Task; // awaitでも待機できます
-//handle.OnTerminate += () => { }; // コールバックも使えます
+// 「ExampleModal」に遷移し、遷移の終了を待機する
+await modalContainer.PushAsync("ExampleModal", true);
 ```
 
-また、アクティブなモーダルを破棄して前のモーダルを表示するには、`ModalContainer.Pop()`を使います。
+また、アクティブなモーダルを破棄して前のモーダルを表示するには、`ModalContainer.PopAsync()`を使います。
 
 ```cs
 ModalContainer modalContainer;
 
-// アクティブなモーダルから戻る
-var handle = modalContainer.Pop(true);
-
-// 遷移の終了を待機する
-yield return handle;
+// アクティブなモーダルから戻り、遷移の終了を待機する
+await modalContainer.PopAsync(true);
 ```
 
 なお、 [モーダルの背景は自由に変更する](#モーダルの背景を変更する) ことができます。
@@ -243,8 +228,8 @@ yield return handle;
 次にシートのViewとなるGameObjectのルートに`Sheet`コンポーネントをアタッチします。  
 このGameObjectは任意の名前をつけてPrefab化して、Resourcesフォルダ配下に配置しておきます。
 
-このResourcesフォルダ以下のパスを`SheetContainer.Register()`に与えることでシートが生成されます。  
-生成後に`SheetContainer.Show()`を呼ぶことでアクティブなシートを切り替えられます。  
+このResourcesフォルダ以下のパスを`SheetContainer.RegisterAsync()`に与えることでシートが生成されます。  
+生成後に`SheetContainer.ShowByResourceKeyAsync()`を呼ぶことでアクティブなシートを切り替えられます。  
 この時、すでにアクティブなシートが存在した場合にはそのシートは非アクティブになります。
 
 以下は`Assets/Resources/ExampleSheet.prefab`に配置したシートを表示する例です。
@@ -253,68 +238,41 @@ yield return handle;
 SheetContainer sheetContainer;
 
 // 「ExampleSheet」をインスタンス化する
-var registerHandle = sheetContainer.Register("ExampleSheet");
-yield return registerHandle;
+await sheetContainer.RegisterAsync("ExampleSheet");
 
 // 「ExampleSheet」を表示する
-var showHandle = sheetContainer.Show("ExampleSheet", false);
-yield return showHandle;
+await sheetContainer.ShowByResourceKeyAsync("ExampleSheet", false);
 ```
 
-なお、`Register()`メソッドにより同じリソースキーのシートを複数インスタンス化する場合には、  
-リソースキーによるインスタンスの同一性を担保することができません。  
-このようなケースでは以下のように、リソースキーの代わりにシートIDを使います。
+同じリソースキーで複数のシートを登録した場合、`ShowByResourceKeyAsync()`は最後に登録したシートを表示します。特定のシートを表示するには、以下のように`RegisterAsync()`が返すシートIDを`ShowAsync()`に渡します。
 
 ```cs
 SheetContainer sheetContainer;
 
 // 「ExampleSheet」をインスタンス化してシートIDを得る
-var sheetId = 0;
-var registerHandle = sheetContainer.Register("ExampleSheet", x =>
-{
-    sheetId = x.sheetId;
-});
-yield return registerHandle;
+var sheetId = await sheetContainer.RegisterAsync("ExampleSheet");
 
 // シートIDを使ってシートを表示する
-var showHandle = sheetContainer.Show(sheetId, false);
-yield return showHandle;
+await sheetContainer.ShowAsync(sheetId, false);
 ```
 
-また、アクティブなシートを切り替えるのではなく非表示にするには、`SheetContainer.Hide()`を使います。
+また、アクティブなシートを切り替えるのではなく非表示にするには、`SheetContainer.HideAsync()`を使います。
 
 ```cs
 SheetContainer sheetContainer;
 
-// アクティブなシートを非表示にする
-var handle = sheetContainer.Hide(true);
-
-// 遷移の終了を待機する
-yield return handle;
+// アクティブなシートを非表示にし、遷移の終了を待機する
+await sheetContainer.HideAsync(true);
 ```
 
 #### 遷移処理を待機する方法
-画面遷移のための各メソッドは、戻り値として`AsyncProcessHandle`を返します。  
-このオブジェクトを使用すると、遷移処理が終了するまで待機することができます。
-
-また待機方法としては、コルーチン、非同期メソッド、コールバックに対応しています。  
-コルーチン内で待機するには以下のように`yield return`を使用します。
+画面遷移のための各メソッドはUnityの`Awaitable`を返すので、以下のようにawaitで遷移処理の終了を待機できます。
 
 ```cs
-yield return pageContainer.Push("ExamplePage", true);
+await pageContainer.PushAsync("ExamplePage", true);
 ```
 
-非同期メソッド内で待機するには以下のように`AsyncProcessHandle.Task`に対してawaitを使います。
-
-```cs
-await pageContainer.Push("ExamplePage", true).Task;
-```
-
-コールバックを使う場合には`AsyncProcessHandle.OnTerminate`を使います。
-
-```cs
-pageContainer.Push("ExamplePage", true).OnTerminate += () => { };
-```
+なお、同じ`Awaitable`のインスタンスは一度しかawaitできません。
 
 #### コンテナを取得する方法
 各コンテナ（`PageContainer`/`ModalContainer`/`SheetContainer`）には、インスタンスを取得するための静的メソッドが用意されています。
@@ -458,7 +416,7 @@ Page、Modal、SheetコンポーネントにはそれぞれAnimation Container�
 そして`PartnerRectTransform`プロパティを参照することで相手画面を取得します。  
 相手画面が存在しない場合には`PartnerRectTransform`はnullになります。
 
-具体的な実装方法は、デモに含まれる [CharacterImageModalTransitionAnimation](https://github.com/Haruma-K/UnityScreenNavigator/blob/master/Assets/Demo/Scripts/CharacterImageModalTransitionAnimation.cs) を参考にしてください。
+具体的な実装方法は、デモに含まれる [UnitPortraitModalTransitionAnimation](Assets/Demo/Core/Scripts/View/UnitPortraitViewer/UnitPortraitModalTransitionAnimation.cs) を参考にしてください。
 
 #### Timelineで画面遷移アニメーションをつける
 Timelineを使って画面遷移アニメーションを作成することもできます。  
@@ -497,34 +455,36 @@ Timelineを使って画面遷移アニメーションを作成することもで
 画面遷移中には、画面のライフサイクルに紐づいたイベントが実行されます。  
 これをフックすることで画面の初期化時や遷移前後の処理を作成することができます。
 
+初期化や遷移のライフサイクルイベントで発生した例外は、その処理を await した呼び出し元に伝わります。
+
 #### ページのライフサイクルイベント
 `Page`クラスを継承したクラスで以下のようにメソッドをオーバーライドすることで、  
 そのページのライフサイクルに紐づく処理を記述することができます。
 
 ```cs
-using System.Collections;
-using UnityScreenNavigator.Runtime.Core.Page;
+using UnityEngine;
+using UnityScreenNavigator;
 
 public class SomePage : Page
 {
     // このページがロードされた直後に呼ばれる
-    public override IEnumerator Initialize() { yield break; }
+    public override async Awaitable InitializeAsync() { await base.InitializeAsync(); }
     // このページがリリースされる直前に呼ばれる
-    public override IEnumerator Cleanup() { yield break; }
+    public override async Awaitable CleanupAsync() { await base.CleanupAsync(); }
     // Push遷移によりこのページが表示される直前に呼ばれる
-    public override IEnumerator WillPushEnter() { yield break; }
+    public override async Awaitable WillPushEnterAsync() { await base.WillPushEnterAsync(); }
     // Push遷移によりこのページが表示された直後に呼ばれる
     public override void DidPushEnter() { }
     // Push遷移によりこのページが非表示になる直前に呼ばれる
-    public override IEnumerator WillPushExit() { yield break; }
+    public override async Awaitable WillPushExitAsync() { await base.WillPushExitAsync(); }
     // Push遷移によりこのページが非表示になった直後に呼ばれる
     public override void DidPushExit() { }
     // Pop遷移によりこのページが表示される直前に呼ばれる
-    public override IEnumerator WillPopEnter() { yield break; }
+    public override async Awaitable WillPopEnterAsync() { await base.WillPopEnterAsync(); }
     // Pop遷移によりこのページが表示された直後に呼ばれる
     public override void DidPopEnter() { }
     // Pop遷移によりこのページが非表示になる直前に呼ばれる
-    public override IEnumerator WillPopExit() { yield break; }
+    public override async Awaitable WillPopExitAsync() { await base.WillPopExitAsync(); }
     // Pop遷移によりこのページが非表示になった直後に呼ばれる
     public override void DidPopExit() { }
 }
@@ -542,12 +502,12 @@ Page page;
 page.AddLifecycleEvent(lifecycleEventImpl, -1);
 
 // 以下のように一部のライフサイクルイベントだけを登録することもできる
-IEnumerator OnWillPushEnter()
+async Awaitable OnInitialize()
 {
     // 何かしらの処理
-    yield break;
+    await Awaitable.WaitForSecondsAsync(0.1f);
 }
-page.AddLifecycleEvent(onWillPushEnter: OnWillPushEnter);
+page.AddLifecycleEvent(onInitialize: OnInitialize);
 ```
 
 さらに、`IPageContainerCallbackReceiver`を実装したクラスを`PageContainer.AddCallbackReceiver()`に渡すことで、コンテナから遷移イベントをフックできます。
@@ -574,29 +534,29 @@ public interface IPageContainerCallbackReceiver
 そのモーダルのライフサイクルに紐づく処理を記述することができます。
 
 ```cs
-using System.Collections;
-using UnityScreenNavigator.Runtime.Core.Modal;
+using UnityEngine;
+using UnityScreenNavigator;
 
 public class SomeModal : Modal
 {
     // このモーダルがロードされた直後に呼ばれる
-    public override IEnumerator Initialize() { yield break; }
+    public override async Awaitable InitializeAsync() { await base.InitializeAsync(); }
     // このモーダルがリリースされる直前に呼ばれる
-    public override IEnumerator Cleanup() { yield break; }
+    public override async Awaitable CleanupAsync() { await base.CleanupAsync(); }
     // Push遷移によりこのモーダルが表示される直前に呼ばれる
-    public override IEnumerator WillPushEnter() { yield break; }
+    public override async Awaitable WillPushEnterAsync() { await base.WillPushEnterAsync(); }
     // Push遷移によりこのモーダルが表示された直後に呼ばれる
     public override void DidPushEnter() { }
-    // Push遷移によりこのモーダルが非表示になる直前に呼ばれる
-    public override IEnumerator WillPushExit() { yield break; }
-    // Push遷移によりこのモーダルが非表示になった直後に呼ばれる
+    // Push遷移によりこのモーダルの手前に別のモーダルが重なる直前に呼ばれる
+    public override async Awaitable WillPushExitAsync() { await base.WillPushExitAsync(); }
+    // Push遷移によりこのモーダルの手前に別のモーダルが重なった直後に呼ばれる
     public override void DidPushExit() { }
     // Pop遷移によりこのモーダルが表示される直前に呼ばれる
-    public override IEnumerator WillPopEnter() { yield break; }
+    public override async Awaitable WillPopEnterAsync() { await base.WillPopEnterAsync(); }
     // Pop遷移によりこのモーダルが表示された直後に呼ばれる
     public override void DidPopEnter() { }
     // Pop遷移によりこのモーダルが非表示になる直前に呼ばれる
-    public override IEnumerator WillPopExit() { yield break; }
+    public override async Awaitable WillPopExitAsync() { await base.WillPopExitAsync(); }
     // Pop遷移によりこのモーダルが非表示になった直後に呼ばれる
     public override void DidPopExit() { }
 }
@@ -614,12 +574,12 @@ Modal modal;
 modal.AddLifecycleEvent(lifecycleEventImpl, -1);
 
 // 以下のように一部のライフサイクルイベントだけを登録することもできる
-IEnumerator OnWillPushEnter()
+async Awaitable OnInitialize()
 {
     // 何かしらの処理
-    yield break;
+    await Awaitable.WaitForSecondsAsync(0.1f);
 }
-modal.AddLifecycleEvent(onWillPushEnter: OnWillPushEnter);
+modal.AddLifecycleEvent(onInitialize: OnInitialize);
 ```
 
 さらに、`IModalContainerCallbackReceiver`を実装したクラスを`ModalContainer.AddCallbackReceiver()`に渡すことで、コンテナから遷移イベントをフックできます。
@@ -646,21 +606,21 @@ public interface IModalContainerCallbackReceiver
 そのシートのライフサイクルに紐づく処理を記述することができます。
 
 ```cs
-using System.Collections;
-using UnityScreenNavigator.Runtime.Core.Sheet;
+using UnityEngine;
+using UnityScreenNavigator;
 
 public class SomeSheet : Sheet
 {
     // このシートがロードされた直後に呼ばれる
-    public override IEnumerator Initialize() { yield break; }
+    public override async Awaitable InitializeAsync() { await base.InitializeAsync(); }
     // このシートがリリースされる直前に呼ばれる
-    public override IEnumerator Cleanup() { yield break; }
+    public override async Awaitable CleanupAsync() { await base.CleanupAsync(); }
     // このシートが表示される直前に呼ばれる
-    public override IEnumerator WillEnter() { yield break; }
+    public override async Awaitable WillEnterAsync() { await base.WillEnterAsync(); }
     // このシートが表示された直後に呼ばれる
     public override void DidEnter() { }
     // このシートが非表示になる直前に呼ばれる
-    public override IEnumerator WillExit() { yield break; }
+    public override async Awaitable WillExitAsync() { await base.WillExitAsync(); }
     // このシートが非表示になった直後に呼ばれる
     public override void DidExit() { }
 }
@@ -669,21 +629,21 @@ public class SomeSheet : Sheet
 また、以下のように `Sheet.AddLifecycleEvent()` により外部からライフサイクルイベントを登録することもできます。
 
 ```cs
-// IModalLifecycleEventは上記のライフサイクルイベントが定義されているインターフェース
+// ISheetLifecycleEventは上記のライフサイクルイベントが定義されているインターフェース
 // 第二引数で実行優先度を指定できる
-//  0未満: Modalのライフサイクルイベントよりも前に実行
-//  1以上: Modalのライフサイクルイベントよりも後に実行
+//  0未満: Sheetのライフサイクルイベントよりも前に実行
+//  1以上: Sheetのライフサイクルイベントよりも後に実行
 ISheetLifecycleEvent lifecycleEventImpl;
 Sheet sheet;
 sheet.AddLifecycleEvent(lifecycleEventImpl, -1);
 
 // 以下のように一部のライフサイクルイベントだけを登録することもできる
-IEnumerator OnWillEnter()
+async Awaitable OnWillEnter()
 {
     // 何かしらの処理
-    yield break;
+    await Awaitable.WaitForSecondsAsync(0.1f);
 }
-modal.AddLifecycleEvent(onWillEnter: OnWillEnter);
+sheet.AddLifecycleEvent(onWillEnter: OnWillEnter);
 ```
 
 さらに、`ISheetContainerCallbackReceiver`を実装したクラスを`SheetContainer.AddCallbackReceiver()`に渡すことで、コンテナから遷移イベントをフックできます。
@@ -705,51 +665,53 @@ public interface ISheetContainerCallbackReceiver
 なお`ISheetContainerCallbackReceiver`を`MonoBehaviour`に実装してコンテナのGameObjectにアタッチしておけば、  
 `SheetContainer.AddCallbackReceiver()`を呼ばなくても初期化時に`SheetContainer`に登録されます。
 
-#### コルーチンの代わりに非同期メソッドを使う
-以下のように、コルーチンの代わりに非同期メソッドを使用してライフサイクルイベントを定義することもできます。
-
-```cs
-using System.Threading.Tasks;
-using UnityScreenNavigator.Runtime.Core.Page;
-
-public class SomePage : Page
-{
-    // 非同期メソッドを使ってライフサイクルイベントを定義する
-    public override async Task Initialize()
-    {
-        await Task.Delay(100);
-    }
-}
-```
-
-非同期メソッドを使うには、以下の手順で`Scripting Define Symbols`を追加します。
-
-* Player Settings > Other Settingsを開く
-* Scripting Define Symbolsに`USN_USE_ASYNC_METHODS`を追加
-
-`Scripting Define Symbols`は全てのプラットフォームに対して設定する必要がある点に注意してください。
-
 ## 画面リソースのロード
 
 #### 画面リソースの読み込み方法を変更する
 上述の通り、デフォルトでは各画面のリソースはResourcesフォルダにPrefabとして配置して読み込みます。
 
-リソースの読み込み方法を変更するには、まず`AssetLoaderObject`を継承したScriptable Objectを作成します。  
-`AssetLoaderObject`は`IAssetLoader`の実装であり、以下のメソッドを持ちます。
+リソースの読み込み方法を変更するには、`AssetLoaderObject`を継承したScriptableObjectを作成します。`AssetLoaderObject`は、次の1つのメソッドを持つ`IAssetLoader`を実装します。
 
 ```cs
-// keyに対応するリソースを読み込む
-public abstract AssetLoadHandle<T> Load<T>(string key) where T : Object;
-
-// keyに対応するリソースを非同期で読み込む
-public abstract AssetLoadHandle<T> LoadAsync<T>(string key) where T : Object;
-
-// handleが示すリソースを解放する
-public abstract void Release(AssetLoadHandle handle);
+Awaitable<AssetHandle<T>> LoadAsync<T>(string key, CancellationToken cancellationToken = default)
+    where T : UnityEngine.Object;
 ```
 
-具体的な実装方法は [ResourcesAssetLoader](https://github.com/Haruma-K/UnityScreenNavigator/blob/master/Assets/UnityScreenNavigator/Runtime/Foundation/AssetLoader/ResourcesAssetLoader.cs) を参考にしてください。  
-このクラスを作成したら、Scriptable Objectをインスタンス化し、`UnityScreenNavigatorSettings`の`AssetLoader`プロパティにアサインします。
+`LoadAsync()`はメインスレッドから呼び出します。読み込みが成功するまではローダーがリソースを所有し、失敗やキャンセルが起きた場合は、例外を投げる前にリソースを解放します。
+
+成功したら、呼び出しごとに独立して破棄できる新しいハンドルを返します。返されたハンドルは呼び出し元が所有し、アセットが不要になったときに`AssetHandle<T>.Dispose()`を呼びます。
+
+以下は、標準の`ResourcesAssetLoader`と同じ方法で読み込む例です。
+
+```cs
+using System;
+using System.Threading;
+using UnityEngine;
+using UnityScreenNavigator;
+
+[CreateAssetMenu(menuName = "Resource Loader/Example Resources Loader")]
+public sealed class ExampleResourcesLoader : AssetLoaderObject
+{
+    public override async Awaitable<AssetHandle<T>> LoadAsync<T>(string key,
+        CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+
+        var request = Resources.LoadAsync<T>(key);
+        await Awaitable.FromAsyncOperation(request, cancellationToken);
+        cancellationToken.ThrowIfCancellationRequested();
+
+        var asset = request.asset as T;
+        if (asset == null)
+            throw new InvalidOperationException($"Asset '{key}' was not found.");
+
+        // 参照されなくなったアセットは Resources.UnloadUnusedAssets() で解放できる
+        return new AssetHandle<T>(asset);
+    }
+}
+```
+
+この例を`ExampleResourcesLoader.cs`として保存し、`Assets > Create > Resource Loader > Example Resources Loader`からインスタンスを作成して、`UnityScreenNavigatorSettings`の`AssetLoader`プロパティにアサインします。
 
 <p align="center">
   <img width="60%" src="https://user-images.githubusercontent.com/47441314/137721037-18c84aad-28d3-4dd8-9a4a-4450a80badd2.png">
@@ -767,37 +729,7 @@ Addressableアセットシステム用の`IAssetLoader`の実装は標準で用�
 2. 1.で作成したScriptable Objectを`UnityScreenNavigatorSettings`の`AssetLoader`プロパティにアサイン
 
 #### 同期的にロードする
-画面を同期的にロードするには、各コンテナの遷移メソッドの`loadAsync`引数にfalseを渡します。  
-例えば`PageContainer.Push()`の場合は以下のように記述します。
-
-```cs
-PageContainer container;
-
-// 同期ロード
-var handle = container.Push("FooPage", true, loadAsync: false);
-
-// 遷移アニメーションの終了を待つ
-yield return handle;
-```
-
-さらに`onLoad`コールバックを併用すると、遷移メソッドのコールと同じフレームで初期化処理を行えます。
-
-```cs
-PageContainer container;
-
-// 同期ロード & ロード後のコールバック
-var handle = container.Push("FooPage", true, loadAsync: false, onLoad: x =>
-{
-    // ページの初期化処理（Pushと同フレームに呼ばれる）
-    x.page.Setup();
-});
-
-// 遷移アニメーションの終了を待つ
-yield return handle;
-```
-
-なお、`AddressableAssetLoader`を使う場合、同期ロードを行うにはAddressables 1.17.4以上が必要です。  
-さらに [Addressableの仕様](https://docs.unity3d.com/Packages/com.unity.addressables@1.17/manual/SynchronousAddressables.html) によりパフォーマンス上の注意点が存在するのでご注意ください。
+画面を同期的に読み込む必要がある場合は、自作の`IAssetLoader`の`LoadAsync()`内でアセットを同期的に読み込みます。ページやモーダルの遷移前に`PreloadAsync()`を await して、アセットを先に読み込んでおくこともできます。
 
 #### プリロードする
 ページやモーダルのリソースは、画面遷移がリクエストされて初めてロードされます。  
@@ -810,88 +742,83 @@ yield return handle;
 const string pageName = "FooPage";
 PageContainer container;
 
-// FooPageをプリロードする
-var preloadHandle = container.Preload(pageName);
-
-// プリロードの完了を待つ
-yield return preloadHandle;
+// FooPageをプリロードし、完了を待つ
+await container.PreloadAsync(pageName);
 
 // FooPageがプリロードされているのでスムーズに遷移できる
-container.Push(pageName, true);
+await container.PushAsync(pageName, true);
 
 // プリロードしたFooPageを破棄する
 container.ReleasePreloaded(pageName);
 ```
 
-具体的な使用例としては [DemoのHomePage](https://github.com/Haruma-K/UnityScreenNavigator/blob/master/Assets/Demo/Scripts/HomePage.cs) を参考にしてください。  
-`Home`ページの初期化時に`Shop`ページも同時に読み込み、破棄も同時に行っています。
+デモの [`HomeLoadingPageShown()`](Assets/Demo/Core/Scripts/Composition/TransitionService.cs#L86) は、`Home`ページを表示する前に`Shop`ページをプリロードし、`Home`ページから戻るときにプリロードしたアセットを解放します。
 
 ## その他の機能
 
 #### まとめて戻る
 `PageContainer` や `ModalContainer` では、複数の画面をまとめて戻ることができます。  
-まとめて戻るには、`PageContainer.Pop()`や`ModalContainer.Pop()`の第二引数に戻る画面数を指定します。
+まとめて戻るには、`PageContainer.PopAsync()`や`ModalContainer.PopAsync()`の第二引数に戻る画面数を指定します。
 
 ```cs
 PageContainer pageContainer;
-pageContainer.Pop(true, 2);
+await pageContainer.PopAsync(true, 2);
 
 ModalContainer modalContainer;
-modalContainer.Pop(true, 2);
+await modalContainer.PopAsync(true, 2);
 ```
 
 また、戻り先の PageID や ModalID を指定してまとめて戻ることもできます。  
-PageID や ModalID は、以下のように `Push()` の `onLoad` コールバックを使うことで取得できます。
+PageID や ModalID は、以下のように `PushAsync()` の `onLoad` コールバックを使うことで取得できます。
 
 ```cs
 PageContainer pageContainer;
-pageContainer.Push("fooPage", true, onLoad: x =>
+await pageContainer.PushAsync("fooPage", true, onLoad: x =>
 {
     var pageId = x.pageId;
 });
 
 ModalContainer modalContainer;
-modalContainer.Push("fooModal", true, onLoad: x =>
+await modalContainer.PushAsync("fooModal", true, onLoad: x =>
 {
     var modalId = x.modalId;
 });
 ```
 
-また、`Push()` の `pageId` や `modalId` 引数を指定することで、任意の ID を指定することもできます。
+また、`PushAsync()` の `pageId` や `modalId` 引数を指定することで、任意の ID を指定することもできます。
 
 ```cs
 PageContainer pageContainer;
-pageContainer.Push("fooPage", true, pageId: "MyPageID");
+await pageContainer.PushAsync("fooPage", true, pageId: "MyPageID");
 
 ModalContainer modalContainer;
-modalContainer.Push("fooModal", true, modalId: "MyModalID");
+await modalContainer.PushAsync("fooModal", true, modalId: "MyModalID");
 ```
 
-なお、まとめて戻る際にスキップされるページやモーダルについては、遷移前後のライフサイクルイベントは呼ばれず、破棄前のイベントだけ呼ばれます。  
+まとめて戻る際にスキップされるページやモーダルにも、`WillPopExitAsync()`、`DidPopExit()`、`CleanupAsync()`が呼ばれます。  
 また `PageContainer` においては、スキップされるページの遷移アニメーションは再生されません。  
 `ModalContainer` においてはスキップされるモーダルが閉じる際の遷移アニメーションがまとめて同時に再生されます。
 
 #### ページを履歴にスタッキングしない
 ロード画面や演出用のページのように、履歴にスタッキングせずに戻る遷移の際にはスキップしたいページがあります。
 
-このようなケースでは、`PageContainer.Push()`メソッドのオプション引数`stack`をfalseに指定すると、そのページは履歴に積まれなくなります。  
+このようなケースでは、`PageContainer.PushAsync()`メソッドのオプション引数`stack`をfalseに指定すると、そのページは履歴に積まれなくなります。  
 次のページに遷移する際にはこのページのインスタンスは破棄され、したがって戻る際にはスキップされます。
 
 ```cs
 PageContainer container;
 
 // FooPageを履歴に積まずに遷移する
-yield return container.Push("FooPage", true, stack: false);
+await container.PushAsync("FooPage", true, stack: false);
 
 // BarPageに遷移し、FooPageは破棄される
-yield return container.Push("BarPage", true);
+await container.PushAsync("BarPage", true);
 
 // PopするとFooPageには戻らず、さらにその前のページに戻る
-yield return container.Pop(true);
+await container.PopAsync(true);
 ```
 
-具体的な使用例としては [DemoのTopPage](https://github.com/Haruma-K/UnityScreenNavigator/blob/master/Assets/Demo/Scripts/TopPage.cs) を参考にしてください。  
-スタッキングしないロード用のページに遷移しています。
+デモの [`TopPageClicked()`](Assets/Demo/Core/Scripts/Composition/TransitionService.cs#L74) は、ロード画面を履歴に積まずに表示します。
 
 #### モーダルの背景を変更する
 デフォルトでは、モーダルの背景として黒い半透明の画面が設定されています。  
@@ -977,8 +904,7 @@ Assets > Create > Resource Loader > Preloaded Asset Loader から作成した Sc
 ## FAQ
 
 #### 各画面をPrefabではなくシーンで作りたい
-`AssetLoader` を実装することで、シーンに配置された画面を読み込むことができます。  
-リクエストされたページに対応したシーンファイルを読み込み、その中から適切な GameObject を返すような `AssetLoader` を実装します。  
+`IAssetLoader` を実装して、指定された画面を含むシーンを読み込み、その画面の GameObject を `AssetHandle<GameObject>` に入れて返します。  
 詳細は [画面リソースの読み込み方法を変更する](#%E7%94%BB%E9%9D%A2%E3%83%AA%E3%82%BD%E3%83%BC%E3%82%B9%E3%81%AE%E8%AA%AD%E3%81%BF%E8%BE%BC%E3%81%BF%E6%96%B9%E6%B3%95%E3%82%92%E5%A4%89%E6%9B%B4%E3%81%99%E3%82%8B) を参照してください。
 
 #### ビューとロジックを分離する方法を知りたい
@@ -987,16 +913,14 @@ Assets > Create > Resource Loader > Preloaded Asset Loader から作成した Sc
 https://light11.hatenadiary.com/entry/2022/01/11/193925
 
 #### 各画面にデータを受け渡す方法を知りたい
-まず、例として、デモシーンでは以下のように、ロードが完了したタイミングで画面にデータを受け渡しています。
-
-https://github.com/Haruma-K/UnityScreenNavigator/blob/8a115b1b25ac1d9fcf4b1ab6d5f2c1cd1d915ee5/Assets/Demo/Scripts/CharacterModal.cs#L91
+デモの [`UnitShopItemClicked()`](Assets/Demo/Core/Scripts/Composition/TransitionService.cs#L134) は、`onLoad`コールバックでモーダルのプレゼンターにデータを渡します。
 
 ただし、これ以外にもさまざまな受け渡し方法が考えられます。  
 例えばDIコンテナを使ってデータを各画面にセットしたいケースも考えられます。  
 したがって本ライブラリとしては、特定の方法を実装して強制することは行わない方針です。
 
 #### Popしたページやモーダルを再利用したい
-Popしたページやモーダルは即座に破棄され、再利用することはできません。
+Popしたページやモーダルは、`CleanupAsync()`が終わった後に破棄されます。
 
 再利用をしたいという要望の本質は、以下の二つに分類できます。
 
@@ -1011,7 +935,7 @@ Popしたページやモーダルは即座に破棄され、再利用するこ�
 詳しくは [シートを作成して遷移させる](#%E3%82%B7%E3%83%BC%E3%83%88%E3%82%92%E4%BD%9C%E6%88%90%E3%81%97%E3%81%A6%E9%81%B7%E7%A7%BB%E3%81%95%E3%81%9B%E3%82%8B) を参照してください。
 
 なお、仮に再利用できるようにした場合、ライフサイクルをユーザ自身が管理する必要が出てきます。  
-つまり不要になった際に Cleanup メソッドを呼び、インスタンスを破棄してメモリを綺麗にする必要があります。
+つまり不要になった際に CleanupAsync メソッドを呼び、インスタンスを破棄してメモリを綺麗にする必要があります。
 
 ## ライセンス
 本ソフトウェアはMITライセンスで公開しています。  
